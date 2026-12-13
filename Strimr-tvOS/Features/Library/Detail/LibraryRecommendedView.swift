@@ -9,7 +9,6 @@ struct LibraryRecommendedView: View {
     @State var viewModel: LibraryRecommendedViewModel
     @Binding var heroMedia: MediaItem?
     let onSelectMedia: (MediaDisplayItem) -> Void
-    @State private var rowSnapping = RowSnapping()
     private let focusOverflowInset: CGFloat = 24
 
     private let landscapeHubIdentifiers: [String] = [
@@ -77,21 +76,26 @@ struct LibraryRecommendedView: View {
     }
 
     private var recommendedContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                ForEach(viewModel.hubs) { hub in
-                    if hub.hasItems {
-                        MediaHubSection(title: hub.title, systemImage: HubIcon.systemImage(for: hub)) {
-                            carousel(for: hub)
-                        }
-                        .snappingRow(hub.id, in: rowSnapping)
-                    }
-                }
-
-                if viewModel.isLoading, !viewModel.hasContent {
-                    RailsSkeleton(showsLabels: settingsManager.interface.showsCardLabels)
-                }
-
+        CardRails(
+            rails: viewModel.hubs.filter(\.hasItems).map { hub in
+                CardRail(
+                    id: hub.id,
+                    title: hub.title,
+                    systemImage: HubIcon.systemImage(for: hub),
+                    shape: shouldUseLandscape(for: hub) ? .landscape : .portrait,
+                    items: hub.items,
+                    onViewAll: hub.canShowViewAll ? { coordinator.showHubDetail(hub) } : nil,
+                )
+            },
+            isLoading: viewModel.isLoading,
+            snapsToRows: true,
+            insets: NSDirectionalEdgeInsets(
+                top: 0, leading: focusOverflowInset, bottom: 0, trailing: LayoutMetrics.pageMargin,
+            ),
+            onSelect: onSelectMedia,
+        )
+        .overlay(alignment: .topLeading) {
+            Group {
                 if let errorMessage = viewModel.errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
@@ -100,35 +104,7 @@ struct LibraryRecommendedView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .rowSnappingContent()
             .padding(.leading, focusOverflowInset)
-            .padding(.trailing, LayoutMetrics.pageMargin)
-
-            // Room below the last rows, so they can scroll up to the top too instead of stopping where content ends.
-            Color.clear
-                .containerRelativeFrame(.vertical)
-        }
-        .snapsToRows(rowSnapping)
-    }
-
-    @ViewBuilder
-    private func carousel(for hub: Hub) -> some View {
-        if shouldUseLandscape(for: hub) {
-            MediaCarousel(
-                layout: .landscape,
-                items: hub.items,
-                showsLabels: settingsManager.interface.showsCardLabels,
-                onViewAll: hub.canShowViewAll ? { coordinator.showHubDetail(hub) } : nil,
-                onSelectMedia: onSelectMedia,
-            )
-        } else {
-            MediaCarousel(
-                layout: .portrait,
-                items: hub.items,
-                showsLabels: settingsManager.interface.showsCardLabels,
-                onViewAll: hub.canShowViewAll ? { coordinator.showHubDetail(hub) } : nil,
-                onSelectMedia: onSelectMedia,
-            )
         }
     }
 

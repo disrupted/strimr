@@ -15,6 +15,7 @@ final class CardGridScroller {
 /// states stay with the SwiftUI screen around it.
 struct CardGrid<Header: View>: View {
     private let entries: [LibraryBrowseItem?]
+    private let shape: MediaCardCell.Shape
     private let isLoading: Bool
     private let topInset: CGFloat
     private let headerSpacing: CGFloat
@@ -30,6 +31,7 @@ struct CardGrid<Header: View>: View {
 
     init(
         items: [MediaDisplayItem],
+        shape: MediaCardCell.Shape = .portrait,
         isLoading: Bool = false,
         topInset: CGFloat = 48,
         headerSpacing: CGFloat = 48,
@@ -38,6 +40,7 @@ struct CardGrid<Header: View>: View {
         @ViewBuilder header: () -> Header = { EmptyView() },
     ) {
         entries = items.map(LibraryBrowseItem.media)
+        self.shape = shape
         self.isLoading = isLoading
         self.topInset = topInset
         self.headerSpacing = headerSpacing
@@ -65,6 +68,7 @@ struct CardGrid<Header: View>: View {
         @ViewBuilder header: () -> Header = { EmptyView() },
     ) {
         entries = (0 ..< count).map { entriesByIndex[$0] }
+        shape = .portrait
         self.isLoading = isLoading
         self.topInset = topInset
         self.headerSpacing = headerSpacing
@@ -82,7 +86,11 @@ struct CardGrid<Header: View>: View {
             .mediaCardMenuPresentation(menu)
     }
 
-    fileprivate func update(_ controller: CardGridController, showsLabels: Bool, targetCardWidth: CGFloat) {
+    fileprivate func update(_ controller: CardGridController, showsLabels: Bool, posterSize: PosterSize) {
+        let targetCardWidth = switch shape {
+        case .portrait: posterSize.gridCardWidth
+        case .landscape: LayoutMetrics.cardSize(for: .landscape, sizeClass: nil, posterScale: posterSize.scale).width
+        }
         scroller?.controller = controller
         controller.topInset = topInset
         controller.headerSpacing = headerSpacing
@@ -93,6 +101,7 @@ struct CardGrid<Header: View>: View {
         controller.update(
             header: Header.self == EmptyView.self ? nil : AnyView(header),
             entries: entries,
+            shape: shape,
             isLoading: isLoading,
             resetID: resetID,
             showsLabels: showsLabels,
@@ -116,7 +125,7 @@ private struct CardGridRepresentable<Header: View>: UIViewControllerRepresentabl
         grid.update(
             controller,
             showsLabels: interface?.showsCardLabels ?? true,
-            targetCardWidth: interface?.posterSize.gridCardWidth ?? 200,
+            posterSize: interface?.posterSize ?? .medium,
         )
     }
 }
@@ -195,6 +204,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     func update(
         header: AnyView?,
         entries: [LibraryBrowseItem?],
+        shape: MediaCardCell.Shape,
         isLoading: Bool,
         resetID: Int,
         showsLabels: Bool,
@@ -221,6 +231,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
 
         var newStyle = style
         newStyle.showsLabels = showsLabels
+        newStyle.shape = shape
         let restyled = newStyle != style || targetCardWidth != self.targetCardWidth
         style = newStyle
         self.targetCardWidth = targetCardWidth

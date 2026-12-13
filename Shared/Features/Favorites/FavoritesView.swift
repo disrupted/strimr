@@ -16,67 +16,105 @@ struct FavoritesView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                ForEach(FavoriteCategory.allCases) { category in
-                    let items = viewModel.items(for: category)
-                    if !items.isEmpty {
-                        MediaHubSection(
-                            title: category.title,
-                            onViewAll: { selectedCategory = category },
-                        ) {
-                            MediaCarousel(
-                                layout: category.layout,
-                                items: Array(items.prefix(12)),
-                                showsLabels: true,
-                                onViewAll: carouselViewAllAction(for: category),
-                                onSelectMedia: onSelectMedia,
-                            )
-                        }
-                    }
-                }
+        content
+            .navigationTitle("tabs.favorites")
+            .environment(\.reloadAfterMediaCardAction) { _ in
+                Task { await viewModel.load() }
+            }
+            .task { await viewModel.load() }
+            .refreshable { await viewModel.load() }
+            .navigationDestination(item: $selectedCategory) { category in
+                FavoriteCategoryView(
+                    category: category,
+                    items: viewModel.items(for: category),
+                    onSelectMedia: onSelectMedia,
+                )
+            }
+    }
 
-                if viewModel.isLoading, viewModel.itemsByCategory.isEmpty {
-                    RailsSkeleton()
+    #if os(tvOS)
+        private var content: some View {
+            CardRails(
+                rails: FavoriteCategory.allCases.map { category in
+                    CardRail(
+                        id: category.rawValue,
+                        title: category.title,
+                        shape: category.layout == .portrait ? .portrait : .landscape,
+                        items: Array(viewModel.items(for: category).prefix(12)),
+                        onViewAll: { selectedCategory = category },
+                    )
+                },
+                isLoading: viewModel.isLoading,
+                rowSpacing: 28,
+                insets: NSDirectionalEdgeInsets(top: 20, leading: 16, bottom: 20, trailing: 16),
+                onSelect: onSelectMedia,
+            )
+            .overlay {
+                if viewModel.isLoading {
+                    EmptyView()
                 } else if let errorMessage = viewModel.errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
-                } else if !viewModel.isLoading,
-                          !FavoriteCategory.allCases.contains(where: { !viewModel.items(for: $0).isEmpty })
-                {
-                    VStack(spacing: 8) {
-                        Image(systemName: "heart")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                        Text("favorites.empty.title")
-                            .font(.headline)
-                        Text("favorites.empty.description")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 36)
+                } else if !FavoriteCategory.allCases.contains(where: { !viewModel.items(for: $0).isEmpty }) {
+                    ContentUnavailableView(
+                        "favorites.empty.title",
+                        systemImage: "heart",
+                        description: Text("favorites.empty.description"),
+                    )
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 20)
-            .environment(\.railPageMargin, 16)
         }
-        .navigationTitle("tabs.favorites")
-        .environment(\.reloadAfterMediaCardAction) { _ in
-            Task { await viewModel.load() }
+    #else
+        private var content: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    ForEach(FavoriteCategory.allCases) { category in
+                        let items = viewModel.items(for: category)
+                        if !items.isEmpty {
+                            MediaHubSection(
+                                title: category.title,
+                                onViewAll: { selectedCategory = category },
+                            ) {
+                                MediaCarousel(
+                                    layout: category.layout,
+                                    items: Array(items.prefix(12)),
+                                    showsLabels: true,
+                                    onViewAll: carouselViewAllAction(for: category),
+                                    onSelectMedia: onSelectMedia,
+                                )
+                            }
+                        }
+                    }
+
+                    if viewModel.isLoading, viewModel.itemsByCategory.isEmpty {
+                        RailsSkeleton()
+                    } else if let errorMessage = viewModel.errorMessage {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                    } else if !viewModel.isLoading,
+                              !FavoriteCategory.allCases.contains(where: { !viewModel.items(for: $0).isEmpty })
+                    {
+                        VStack(spacing: 8) {
+                            Image(systemName: "heart")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                            Text("favorites.empty.title")
+                                .font(.headline)
+                            Text("favorites.empty.description")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 36)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 20)
+                .environment(\.railPageMargin, 16)
+            }
         }
-        .task { await viewModel.load() }
-        .refreshable { await viewModel.load() }
-        .navigationDestination(item: $selectedCategory) { category in
-            FavoriteCategoryView(
-                category: category,
-                items: viewModel.items(for: category),
-                onSelectMedia: onSelectMedia,
-            )
-        }
-    }
+    #endif
 
     private func carouselViewAllAction(for category: FavoriteCategory) -> (() -> Void)? {
         #if os(tvOS)
@@ -100,23 +138,32 @@ private struct FavoriteCategoryView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
-                ForEach(items, id: \.id) { item in
-                    if category == .episodes {
-                        LandscapeMediaCard(media: item, showsLabels: true) {
-                            onSelectMedia(item)
-                        }
-                    } else {
-                        PortraitMediaCard(media: item, showsLabels: true) {
-                            onSelectMedia(item)
+        #if os(tvOS)
+            CardGrid(
+                items: items,
+                shape: category == .episodes ? .landscape : .portrait,
+                onSelect: onSelectMedia,
+            )
+            .navigationTitle(category.title)
+        #else
+            ScrollView {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
+                    ForEach(items, id: \.id) { item in
+                        if category == .episodes {
+                            LandscapeMediaCard(media: item, showsLabels: true) {
+                                onSelectMedia(item)
+                            }
+                        } else {
+                            PortraitMediaCard(media: item, showsLabels: true) {
+                                onSelectMedia(item)
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 20)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 20)
-        }
-        .navigationTitle(category.title)
+            .navigationTitle(category.title)
+        #endif
     }
 }

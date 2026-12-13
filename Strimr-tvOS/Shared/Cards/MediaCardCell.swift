@@ -3,7 +3,7 @@ import UIKit
 
 /// Card of the UIKit screens: artwork lifted by the system focus effect, over the app's caption lines.
 final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegate {
-    enum Shape {
+    enum Shape: Equatable {
         case portrait
         case landscape
 
@@ -45,6 +45,8 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     struct Tile {
         let symbol: String
         let title: String
+        /// Shows the title under the symbol instead of under the card.
+        var showsTitleInside = false
     }
 
     struct Context {
@@ -135,8 +137,8 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         loadedKey = nil
         imageView.image = Self.placeholder(size: context.style.artSize)
         overlay.isHidden = false
-        overlay.configure(symbol: tile.symbol)
-        caption.isHidden = !context.style.showsLabels
+        overlay.configure(symbol: tile.symbol, title: tile.showsTitleInside ? tile.title : nil)
+        caption.isHidden = !context.style.showsLabels || tile.showsTitleInside
         caption.configure(title: tile.title, secondary: nil, tertiary: nil)
         caption.setFocused(isFocused, lift: focusedLift)
     }
@@ -231,6 +233,7 @@ private final class MediaCardOverlayView: UIView {
     private let track = UIView()
     private let fill = UIView()
     private let missingArtwork = UIImageView()
+    private let symbolTitle = UILabel()
     private var progress: Double?
 
     override init(frame: CGRect) {
@@ -249,7 +252,13 @@ private final class MediaCardOverlayView: UIView {
         missingArtwork.tintColor = UIColor.white.withAlphaComponent(0.45)
         missingArtwork.contentMode = .center
         missingArtwork.isHidden = true
+        symbolTitle.font = .preferredFont(forTextStyle: .headline)
+        symbolTitle.textColor = UIColor(Color.textSecondary)
+        symbolTitle.textAlignment = .center
+        symbolTitle.numberOfLines = 2
+        symbolTitle.isHidden = true
         addSubview(missingArtwork)
+        addSubview(symbolTitle)
         addSubview(badge)
         addSubview(track)
     }
@@ -280,11 +289,11 @@ private final class MediaCardOverlayView: UIView {
         setNeedsLayout()
     }
 
-    func configure(symbol: String) {
+    func configure(symbol: String, title: String?) {
         badge.isHidden = true
         progress = nil
         track.isHidden = true
-        show(symbol: symbol)
+        show(symbol: symbol, title: title)
     }
 
     func showsMissingArtwork(_ kind: MediaKind?) {
@@ -304,18 +313,30 @@ private final class MediaCardOverlayView: UIView {
         show(symbol: name)
     }
 
-    private func show(symbol: String?) {
+    private func show(symbol: String?, title: String? = nil) {
         missingArtwork.isHidden = symbol == nil
+        symbolTitle.isHidden = title == nil
+        symbolTitle.text = title
+        missingArtwork.tintColor = title == nil ? UIColor.white.withAlphaComponent(0.45) : symbolTitle.textColor
+        setNeedsLayout()
         guard let symbol else { return }
         missingArtwork.image = UIImage(
             systemName: symbol,
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 42, weight: .semibold),
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: title == nil ? 42 : 52, weight: .semibold),
         )
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        missingArtwork.frame = bounds
+        if symbolTitle.isHidden {
+            missingArtwork.frame = bounds
+        } else {
+            let symbol = missingArtwork.image?.size ?? .zero
+            let text = symbolTitle.sizeThatFits(CGSize(width: bounds.width - 16, height: bounds.height))
+            let top = (bounds.height - symbol.height - 12 - text.height) / 2
+            missingArtwork.frame = CGRect(x: 0, y: top, width: bounds.width, height: symbol.height)
+            symbolTitle.frame = CGRect(x: 8, y: top + symbol.height + 12, width: bounds.width - 16, height: text.height)
+        }
         if !badge.isHidden {
             let text = badge.intrinsicContentSize
             let height = text.height + 12
