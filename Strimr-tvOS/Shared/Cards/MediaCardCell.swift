@@ -96,6 +96,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     private var shape = Shape.portrait
     private var loadTask: Task<Void, Never>?
     private var loadedKey: String?
+    private var artworkImages: CardArtworkRenderer.Images?
     private(set) var media: MediaDisplayItem?
     var menu: (() -> UIMenu?)?
 
@@ -125,6 +126,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         loadTask?.cancel()
         loadTask = nil
         loadedKey = nil
+        artworkImages = nil
         media = nil
         menu = nil
     }
@@ -154,6 +156,9 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         super.didUpdateFocus(in: context, with: coordinator)
         let isFocused = isFocused
         layer.zPosition = isFocused ? 1 : 0
+        if let artworkImages {
+            imageView.image = isFocused ? artworkImages.focused : artworkImages.resting
+        }
         coordinator.addCoordinatedAnimations { [self] in
             caption.setFocused(isFocused, lift: focusedLift)
         }
@@ -176,6 +181,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         setShape(context.style.shape)
         loadTask?.cancel()
         loadedKey = nil
+        artworkImages = nil
         imageView.image = Self.placeholder(size: context.style.artSize)
         overlay.isHidden = false
         overlay.configure(symbol: tile.symbol, title: tile.showsTitleInside ? tile.title : nil)
@@ -197,6 +203,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         guard let media else {
             loadTask?.cancel()
             loadedKey = nil
+            artworkImages = nil
             imageView.image = style.shape == .round
                 ? Self.personPlaceholder(side: style.artSize.width)
                 : Self.placeholder(size: style.artSize)
@@ -207,7 +214,25 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
 
         let interface = context.settings?.interface
         let spoilerProtection = interface?.spoilerProtection ?? .off
-        let remaining = media.playableItem?.remainingTimeText
+        let hidesSpoiler = Self.imageModel(for: media, context: context).map { model in
+            model.hidesSpoiler(
+                at: model.spoilerProtection,
+                landscape: model.landscapeEpisodeArtwork,
+                portrait: model.portraitEpisodeArtwork,
+            )
+        } ?? false
+        let showsBadges = interface?.showsWatchStatusBadges ?? true
+        let status = CardArtworkStatus(
+            progress: Self.progress(of: media),
+            remaining: CardArtworkStatus.remainingText(
+                duration: media.playableItem?.duration,
+                viewOffset: media.playableItem?.viewOffset,
+            ),
+            watched: showsBadges && media.isFullyWatched,
+            unwatchedCount: showsBadges ? media.remainingUnwatchedLeaves : nil,
+            hidesSpoiler: hidesSpoiler,
+        )
+        let remaining = status.progress == nil ? media.playableItem?.remainingTimeText : nil
         let isEpisode = media.playableItem?.type == .episode
         let secondary = media.cardSecondaryLabel(
             remainingTime: isEpisode ? nil : remaining,
@@ -226,28 +251,20 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
             dimmed: remainingTimeLine,
         )
         caption.setFocused(isFocused, lift: focusedLift)
-        let hidesSpoiler = Self.imageModel(for: media, context: context).map { model in
-            model.hidesSpoiler(
-                at: model.spoilerProtection,
-                landscape: model.landscapeEpisodeArtwork,
-                portrait: model.portraitEpisodeArtwork,
-            )
-        } ?? false
-        overlay.configure(
-            media: media,
-            showsBadge: interface?.showsWatchStatusBadges ?? true,
-            hidesSpoiler: hidesSpoiler,
-        )
-        accessibilityLabel = [media.primaryLabel, secondary, tertiary]
-            .compactMap(\.self)
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
-        accessibilityValue = media.viewProgressPercentage.map {
-            min(max($0 / 100, 0), 1).formatted(.percent.precision(.fractionLength(0)))
-        }
+        accessibilityLabel = [media.primaryLabel, secondary, tertiary, status.progress.flatMap { _ in
+            media.playableItem?.remainingTimeText
+        }]
+        .compactMap(\.self)
+        .filter { !$0.isEmpty }
+        .joined(separator: ", ")
+        accessibilityValue = status.progress.map { $0.formatted(.percent.precision(.fractionLength(0))) }
 
-        let key = "\(media.id)-\(style.artSize.width)x\(style.artSize.height)"
-        load(key: key, placeholder: Self.placeholder(size: style.artSize), missingArtwork: media.type) {
+        load(
+            key: "\(media.id)-\(style.artSize.width)x\(style.artSize.height)",
+            status: status,
+            context: context,
+            missingArtwork: media.type,
+        ) {
             await Self.image(for: media, context: context)
         }
     }
@@ -265,23 +282,19 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         let title = episode?.spoilerSafeTitle(at: spoilerProtection) ?? media.primaryLabel
         caption.configure(layout: .episode, title: title, secondary: details.eyebrow, tertiary: nil)
         caption.setFocused(isFocused, lift: focusedLift)
-        overlay.configure(
-            media: media,
-            showsBadge: interface?.showsWatchStatusBadges ?? true,
+        let progress = Self.progress(of: media)
+        let status = CardArtworkStatus(
+            progress: progress,
+            remaining: CardArtworkStatus.remainingText(duration: episode?.duration, viewOffset: episode?.viewOffset),
+            label: progress == nil ? details.badge : nil,
+            watched: (interface?.showsWatchStatusBadges ?? true) && media.isFullyWatched,
             hidesSpoiler: episode?.isSpoilerProtected(at: spoilerProtection) ?? false,
-            leadingBadge: details.badge,
         )
         accessibilityLabel = [details.badge, details.eyebrow, title].compactMap(\.self).joined(separator: ", ")
-        accessibilityValue = media.viewProgressPercentage.map {
-            min(max($0 / 100, 0), 1).formatted(.percent.precision(.fractionLength(0)))
-        }
+        accessibilityValue = progress.map { $0.formatted(.percent.precision(.fractionLength(0))) }
 
         let path = details.artworkPath
-        load(
-            key: "\(media.id)-\(path ?? "")",
-            placeholder: Self.placeholder(size: style.artSize),
-            missingArtwork: .episode,
-        ) {
+        load(key: "\(media.id)-\(path ?? "")", status: status, context: context, missingArtwork: .episode) {
             await Self.image(path: path, context: context)
         }
     }
@@ -308,24 +321,57 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         }
     }
 
+    private static func progress(of media: MediaDisplayItem) -> Double? {
+        media.viewProgressPercentage.map { min(max($0 / 100, 0), 1) }
+    }
+
+    private func load(
+        key: String,
+        status: CardArtworkStatus,
+        context: Context,
+        missingArtwork: MediaKind,
+        image: @escaping () async -> UIImage?,
+    ) {
+        load(
+            key: status.isEmpty ? key : "\(key)-\(status.hashValue)",
+            placeholder: Self.placeholder(size: context.style.artSize),
+            missingArtwork: missingArtwork,
+            status: status.isEmpty ? nil : (status, context.style.artSize, context.scale),
+            image: image,
+        )
+    }
+
     private func load(
         key: String,
         placeholder: UIImage,
         missingArtwork: MediaKind?,
+        status: (CardArtworkStatus, size: CGSize, scale: CGFloat)? = nil,
         image: @escaping () async -> UIImage?,
     ) {
         guard loadedKey != key else { return }
         loadedKey = key
         loadTask?.cancel()
+        artworkImages = nil
         imageView.image = placeholder
         overlay.showsMissingArtwork(nil)
         loadTask = Task { [weak self] in
-            let image = await image()
+            let artwork = await image()
+            var images: CardArtworkRenderer.Images?
+            if let (status, size, scale) = status {
+                let base = artwork ?? placeholder
+                images = await Task.detached(priority: .userInitiated) {
+                    CardArtworkRenderer.images(base, size: size, scale: scale, status: status)
+                }.value
+            }
             guard !Task.isCancelled, let self, loadedKey == key else { return }
-            if let image {
-                imageView.image = image
-            } else {
+            if artwork == nil {
                 overlay.showsMissingArtwork(missingArtwork)
+            }
+            artworkImages = images
+            if let images {
+                imageView.image = isFocused ? images.focused : images.resting
+            } else if let artwork {
+                imageView.image = artwork
             }
         }
     }
@@ -416,34 +462,12 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
 }
 
 private final class MediaCardOverlayView: UIView {
-    private let badge = UILabel()
-    private let leadingBadge = UILabel()
-    private let track = UIView()
-    private let fill = UIView()
     private let missingArtwork = UIImageView()
     private let symbolTitle = UILabel()
-    private var spoiler: UIView?
-    private var progress: Double?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
-        badge.font = .systemFont(ofSize: 18, weight: .bold)
-        badge.textColor = .white
-        badge.textAlignment = .center
-        badge.backgroundColor = UIColor(Color.badgeBackground)
-        badge.clipsToBounds = true
-        leadingBadge.font = badge.font
-        leadingBadge.textColor = UIColor(Color.textPrimary)
-        leadingBadge.textAlignment = .center
-        leadingBadge.backgroundColor = UIColor(Color.badgeBackground)
-        leadingBadge.clipsToBounds = true
-        leadingBadge.isHidden = true
-        track.backgroundColor = UIColor(Color.progressTrack)
-        track.layer.cornerRadius = 2
-        track.clipsToBounds = true
-        fill.backgroundColor = UIColor(Color.progressFill)
-        track.addSubview(fill)
         missingArtwork.tintColor = UIColor.white.withAlphaComponent(0.45)
         missingArtwork.contentMode = .center
         missingArtwork.isHidden = true
@@ -454,9 +478,6 @@ private final class MediaCardOverlayView: UIView {
         symbolTitle.isHidden = true
         addSubview(missingArtwork)
         addSubview(symbolTitle)
-        addSubview(badge)
-        addSubview(leadingBadge)
-        addSubview(track)
     }
 
     @available(*, unavailable)
@@ -464,69 +485,7 @@ private final class MediaCardOverlayView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(media: MediaDisplayItem, showsBadge: Bool, hidesSpoiler: Bool, leadingBadge: String? = nil) {
-        self.leadingBadge.text = leadingBadge?.uppercased()
-        self.leadingBadge.isHidden = leadingBadge == nil
-        if hidesSpoiler, spoiler == nil {
-            let indicator = Self.makeSpoilerIndicator()
-            indicator.frame.origin = CGPoint(x: 8, y: 8)
-            addSubview(indicator)
-            spoiler = indicator
-        }
-        spoiler?.isHidden = !hidesSpoiler
-        if !showsBadge {
-            badge.isHidden = true
-        } else if let remaining = media.remainingUnwatchedLeaves {
-            badge.attributedText = nil
-            badge.text = "\(remaining)"
-            badge.isHidden = false
-        } else if media.isFullyWatched {
-            let configuration = UIImage.SymbolConfiguration(font: badge.font)
-            let symbol = UIImage(systemName: "checkmark", withConfiguration: configuration)?
-                .withTintColor(.white, renderingMode: .alwaysOriginal)
-            badge.attributedText = symbol.map { NSAttributedString(attachment: NSTextAttachment(image: $0)) }
-            badge.isHidden = false
-        } else {
-            badge.isHidden = true
-        }
-        progress = media.viewProgressPercentage.map { min(max($0 / 100, 0), 1) }
-        track.isHidden = progress == nil
-        setNeedsLayout()
-    }
-
-    private static func makeSpoilerIndicator() -> UIView {
-        let font = UIFont.preferredFont(forTextStyle: .caption1)
-        let symbol = UIImageView(image: UIImage(
-            systemName: "eye.slash.fill",
-            withConfiguration: UIImage.SymbolConfiguration(font: font, scale: .default)
-                .applying(UIImage.SymbolConfiguration(weight: .semibold)),
-        ))
-        symbol.tintColor = .white
-        symbol.sizeToFit()
-        let side = max(symbol.bounds.width, symbol.bounds.height) + 14
-        let surface: UIView
-        if UIAccessibility.isReduceTransparencyEnabled {
-            surface = UIView()
-            surface.backgroundColor = UIColor.black.withAlphaComponent(0.88)
-            surface.addSubview(symbol)
-        } else {
-            let glass = UIVisualEffectView(effect: UIGlassEffect())
-            glass.contentView.addSubview(symbol)
-            surface = glass
-        }
-        surface.frame.size = CGSize(width: side, height: side)
-        surface.layer.cornerRadius = side / 2
-        surface.clipsToBounds = true
-        symbol.center = CGPoint(x: side / 2, y: side / 2)
-        return surface
-    }
-
     func configure(symbol: String, title: String?) {
-        spoiler?.isHidden = true
-        badge.isHidden = true
-        leadingBadge.isHidden = true
-        progress = nil
-        track.isHidden = true
         show(symbol: symbol, title: title)
     }
 
@@ -570,24 +529,6 @@ private final class MediaCardOverlayView: UIView {
             let top = (bounds.height - symbol.height - 12 - text.height) / 2
             missingArtwork.frame = CGRect(x: 0, y: top, width: bounds.width, height: symbol.height)
             symbolTitle.frame = CGRect(x: 8, y: top + symbol.height + 12, width: bounds.width - 16, height: text.height)
-        }
-        if !badge.isHidden {
-            let text = badge.intrinsicContentSize
-            let height = text.height + 12
-            let width = max(height, text.width + 16)
-            badge.frame = CGRect(x: bounds.maxX - 8 - width, y: 8, width: width, height: height)
-            badge.layer.cornerRadius = height / 2
-        }
-        if !leadingBadge.isHidden {
-            let text = leadingBadge.intrinsicContentSize
-            let height = text.height + 8
-            let leading = spoiler.flatMap { $0.isHidden ? nil : $0.frame.maxX + 8 } ?? 8
-            leadingBadge.frame = CGRect(x: leading, y: 8, width: text.width + 20, height: height)
-            leadingBadge.layer.cornerRadius = height / 2
-        }
-        if let progress {
-            track.frame = CGRect(x: 10, y: bounds.maxY - 14, width: bounds.width - 20, height: 4)
-            fill.frame = CGRect(x: 0, y: 0, width: track.bounds.width * progress, height: 4)
         }
     }
 }
