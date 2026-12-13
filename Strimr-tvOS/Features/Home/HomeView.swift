@@ -23,7 +23,6 @@ struct HomeView: View {
     @State private var isZoomedIn = false
     @State private var isOnScreen = false
     @FocusState private var focusedHeroButton: HomeHeroButton?
-    @State private var rowSnapping = RowSnapping()
 
     private static let autoAdvanceInterval: Duration = .seconds(8)
     private static let showcaseRowsTop: CGFloat = 0.85
@@ -350,38 +349,21 @@ struct HomeView: View {
     // MARK: - Rows
 
     private var homeContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                ForEach(viewModel.rows) { row in
-                    HomeRowSectionView(
-                        row: row,
-                        showsLabels: settingsManager.interface.showsCardLabels,
-                        onViewAll: coordinator.showHubDetail,
-                        onSelectMedia: onSelectMedia,
-                    )
-                    .snappingRow(row.id, in: rowSnapping)
-                }
-
-                if viewModel.isLoading, !viewModel.hasContent {
-                    RailsSkeleton(showsLabels: settingsManager.interface.showsCardLabels)
-                }
-
-                if let errorMessage = viewModel.errorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                } else if !viewModel.hasContent, !viewModel.isLoading {
-                    Text("common.empty.nothingToShow")
-                        .foregroundStyle(.secondary)
-                }
+        HomeRails(
+            rows: viewModel.rows,
+            isLoading: viewModel.isLoading && !viewModel.hasContent,
+            onViewAll: coordinator.showHubDetail,
+            onSelectMedia: onSelectMedia,
+        )
+        .overlay(alignment: .topLeading) {
+            if let errorMessage = viewModel.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            } else if !viewModel.hasContent, !viewModel.isLoading {
+                Text("common.empty.nothingToShow")
+                    .foregroundStyle(.secondary)
             }
-            .rowSnappingContent()
-            .padding(.trailing, LayoutMetrics.pageMargin)
-
-            // Room below the last rows, so they can scroll up to the top too instead of stopping where content ends.
-            Color.clear
-                .containerRelativeFrame(.vertical)
         }
-        .snapsToRows(rowSnapping)
     }
 
     @ViewBuilder

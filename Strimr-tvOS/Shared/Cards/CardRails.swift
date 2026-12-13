@@ -5,11 +5,17 @@ import UIKit
 struct CardRail: Identifiable {
     let id: String
     var title: String
+    var subtitle: String?
     var systemImage: String?
     var shape = MediaCardCell.Shape.portrait
     var items: [MediaDisplayItem]
+    /// The card menu offers the detail page, for rails whose cards play on select.
+    var offersDetails = false
+    var isInContinueWatching = false
     /// Adds a "View all" card after the items.
     var onViewAll: (() -> Void)?
+    /// Replaces the screen's own handler for the cards of this rail.
+    var onSelect: ((MediaDisplayItem) -> Void)?
 }
 
 /// Rows of media cards that fill their screen and scroll as one. Empty and error states stay with the SwiftUI screen
@@ -162,7 +168,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             }
             newMediaByRail[rail.id] = media
             if let old = railsByID[rail.id],
-               old.title != rail.title || old.systemImage != rail.systemImage || old.shape != rail.shape
+               old.title != rail.title || old.subtitle != rail.subtitle || old.systemImage != rail.systemImage
+               || old.shape != rail.shape
             {
                 retitled.append(section)
             }
@@ -221,6 +228,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         section.orthogonalScrollingBehavior = .continuous
         section.interGroupSpacing = LayoutMetrics.railSpacing(for: shape == .portrait ? .portrait : .landscape)
         let isFirst = index == 0
+        let titleHeight = CardRailTitleView.height(hasSubtitle: rail(inSection: index)?.subtitle != nil)
         section.contentInsets = NSDirectionalEdgeInsets(
             top: Self.titleSpacing + LayoutMetrics.railVerticalInset,
             leading: insets.leading,
@@ -230,7 +238,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         let title = NSCollectionLayoutBoundarySupplementaryItem(
             layoutSize: NSCollectionLayoutSize(
                 widthDimension: .fractionalWidth(1),
-                heightDimension: .absolute(CardRailTitleView.height + (isFirst ? insets.top : 0)),
+                heightDimension: .absolute(titleHeight + (isFirst ? insets.top : 0)),
             ),
             elementKind: Self.titleKind,
             alignment: .top,
@@ -239,7 +247,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             top: isFirst ? insets.top : 0, leading: insets.leading, bottom: 0, trailing: insets.trailing,
         )
         section.boundarySupplementaryItems = [title]
-        section.supplementaryContentInsetsReference = .none
+        section.supplementaryContentInsetsReference = .safeArea
         return section
     }
 
@@ -263,7 +271,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             )
             if let self, let view = view as? CardRailTitleView {
                 let rail = rail(inSection: indexPath.section)
-                view.configure(title: rail?.title, systemImage: rail?.systemImage)
+                view.configure(title: rail?.title, subtitle: rail?.subtitle, systemImage: rail?.systemImage)
             }
             return view
         }
@@ -278,16 +286,17 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private func configure(_ cell: MediaCardCell, with item: Item, at indexPath: IndexPath) {
         let shape = shape(inSection: indexPath.section)
         switch item {
-        case .media:
+        case let .media(railID, _):
             guard let media = media(for: item) else { return }
             cell.configure(media: media, context: context(for: media, shape: shape))
             cell.menu = { [weak self] in
                 guard let self else { return nil }
-                return menu?.menu(
-                    for: media,
-                    services: services(for: media),
-                    in: MediaCardMenuEnvironment(environment),
-                )
+                var menuEnvironment = MediaCardMenuEnvironment(environment)
+                if let rail = railsByID[railID] {
+                    menuEnvironment.offersDetails = rail.offersDetails
+                    menuEnvironment.isInContinueWatching = rail.isInContinueWatching
+                }
+                return menu?.menu(for: media, services: services(for: media), in: menuEnvironment)
             }
         case .viewAll:
             cell.configure(
@@ -327,9 +336,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     private func select(_ item: Item) {
         switch item {
-        case .media:
+        case let .media(rail, _):
             guard let media = media(for: item) else { return }
-            onSelect?(media)
+            (railsByID[rail]?.onSelect ?? onSelect)?(media)
         case let .viewAll(rail):
             railsByID[rail]?.onViewAll?()
         case .placeholder:
@@ -438,6 +447,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         focusedSection = next.section
         if let playable = media(for: item)?.playableItem {
             environment[MediaFocusModel.self]?.focus(playable)
+        } else {
+            environment[MediaFocusModel.self]?.cardTookFocus()
         }
     }
 
@@ -489,14 +500,19 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
 private final class CardRailTitleView: UICollectionReusableView {
     private static let font = UIFont.systemFont(ofSize: 36, weight: .semibold)
+    private static let subtitleFont = UIFont.systemFont(ofSize: 20, weight: .regular)
+    private static let subtitleSpacing: CGFloat = 2
 
-    static var height: CGFloat {
-        font.lineHeight.rounded(.up)
+    static func height(hasSubtitle: Bool) -> CGFloat {
+        let title = font.lineHeight.rounded(.up)
+        return hasSubtitle ? title + subtitleSpacing + subtitleFont.lineHeight.rounded(.up) : title
     }
 
     private let icon = UIImageView()
     private let label = UILabel()
-    private lazy var stack = UIStackView(arrangedSubviews: [icon, label])
+    private let subtitle = UILabel()
+    private lazy var titleRow = UIStackView(arrangedSubviews: [icon, label])
+    private lazy var stack = UIStackView(arrangedSubviews: [titleRow, subtitle])
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -505,15 +521,20 @@ private final class CardRailTitleView: UICollectionReusableView {
         icon.tintColor = UIColor(Color.textSecondary)
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: Self.font)
         icon.setContentHuggingPriority(.required, for: .horizontal)
-        stack.spacing = 8
-        stack.alignment = .center
+        subtitle.font = Self.subtitleFont
+        subtitle.textColor = UIColor(Color.textTertiary)
+        titleRow.spacing = 8
+        titleRow.alignment = .center
+        stack.axis = .vertical
+        stack.alignment = .leading
+        stack.spacing = Self.subtitleSpacing
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.heightAnchor.constraint(equalToConstant: Self.height),
+            titleRow.heightAnchor.constraint(equalToConstant: Self.height(hasSubtitle: false)),
         ])
     }
 
@@ -522,8 +543,10 @@ private final class CardRailTitleView: UICollectionReusableView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(title: String?, systemImage: String?) {
+    func configure(title: String?, subtitle: String?, systemImage: String?) {
         label.text = title
+        self.subtitle.text = subtitle
+        self.subtitle.isHidden = subtitle == nil
         icon.isHidden = systemImage == nil
         icon.image = systemImage.flatMap { UIImage(systemName: "\($0).fill") ?? UIImage(systemName: $0) }
     }

@@ -21,6 +21,11 @@ final class MediaFocusModel {
         }
     }
 
+    /// For a focused card that has nothing to show in the hero, such as "View all".
+    func cardTookFocus() {
+        cardFocusCount += 1
+    }
+
     /// Runs `update` after `Motion.heroFocusDelay` unless focus moves again first, so sweeping along a row neither
     /// chains hero fades nor starts a 4K backdrop load for every card passed. Card focus itself stays immediate.
     func settle(_ update: @escaping @MainActor () -> Void) {
