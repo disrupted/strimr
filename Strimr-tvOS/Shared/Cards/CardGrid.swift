@@ -2,11 +2,32 @@ import SwiftUI
 import UIKit
 
 /// Grid of media cards that fills its screen. Empty and error states stay with the SwiftUI screen around it.
-struct CardGrid: UIViewControllerRepresentable {
+struct CardGrid: View {
     let items: [MediaDisplayItem]
     var isLoading = false
     let onSelect: (MediaDisplayItem) -> Void
     var onItemAppeared: ((MediaDisplayItem) -> Void)?
+
+    @State private var menu = MediaCardMenuController()
+
+    var body: some View {
+        CardGridRepresentable(
+            items: items,
+            isLoading: isLoading,
+            onSelect: onSelect,
+            onItemAppeared: onItemAppeared,
+            menu: menu,
+        )
+        .mediaCardMenuPresentation(menu)
+    }
+}
+
+private struct CardGridRepresentable: UIViewControllerRepresentable {
+    let items: [MediaDisplayItem]
+    let isLoading: Bool
+    let onSelect: (MediaDisplayItem) -> Void
+    let onItemAppeared: ((MediaDisplayItem) -> Void)?
+    let menu: MediaCardMenuController
 
     func makeUIViewController(context _: Context) -> CardGridController {
         CardGridController()
@@ -15,6 +36,7 @@ struct CardGrid: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: CardGridController, context: Context) {
         let interface = context.environment[SettingsManager.self]?.interface
         controller.environment = context.environment
+        controller.menu = menu
         controller.onSelect = onSelect
         controller.onItemAppeared = onItemAppeared
         controller.update(
@@ -37,6 +59,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     private static let skeletonCount = 18
 
     var environment = EnvironmentValues()
+    var menu: MediaCardMenuController?
     var onSelect: ((MediaDisplayItem) -> Void)?
     var onItemAppeared: ((MediaDisplayItem) -> Void)?
 
@@ -167,6 +190,14 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         cell.onSelect = { [weak self] in
             self?.onSelect?(media)
         }
+        cell.menu = { [weak self] in
+            guard let self else { return nil }
+            return menu?.menu(
+                for: media,
+                services: services(for: media),
+                in: MediaCardMenuEnvironment(environment),
+            )
+        }
     }
 
     private func media(for item: Item?) -> MediaDisplayItem? {
@@ -181,12 +212,14 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     private func context(for media: MediaDisplayItem?) -> MediaCardCell.Context {
         MediaCardCell.Context(
             style: style,
-            services: media.flatMap {
-                environment[ServerRegistry.self]?.services(for: $0, scoped: environment[MediaServices.self])
-            },
+            services: media.flatMap(services(for:)),
             settings: environment[SettingsManager.self],
             scale: traitCollection.displayScale,
         )
+    }
+
+    private func services(for media: MediaDisplayItem) -> MediaServices? {
+        environment[ServerRegistry.self]?.services(for: media, scoped: environment[MediaServices.self])
     }
 
     // MARK: Prefetching
