@@ -71,6 +71,8 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         super.init(frame: frame)
         clipsToBounds = false
         contentView.clipsToBounds = false
+        isAccessibilityElement = true
+        accessibilityTraits = .button
         imageView.adjustsImageWhenAncestorFocused = true
         imageView.contentMode = .scaleAspectFill
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -141,6 +143,8 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         caption.isHidden = !context.style.showsLabels || tile.showsTitleInside
         caption.configure(title: tile.title, secondary: nil, tertiary: nil)
         caption.setFocused(isFocused, lift: focusedLift)
+        accessibilityLabel = tile.title
+        accessibilityValue = nil
     }
 
     /// A nil `media` shows the placeholder of an item that is still loading.
@@ -156,6 +160,8 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
             loadTask?.cancel()
             loadedKey = nil
             imageView.image = Self.placeholder(size: style.artSize)
+            accessibilityLabel = String(localized: "common.loading")
+            accessibilityValue = nil
             return
         }
 
@@ -163,19 +169,41 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         let spoilerProtection = interface?.spoilerProtection ?? .off
         let remaining = media.playableItem?.remainingTimeText
         let isEpisode = media.playableItem?.type == .episode
+        let secondary = media.cardSecondaryLabel(
+            remainingTime: isEpisode ? nil : remaining,
+            spoilerProtection: spoilerProtection,
+        )
+        let tertiary = media.cardTertiaryLabel(
+            remainingTime: isEpisode ? remaining : nil,
+            spoilerProtection: spoilerProtection,
+        )
+        let remainingTimeLine: MediaCardCaptionView.Line? = remaining == nil ? nil : isEpisode ? .tertiary : .secondary
         caption.configure(
             title: media.primaryLabel,
-            secondary: media.cardSecondaryLabel(
-                remainingTime: isEpisode ? nil : remaining,
-                spoilerProtection: spoilerProtection,
-            ),
-            tertiary: media.cardTertiaryLabel(
-                remainingTime: isEpisode ? remaining : nil,
-                spoilerProtection: spoilerProtection,
-            ),
+            secondary: secondary,
+            tertiary: tertiary,
+            dimmed: remainingTimeLine,
         )
         caption.setFocused(isFocused, lift: focusedLift)
-        overlay.configure(media: media, showsBadge: interface?.showsWatchStatusBadges ?? true)
+        let hidesSpoiler = Self.imageModel(for: media, context: context).map { model in
+            model.hidesSpoiler(
+                at: model.spoilerProtection,
+                landscape: model.landscapeEpisodeArtwork,
+                portrait: model.portraitEpisodeArtwork,
+            )
+        } ?? false
+        overlay.configure(
+            media: media,
+            showsBadge: interface?.showsWatchStatusBadges ?? true,
+            hidesSpoiler: hidesSpoiler,
+        )
+        accessibilityLabel = [media.primaryLabel, secondary, tertiary]
+            .compactMap(\.self)
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+        accessibilityValue = media.viewProgressPercentage.map {
+            min(max($0 / 100, 0), 1).formatted(.percent.precision(.fractionLength(0)))
+        }
 
         let key = "\(media.id)-\(style.artSize.width)x\(style.artSize.height)"
         guard loadedKey != key else { return }
@@ -196,18 +224,23 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
 
     /// The artwork decoded at the card's pixel size. Also used to load artwork ahead of the scroll.
     static func image(for media: MediaDisplayItem, context: Context) async -> UIImage? {
-        guard let services = context.services,
+        guard let model = imageModel(for: media, context: context),
               let pixelSize = ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
         else { return nil }
+        await model.load()
+        guard let resource = model.resource else { return nil }
+        return await ArtworkResourceView.uiImage(for: resource, pixelSize: pixelSize)
+    }
+
+    private static func imageModel(for media: MediaDisplayItem, context: Context) -> MediaImageViewModel? {
+        guard let services = context.services else { return nil }
         let model = MediaImageViewModel(services: services, artworkKind: context.style.shape.artworkKind, media: media)
         if let interface = context.settings?.interface {
             model.spoilerProtection = interface.spoilerProtection
             model.landscapeEpisodeArtwork = interface.landscapeEpisodeArtwork
             model.portraitEpisodeArtwork = interface.portraitEpisodeArtwork
         }
-        await model.load()
-        guard let resource = model.resource else { return nil }
-        return await ArtworkResourceView.uiImage(for: resource, pixelSize: pixelSize)
+        return model
     }
 
     /// The system only lifts an image view that has an image, so a card without artwork still needs one.
@@ -234,6 +267,7 @@ private final class MediaCardOverlayView: UIView {
     private let fill = UIView()
     private let missingArtwork = UIImageView()
     private let symbolTitle = UILabel()
+    private var spoiler: UIView?
     private var progress: Double?
 
     override init(frame: CGRect) {
@@ -242,12 +276,12 @@ private final class MediaCardOverlayView: UIView {
         badge.font = .systemFont(ofSize: 18, weight: .bold)
         badge.textColor = .white
         badge.textAlignment = .center
-        badge.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+        badge.backgroundColor = UIColor(Color.badgeBackground)
         badge.clipsToBounds = true
-        track.backgroundColor = UIColor.white.withAlphaComponent(0.25)
+        track.backgroundColor = UIColor(Color.progressTrack)
         track.layer.cornerRadius = 2
         track.clipsToBounds = true
-        fill.backgroundColor = .white
+        fill.backgroundColor = UIColor(Color.progressFill)
         track.addSubview(fill)
         missingArtwork.tintColor = UIColor.white.withAlphaComponent(0.45)
         missingArtwork.contentMode = .center
@@ -268,7 +302,14 @@ private final class MediaCardOverlayView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(media: MediaDisplayItem, showsBadge: Bool) {
+    func configure(media: MediaDisplayItem, showsBadge: Bool, hidesSpoiler: Bool) {
+        if hidesSpoiler, spoiler == nil {
+            let indicator = Self.makeSpoilerIndicator()
+            indicator.frame.origin = CGPoint(x: 8, y: 8)
+            addSubview(indicator)
+            spoiler = indicator
+        }
+        spoiler?.isHidden = !hidesSpoiler
         if !showsBadge {
             badge.isHidden = true
         } else if let remaining = media.remainingUnwatchedLeaves {
@@ -289,7 +330,35 @@ private final class MediaCardOverlayView: UIView {
         setNeedsLayout()
     }
 
+    private static func makeSpoilerIndicator() -> UIView {
+        let font = UIFont.preferredFont(forTextStyle: .caption1)
+        let symbol = UIImageView(image: UIImage(
+            systemName: "eye.slash.fill",
+            withConfiguration: UIImage.SymbolConfiguration(font: font, scale: .default)
+                .applying(UIImage.SymbolConfiguration(weight: .semibold)),
+        ))
+        symbol.tintColor = .white
+        symbol.sizeToFit()
+        let side = max(symbol.bounds.width, symbol.bounds.height) + 14
+        let surface: UIView
+        if UIAccessibility.isReduceTransparencyEnabled {
+            surface = UIView()
+            surface.backgroundColor = UIColor.black.withAlphaComponent(0.88)
+            surface.addSubview(symbol)
+        } else {
+            let glass = UIVisualEffectView(effect: UIGlassEffect())
+            glass.contentView.addSubview(symbol)
+            surface = glass
+        }
+        surface.frame.size = CGSize(width: side, height: side)
+        surface.layer.cornerRadius = side / 2
+        surface.clipsToBounds = true
+        symbol.center = CGPoint(x: side / 2, y: side / 2)
+        return surface
+    }
+
     func configure(symbol: String, title: String?) {
+        spoiler?.isHidden = true
         badge.isHidden = true
         progress = nil
         track.isHidden = true
@@ -364,9 +433,12 @@ private final class MediaCardCaptionView: UIView {
         titleFont.lineHeight.rounded(.up) + lineSpacing + metadataFont.lineHeight.rounded(.up) + thirdLineRoom
     }
 
+    enum Line { case secondary, tertiary }
+
     private let title = UILabel()
     private let secondary = UILabel()
     private let tertiary = UILabel()
+    private var dimmed: Line?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -386,18 +458,21 @@ private final class MediaCardCaptionView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(title: String, secondary: String?, tertiary: String?) {
+    /// `dimmed` is the line that shows the time left, drawn fainter than the other metadata.
+    func configure(title: String, secondary: String?, tertiary: String?, dimmed: Line? = nil) {
         self.title.text = title
         self.secondary.text = secondary
         self.tertiary.text = tertiary
+        self.dimmed = dimmed
         setNeedsLayout()
     }
 
     func setFocused(_ focused: Bool, lift: CGFloat) {
         title.textColor = UIColor(white: 1, alpha: focused ? 1 : 0.45)
-        let metadata = UIColor(white: 1, alpha: focused ? 0.65 : 0.32)
-        secondary.textColor = metadata
-        tertiary.textColor = metadata
+        let regular: CGFloat = focused ? 0.65 : 0.32
+        let faint = regular * 0.45 / 0.65
+        secondary.textColor = UIColor(white: 1, alpha: dimmed == .secondary ? faint : regular)
+        tertiary.textColor = UIColor(white: 1, alpha: dimmed == .tertiary ? faint : regular)
         transform = focused ? CGAffineTransform(translationX: 0, y: lift) : .identity
     }
 
