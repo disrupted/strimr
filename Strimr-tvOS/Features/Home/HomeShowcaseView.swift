@@ -50,7 +50,7 @@ struct HomeShowcaseActions: View {
                     systemImage: "play.fill",
                 )
             }
-            .actionButtonStyle(.primary)
+            .actionButtonStyle(.hero)
             .focused(focusedButton, equals: .play)
 
             Button(action: onDetails) {
