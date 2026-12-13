@@ -14,6 +14,56 @@ struct HubDetailView: View {
     }
 
     var body: some View {
+        content
+            .navigationTitle(viewModel.hub.title)
+        #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+        #endif
+            .overlay {
+                if viewModel.isLoading, viewModel.items.isEmpty {
+                    EmptyView()
+                } else if let errorMessage = viewModel.errorMessage, viewModel.items.isEmpty {
+                    ContentUnavailableView(
+                        errorMessage,
+                        systemImage: "exclamationmark.triangle.fill",
+                        description: Text("common.errors.tryAgainLater"),
+                    )
+                    .symbolRenderingMode(.multicolor)
+                } else if viewModel.items.isEmpty, !viewModel.isLoading {
+                    ContentUnavailableView(
+                        "hub.empty",
+                        systemImage: "square.grid.2x2.fill",
+                    )
+                }
+            }
+            .task {
+                await viewModel.load()
+            }
+    }
+
+    #if os(tvOS)
+        @ViewBuilder
+        private var content: some View {
+            if UserDefaults.standard.bool(forKey: "swiftUICards") {
+                grid
+            } else {
+                CardGrid(
+                    items: viewModel.items,
+                    isLoading: viewModel.isLoading,
+                    onSelect: onSelectMedia,
+                    onItemAppeared: { item in
+                        Task { await viewModel.loadMoreIfNeeded(currentItem: item) }
+                    },
+                )
+            }
+        }
+    #else
+        private var content: some View {
+            grid
+        }
+    #endif
+
+    private var grid: some View {
         ScrollView {
             PosterGrid(spacing: columnSpacing, rowSpacing: gridSpacing) { cardWidth in
                 if viewModel.isLoading, viewModel.items.isEmpty {
@@ -40,30 +90,6 @@ struct HubDetailView: View {
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
         }
-        .navigationTitle(viewModel.hub.title)
-        #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-        #endif
-            .overlay {
-                if viewModel.isLoading, viewModel.items.isEmpty {
-                    EmptyView()
-                } else if let errorMessage = viewModel.errorMessage, viewModel.items.isEmpty {
-                    ContentUnavailableView(
-                        errorMessage,
-                        systemImage: "exclamationmark.triangle.fill",
-                        description: Text("common.errors.tryAgainLater"),
-                    )
-                    .symbolRenderingMode(.multicolor)
-                } else if viewModel.items.isEmpty, !viewModel.isLoading {
-                    ContentUnavailableView(
-                        "hub.empty",
-                        systemImage: "square.grid.2x2.fill",
-                    )
-                }
-            }
-            .task {
-                await viewModel.load()
-            }
     }
 
     private var gridSpacing: CGFloat {

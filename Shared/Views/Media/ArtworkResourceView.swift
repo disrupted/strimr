@@ -300,6 +300,20 @@ private final nonisolated class ArtworkCacheKey: NSObject {
     }
 }
 
+#if os(tvOS)
+    extension ArtworkResourceView {
+        /// The artwork decoded at `pixelSize`, for UIKit views.
+        static func uiImage(for resource: ArtworkResource, pixelSize: ArtworkPixelSize) async -> UIImage? {
+            switch resource {
+            case let .url(url):
+                try? await RemoteArtworkImage.image(for: url, pixelSize: pixelSize)
+            case let .data(data):
+                await DataArtworkImage.image(for: data, pixelSize: pixelSize)
+            }
+        }
+    }
+#endif
+
 struct ArtworkPathView: View {
     @Environment(MediaServices.self) private var services
     let path: String?
