@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+struct CardRailMessage: Equatable {
+    var text: String
+    var isError = false
+    var isLoading = false
+}
+
 /// One titled row of cards that scrolls sideways.
 struct CardRail: Identifiable {
     let id: String
@@ -16,6 +22,33 @@ struct CardRail: Identifiable {
     var onViewAll: (() -> Void)?
     /// Replaces the screen's own handler for the cards of this rail.
     var onSelect: ((MediaDisplayItem) -> Void)?
+    var episodeDetails: [String: MediaCardCell.EpisodeDetails] = [:]
+    var people: [CastMember] = []
+    var onSelectPerson: ((Person) -> Void)?
+    var showsDivider = false
+    var placeholders = 0
+    var message: CardRailMessage?
+    /// The rail scrolls to this card once, and takes focus on it when entered.
+    var revealedItemID: String?
+    var onFocus: ((MediaDisplayItem) -> Void)?
+    var hidesGoToSeries = false
+    var menuElements: ((MediaDisplayItem) -> [UIMenuElement])?
+
+    fileprivate var hasCards: Bool {
+        !items.isEmpty || !people.isEmpty
+    }
+
+    fileprivate var showsMessage: Bool {
+        !hasCards && message != nil
+    }
+
+    fileprivate var isShown: Bool {
+        hasCards || message != nil || placeholders > 0
+    }
+
+    fileprivate var hasTitle: Bool {
+        !title.isEmpty || showsDivider
+    }
 }
 
 /// Rows of media cards that fill their screen and scroll as one. Empty and error states stay with the SwiftUI screen
@@ -27,6 +60,7 @@ struct CardRails: View {
     var snapsToRows = false
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+    var header: AnyView?
     let onSelect: (MediaDisplayItem) -> Void
 
     @State private var menu = MediaCardMenuController()
@@ -55,6 +89,7 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
         controller.rowSpacing = rails.rowSpacing
         controller.insets = rails.insets
         controller.update(
+            header: rails.header,
             rails: rails.rails,
             isLoading: rails.isLoading,
             showsLabels: interface?.showsCardLabels ?? true,
@@ -65,13 +100,18 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
 
 final class CardRailsController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
     private nonisolated enum Section: Hashable {
+        case header
         case rail(String)
         case placeholder(Int)
     }
 
     private nonisolated enum Item: Hashable {
+        case header
         case media(rail: String, id: String)
+        case person(rail: String, id: String)
         case viewAll(rail: String)
+        case message(rail: String)
+        case railPlaceholder(rail: String, Int)
         case placeholder(Int, Int)
     }
 
@@ -89,6 +129,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     private var railsByID: [String: CardRail] = [:]
     private var mediaByRail: [String: [String: MediaDisplayItem]] = [:]
+    private var peopleByRail: [String: [String: CastMember]] = [:]
+    private var revealed: [String: String] = [:]
+    private var headerHost: UIHostingController<AnyView>?
     private var showsLabels = true
     private var posterScale: CGFloat = 1
     private var lastFocused: [Section: Item] = [:]
@@ -102,6 +145,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         if let redirect, let cell = collectionView.cellForItem(at: redirect) {
             return [cell]
         }
+        // The header decides where focus starts, which the collection view would give to its first control.
+        if let headerHost, lastFocused.isEmpty, headerHost.view.window != nil {
+            return [headerHost.view]
+        }
         return [collectionView]
     }
 
@@ -113,6 +160,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         collectionView.prefetchDataSource = self
         collectionView.remembersLastFocusedIndexPath = true
         collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: "card")
+        collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "header")
+        collectionView.register(CardRailMessageCell.self, forCellWithReuseIdentifier: "message")
         collectionView.register(
             CardRailTitleView.self,
             forSupplementaryViewOfKind: Self.titleKind,
@@ -139,40 +188,77 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
     }
 
-    func update(rails: [CardRail], isLoading: Bool, showsLabels: Bool, posterScale: CGFloat) {
+    func update(header: AnyView?, rails: [CardRail], isLoading: Bool, showsLabels: Bool, posterScale: CGFloat) {
         loadViewIfNeeded()
+        updateHeader(header)
         let restyled = showsLabels != self.showsLabels || posterScale != self.posterScale
         self.showsLabels = showsLabels
         self.posterScale = posterScale
 
         var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
+        if headerHost != nil {
+            snapshot.appendSections([.header])
+            snapshot.appendItems([.header])
+        }
         var newRailsByID: [String: CardRail] = [:]
         var newMediaByRail: [String: [String: MediaDisplayItem]] = [:]
+        var newPeopleByRail: [String: [String: CastMember]] = [:]
         var changed: [Item] = []
-        var retitled: [Section] = []
-        for rail in rails where !rail.items.isEmpty && newRailsByID[rail.id] == nil {
+        var relaidOut: [Section] = []
+        var reveals: [Item] = []
+        for rail in rails where rail.isShown && newRailsByID[rail.id] == nil {
             newRailsByID[rail.id] = rail
             let section = Section.rail(rail.id)
+            let old = railsByID[rail.id]
             snapshot.appendSections([section])
             var media: [String: MediaDisplayItem] = [:]
             let previous = mediaByRail[rail.id]
             for item in rail.items where media.updateValue(item, forKey: item.id) == nil {
                 let identifier = Item.media(rail: rail.id, id: item.id)
                 snapshot.appendItems([identifier], toSection: section)
-                if let old = previous?[item.id], old != item {
+                if let oldItem = previous?[item.id],
+                   oldItem != item || old?.episodeDetails[item.id] != rail.episodeDetails[item.id]
+                {
                     changed.append(identifier)
                 }
             }
-            if rail.onViewAll != nil {
-                snapshot.appendItems([.viewAll(rail: rail.id)], toSection: section)
+            var people: [String: CastMember] = [:]
+            let previousPeople = peopleByRail[rail.id]
+            for person in rail.people where people.updateValue(person, forKey: person.id) == nil {
+                let identifier = Item.person(rail: rail.id, id: person.id)
+                snapshot.appendItems([identifier], toSection: section)
+                if let oldPerson = previousPeople?[person.id], oldPerson != person {
+                    changed.append(identifier)
+                }
+            }
+            if rail.hasCards {
+                if rail.onViewAll != nil {
+                    snapshot.appendItems([.viewAll(rail: rail.id)], toSection: section)
+                }
+            } else if rail.message != nil {
+                snapshot.appendItems([.message(rail: rail.id)], toSection: section)
+                if old?.showsMessage == true, old?.message != rail.message {
+                    changed.append(.message(rail: rail.id))
+                }
+            } else {
+                snapshot.appendItems(
+                    (0 ..< rail.placeholders).map { .railPlaceholder(rail: rail.id, $0) },
+                    toSection: section,
+                )
             }
             newMediaByRail[rail.id] = media
-            if let old = railsByID[rail.id],
+            newPeopleByRail[rail.id] = people
+            if let old,
                old.title != rail.title || old.subtitle != rail.subtitle || old.systemImage != rail.systemImage
-               || old.shape != rail.shape
+               || old.shape != rail.shape || old.showsDivider != rail.showsDivider
+               || old.showsMessage != rail.showsMessage
             {
-                retitled.append(section)
+                relaidOut.append(section)
             }
+            if let id = rail.revealedItemID, revealed[rail.id] != id, media[id] != nil {
+                reveals.append(.media(rail: rail.id, id: id))
+            }
+            revealed[rail.id] = rail.revealedItemID
         }
         if newRailsByID.isEmpty, isLoading {
             for rail in 0 ..< Self.placeholderRails {
@@ -182,8 +268,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
         railsByID = newRailsByID
         mediaByRail = newMediaByRail
+        peopleByRail = newPeopleByRail
         snapshot.reconfigureItems(changed)
-        snapshot.reloadSections(retitled)
+        snapshot.reloadSections(relaidOut)
         dataSource.apply(snapshot, animatingDifferences: false)
         if restyled {
             collectionView.collectionViewLayout.invalidateLayout()
@@ -191,6 +278,61 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             snapshot.reconfigureItems(collectionView.indexPathsForVisibleItems.compactMap(dataSource.itemIdentifier))
             dataSource.apply(snapshot, animatingDifferences: false)
         }
+        for item in reveals {
+            scroll(to: item)
+        }
+    }
+
+    private func scroll(to item: Item) {
+        guard let indexPath = dataSource.indexPath(for: item),
+              let section = dataSource.sectionIdentifier(for: indexPath.section)
+        else { return }
+        lastFocused[section] = item
+        collectionView.layoutIfNeeded()
+        let offset = collectionView.contentOffset
+        collectionView.scrollToItem(at: indexPath, at: .left, animated: false)
+        collectionView.contentOffset = offset
+    }
+
+    // MARK: Header
+
+    /// A hosting configuration would not let the header's buttons take focus, a child hosting controller does.
+    private func updateHeader(_ header: AnyView?) {
+        guard let header else {
+            headerHost?.willMove(toParent: nil)
+            headerHost?.view.removeFromSuperview()
+            headerHost?.removeFromParent()
+            headerHost = nil
+            return
+        }
+        let root = AnyView(
+            header
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.self, environment),
+        )
+        if let headerHost {
+            headerHost.rootView = root
+        } else {
+            let host = UIHostingController(rootView: root)
+            host.sizingOptions = .intrinsicContentSize
+            host.safeAreaRegions = []
+            host.view.backgroundColor = .clear
+            addChild(host)
+            host.didMove(toParent: self)
+            headerHost = host
+        }
+    }
+
+    private func embedHeader(in cell: UICollectionViewCell) {
+        guard let view = headerHost?.view, view.superview !== cell.contentView else { return }
+        view.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+            view.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+            view.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+        ])
     }
 
     // MARK: Layout
@@ -200,40 +342,84 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         return railsByID[id]?.shape ?? .portrait
     }
 
+    private static let episodeWidth: CGFloat = 460
+    private static let episodeSpacing: CGFloat = 36
+
     private func style(for shape: MediaCardCell.Shape) -> MediaCardCell.Style {
-        let layout: MediaCarousel.Layout = shape == .portrait ? .portrait : .landscape
-        let size = LayoutMetrics.cardSize(for: layout, sizeClass: nil, posterScale: posterScale)
-        return MediaCardCell.Style(shape: shape, cardWidth: size.width.rounded(), showsLabels: showsLabels)
+        let width: CGFloat = switch shape {
+        case .portrait: LayoutMetrics.cardSize(for: .portrait, sizeClass: nil, posterScale: posterScale).width
+        case .landscape: LayoutMetrics.cardSize(for: .landscape, sizeClass: nil, posterScale: posterScale).width
+        case .episode: Self.episodeWidth
+        case .round: LayoutMetrics.castCardWidth
+        }
+        return MediaCardCell.Style(shape: shape, cardWidth: width.rounded(), showsLabels: showsLabels)
+    }
+
+    private func spacing(for shape: MediaCardCell.Shape) -> CGFloat {
+        switch shape {
+        case .portrait, .round: LayoutMetrics.railSpacing(for: .portrait)
+        case .landscape: LayoutMetrics.railSpacing(for: .landscape)
+        case .episode: Self.episodeSpacing
+        }
     }
 
     private func makeLayout() -> UICollectionViewLayout {
         let configuration = UICollectionViewCompositionalLayoutConfiguration()
         return UICollectionViewCompositionalLayout(sectionProvider: { [weak self] index, _ in
-            self?.railSection(at: index)
+            guard let self else { return nil }
+            if dataSource.sectionIdentifier(for: index) == .header {
+                return fullWidthSection(estimatedHeight: 600)
+            }
+            return railSection(at: index)
         }, configuration: configuration)
     }
 
-    private func railSection(at index: Int) -> NSCollectionLayoutSection {
-        let shape = shape(inSection: index)
-        let style = style(for: shape)
+    private func fullWidthSection(estimatedHeight: CGFloat) -> NSCollectionLayoutSection {
         let size = NSCollectionLayoutSize(
-            widthDimension: .absolute(style.cardWidth),
-            heightDimension: .absolute(style.cellHeight),
+            widthDimension: .fractionalWidth(1),
+            heightDimension: .estimated(estimatedHeight),
         )
         let group = NSCollectionLayoutGroup.horizontal(
             layoutSize: size,
             subitems: [NSCollectionLayoutItem(layoutSize: size)],
         )
-        let section = NSCollectionLayoutSection(group: group)
-        section.orthogonalScrollingBehavior = .continuous
-        section.interGroupSpacing = LayoutMetrics.railSpacing(for: shape == .portrait ? .portrait : .landscape)
-        let isFirst = index == 0
-        let titleHeight = CardRailTitleView.height(hasSubtitle: rail(inSection: index)?.subtitle != nil)
+        return NSCollectionLayoutSection(group: group)
+    }
+
+    private func railSection(at index: Int) -> NSCollectionLayoutSection {
+        let rail = rail(inSection: index)
+        let section: NSCollectionLayoutSection
+        if rail?.showsMessage == true {
+            section = fullWidthSection(estimatedHeight: 40)
+        } else {
+            let shape = shape(inSection: index)
+            let style = style(for: shape)
+            let size = NSCollectionLayoutSize(
+                widthDimension: .absolute(style.cardWidth),
+                heightDimension: .absolute(style.cellHeight),
+            )
+            let group = NSCollectionLayoutGroup.horizontal(
+                layoutSize: size,
+                subitems: [NSCollectionLayoutItem(layoutSize: size)],
+            )
+            section = NSCollectionLayoutSection(group: group)
+            section.orthogonalScrollingBehavior = .continuous
+            section.interGroupSpacing = spacing(for: shape)
+        }
+        let hasTitle = rail?.hasTitle ?? true
+        let cardInset = rail?.showsMessage == true ? 0 : LayoutMetrics.railVerticalInset
         section.contentInsets = NSDirectionalEdgeInsets(
-            top: Self.titleSpacing + LayoutMetrics.railVerticalInset,
+            top: (hasTitle ? Self.titleSpacing : 0) + cardInset,
             leading: insets.leading,
-            bottom: LayoutMetrics.railVerticalInset + rowSpacing,
+            bottom: cardInset + rowSpacing,
             trailing: insets.trailing,
+        )
+        guard hasTitle else { return section }
+        let isFirst = index == 0
+        let titleHeight = CardRailTitleView.height(
+            hasTitle: rail?.title.isEmpty != true,
+            hasSubtitle: rail?.subtitle != nil,
+            hasDivider: rail?.showsDivider == true,
         )
         let title = NSCollectionLayoutBoundarySupplementaryItem(
             layoutSize: NSCollectionLayoutSize(
@@ -257,6 +443,20 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         let dataSource = UICollectionViewDiffableDataSource<Section, Item>(
             collectionView: collectionView,
         ) { [weak self] collectionView, indexPath, item in
+            switch item {
+            case .header:
+                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
+                self?.embedHeader(in: cell)
+                return cell
+            case let .message(rail):
+                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "message", for: indexPath)
+                if let message = self?.railsByID[rail]?.message {
+                    (cell as? CardRailMessageCell)?.configure(message)
+                }
+                return cell
+            default:
+                break
+            }
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
             if let self, let cell = cell as? MediaCardCell {
                 configure(cell, with: item, at: indexPath)
@@ -271,7 +471,12 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             )
             if let self, let view = view as? CardRailTitleView {
                 let rail = rail(inSection: indexPath.section)
-                view.configure(title: rail?.title, subtitle: rail?.subtitle, systemImage: rail?.systemImage)
+                view.configure(
+                    title: rail?.title,
+                    subtitle: rail?.subtitle,
+                    systemImage: rail?.systemImage,
+                    showsDivider: rail?.showsDivider == true,
+                )
             }
             return view
         }
@@ -288,16 +493,35 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         switch item {
         case let .media(railID, _):
             guard let media = media(for: item) else { return }
-            cell.configure(media: media, context: context(for: media, shape: shape))
+            let context = context(for: media, shape: shape)
+            if shape == .episode {
+                let details = railsByID[railID]?.episodeDetails[media.id]
+                cell.configure(
+                    episode: media,
+                    details: details ?? MediaCardCell.EpisodeDetails(eyebrow: ""),
+                    context: context,
+                )
+            } else {
+                cell.configure(media: media, context: context)
+            }
             cell.menu = { [weak self] in
                 guard let self else { return nil }
                 var menuEnvironment = MediaCardMenuEnvironment(environment)
-                if let rail = railsByID[railID] {
+                let rail = railsByID[railID]
+                if let rail {
                     menuEnvironment.offersDetails = rail.offersDetails
                     menuEnvironment.isInContinueWatching = rail.isInContinueWatching
+                    menuEnvironment.hidesGoToSeries = menuEnvironment.hidesGoToSeries || rail.hidesGoToSeries
                 }
-                return menu?.menu(for: media, services: services(for: media), in: menuEnvironment)
+                let shared = menu?.menu(for: media, services: services(for: media), in: menuEnvironment)
+                let children = (shared?.children ?? []) + (rail?.menuElements?(media) ?? [])
+                return children.isEmpty ? nil : UIMenu(children: children)
             }
+        case let .person(railID, id):
+            guard let person = peopleByRail[railID]?[id] else { return }
+            cell.configure(person: person, context: personContext(shape: shape))
+        case .header, .message:
+            break
         case .viewAll:
             cell.configure(
                 tile: MediaCardCell.Tile(
@@ -307,9 +531,24 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                 ),
                 context: context(for: nil, shape: shape),
             )
-        case .placeholder:
+        case .placeholder, .railPlaceholder:
             cell.configure(media: nil, context: context(for: nil, shape: shape))
         }
+    }
+
+    /// People come from the server of the page, which the screen is scoped to.
+    private func personContext(shape: MediaCardCell.Shape) -> MediaCardCell.Context {
+        MediaCardCell.Context(
+            style: style(for: shape),
+            services: environment[MediaServices.self],
+            settings: environment[SettingsManager.self],
+            scale: traitCollection.displayScale,
+        )
+    }
+
+    private func person(for item: Item?) -> Person? {
+        guard case let .person(rail, id) = item, railsByID[rail]?.onSelectPerson != nil else { return nil }
+        return peopleByRail[rail]?[id]?.person
     }
 
     private func media(for item: Item?) -> MediaDisplayItem? {
@@ -339,9 +578,12 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         case let .media(rail, _):
             guard let media = media(for: item) else { return }
             (railsByID[rail]?.onSelect ?? onSelect)?(media)
+        case let .person(rail, _):
+            guard let person = person(for: item) else { return }
+            railsByID[rail]?.onSelectPerson?(person)
         case let .viewAll(rail):
             railsByID[rail]?.onViewAll?()
-        case .placeholder:
+        case .header, .message, .placeholder, .railPlaceholder:
             break
         }
     }
@@ -353,9 +595,17 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             guard let item = dataSource.itemIdentifier(for: indexPath), prefetches[item] == nil,
                   let media = media(for: item)
             else { continue }
-            let context = context(for: media, shape: shape(inSection: indexPath.section))
+            let shape = shape(inSection: indexPath.section)
+            let context = context(for: media, shape: shape)
+            let episodePath = shape == .episode
+                ? rail(inSection: indexPath.section)?.episodeDetails[media.id]?.artworkPath
+                : nil
             prefetches[item] = Task { [weak self] in
-                _ = await MediaCardCell.image(for: media, context: context)
+                if shape == .episode {
+                    _ = await MediaCardCell.image(path: episodePath, context: context)
+                } else {
+                    _ = await MediaCardCell.image(for: media, context: context)
+                }
                 self?.prefetches[item] = nil
             }
         }
@@ -370,9 +620,11 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     // MARK: Focus
 
     func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-        switch dataSource.itemIdentifier(for: indexPath) {
+        let item = dataSource.itemIdentifier(for: indexPath)
+        return switch item {
         case .media, .viewAll: true
-        case .placeholder, nil: false
+        case .person: person(for: item) != nil
+        case .header, .message, .placeholder, .railPlaceholder, nil: false
         }
     }
 
@@ -445,7 +697,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
         lastFocused[section] = item
         focusedSection = next.section
-        if let playable = media(for: item)?.playableItem {
+        guard item != .header else { return }
+        if case let .media(rail, _) = item, let media = media(for: item), let onFocus = railsByID[rail]?.onFocus {
+            onFocus(media)
+        } else if let playable = media(for: item)?.playableItem {
             environment[MediaFocusModel.self]?.focus(playable)
         } else {
             environment[MediaFocusModel.self]?.cardTookFocus()
@@ -466,14 +721,19 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             ?? -scrollView.adjustedContentInset.top
     }
 
-    /// The offset that puts the title of a row at the top.
     private func offset(forSection section: Int) -> CGFloat? {
-        guard let title = collectionView.layoutAttributesForSupplementaryElement(
-            ofKind: Self.titleKind,
-            at: IndexPath(item: 0, section: section),
-        ) else { return nil }
+        let first = IndexPath(item: 0, section: section)
+        let rowTop: CGFloat
+        if rail(inSection: section)?.hasTitle == false {
+            guard let item = collectionView.layoutAttributesForItem(at: first) else { return nil }
+            rowTop = item.frame.minY - LayoutMetrics.railVerticalInset
+        } else {
+            guard let title = collectionView.layoutAttributesForSupplementaryElement(ofKind: Self.titleKind, at: first)
+            else { return nil }
+            rowTop = title.frame.minY
+        }
         let top = -collectionView.adjustedContentInset.top
-        return max(top, title.frame.minY + top)
+        return max(top, rowTop + top)
     }
 
     private func isVisible(section: Int) -> Bool {
@@ -503,10 +763,15 @@ private final class CardRailTitleView: UICollectionReusableView {
     private static let subtitleFont = UIFont.systemFont(ofSize: 20, weight: .regular)
     private static let subtitleSpacing: CGFloat = 2
 
-    static func height(hasSubtitle: Bool) -> CGFloat {
+    private static let dividerRoom: CGFloat = 13
+
+    static func height(hasTitle: Bool = true, hasSubtitle: Bool, hasDivider: Bool = false) -> CGFloat {
         let title = font.lineHeight.rounded(.up)
-        return hasSubtitle ? title + subtitleSpacing + subtitleFont.lineHeight.rounded(.up) : title
+        let text = !hasTitle ? 0 : hasSubtitle ? title + subtitleSpacing + subtitleFont.lineHeight.rounded(.up) : title
+        return hasDivider ? text + dividerRoom : text
     }
+
+    private let divider = UIView()
 
     private let icon = UIImageView()
     private let label = UILabel()
@@ -529,6 +794,9 @@ private final class CardRailTitleView: UICollectionReusableView {
         stack.alignment = .leading
         stack.spacing = Self.subtitleSpacing
         stack.translatesAutoresizingMaskIntoConstraints = false
+        divider.backgroundColor = UIColor(white: 1, alpha: 0.15)
+        divider.isHidden = true
+        addSubview(divider)
         addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -543,11 +811,56 @@ private final class CardRailTitleView: UICollectionReusableView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(title: String?, subtitle: String?, systemImage: String?) {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        divider.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 1)
+    }
+
+    func configure(title: String?, subtitle: String?, systemImage: String?, showsDivider: Bool) {
+        divider.isHidden = !showsDivider
         label.text = title
+        titleRow.isHidden = title?.isEmpty != false
         self.subtitle.text = subtitle
         self.subtitle.isHidden = subtitle == nil
         icon.isHidden = systemImage == nil
         icon.image = systemImage.flatMap { UIImage(systemName: "\($0).fill") ?? UIImage(systemName: $0) }
+    }
+}
+
+private final class CardRailMessageCell: UICollectionViewCell {
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let label = UILabel()
+    private lazy var stack = UIStackView(arrangedSubviews: [spinner, label])
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        label.font = .systemFont(ofSize: 24, weight: .regular)
+        label.numberOfLines = 0
+        stack.spacing = 12
+        stack.alignment = .center
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: contentView.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(_ message: CardRailMessage) {
+        label.text = message.text
+        label.textColor = message.isError ? .systemRed : UIColor(Color.textSecondary)
+        spinner.isHidden = !message.isLoading
+        if message.isLoading {
+            spinner.startAnimating()
+        } else {
+            spinner.stopAnimating()
+        }
     }
 }

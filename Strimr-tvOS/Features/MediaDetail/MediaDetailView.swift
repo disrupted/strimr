@@ -21,7 +21,7 @@ struct MediaDetailView: View {
     @State private var expandedSummaryMedia: MediaItem?
     @State private var mediaToAddToPlaylist: MediaItem?
     @State private var manageController = MediaManageController()
-    @FocusState private var isPlayButtonFocused: Bool
+    @State private var revealedEpisodeID: String?
     private let onPlay: (String, MediaKind) -> Void
     private let onPlayFromStart: (String, MediaKind) -> Void
     private let onShuffle: (String, MediaKind) -> Void
@@ -54,49 +54,22 @@ struct MediaDetailView: View {
             ZStack {
                 MediaHeroBackgroundView(media: bindableViewModel.media.mediaItem)
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 32) {
-                        MediaHeroContentView(
-                            media: heroMedia,
-                            fallbackLogoPath: seriesLogoPath,
-                            badges: heroBadges,
-                            onExpandSummary: { expandedSummaryMedia = $0 },
-                            // A series previews its seasons and episodes, which fill different lines.
-                            reservedLines: showsEpisodes ? [.secondaryLabel, .facts, .summary] : [],
-                            // The editions found belong to the page's title, not to a focused episode.
-                            namesStandardEdition: !viewModel.otherEditions.isEmpty
-                                && heroMedia.id == viewModel.media.id,
-                            userRating: { bindableViewModel.userRating(for: $0) },
-                        )
-                        .frame(maxWidth: proxy.size.width * 0.60, alignment: .leading)
-
-                        buttonsRow
-
-                        DetailTrackPickers(
-                            viewModel: bindableViewModel,
-                            onSearchSubtitles: { isShowingSubtitleSearch = true },
-                        )
-
-                        if let trackSelectionErrorMessage = bindableViewModel.trackSelectionErrorMessage {
-                            Label(trackSelectionErrorMessage, systemImage: "exclamationmark.octagon.fill")
-                                .foregroundStyle(.red)
-                        }
-
-                        if showsEpisodes {
-                            seasonsSection
-                        }
-
-                        CastSection(
-                            viewModel: bindableViewModel,
-                            onSelectPerson: onSelectPerson,
-                        )
-                        ExtrasSection(viewModel: bindableViewModel) { extra in
-                            onPlay(extra.id, .clip)
-                        }
-                        RelatedHubsSection(viewModel: bindableViewModel, onSelectMedia: onSelectMedia)
-                    }
+                CardRails(
+                    rails: rails,
+                    header: AnyView(header(width: proxy.size.width)),
+                    onSelect: onSelectMedia,
+                )
+                // Watched and rating changes from a card menu do not bump the media revision the page follows.
+                .environment(\.reloadAfterMediaCardAction) { _ in
+                    Task { await viewModel.refreshSilently() }
                 }
-                .defaultFocus($isPlayButtonFocused, true)
+                .task(id: EpisodePositionTrigger(
+                    episodeIDs: viewModel.episodes.map(\.id),
+                    primaryEpisodeID: viewModel.primaryActionItem?.id,
+                    isLoading: viewModel.isLoading,
+                )) {
+                    await positionOnDeckEpisodeIfNeeded()
+                }
             }
         }
         .task {
@@ -135,6 +108,7 @@ struct MediaDetailView: View {
         .onChange(of: coordinator.isPresentingPlayer) { _, isPresenting in
             guard !isPresenting else { return }
             hasHandledInitialEpisodePosition = false
+            revealedEpisodeID = nil
             hasUserSelectedSeason = false
             lastFocusedEpisodeID = nil
             hasBrowsedEpisodes = false
@@ -282,7 +256,172 @@ struct MediaDetailView: View {
         return viewModel.selectedVersion?.badgeLabels
     }
 
-    private var playButton: some View {
+    private func header(width: CGFloat) -> some View {
+        DefaultFocusScope { playFocus in
+            VStack(alignment: .leading, spacing: 32) {
+                MediaHeroContentView(
+                    media: heroMedia,
+                    fallbackLogoPath: seriesLogoPath,
+                    badges: heroBadges,
+                    onExpandSummary: { expandedSummaryMedia = $0 },
+                    // A series previews its seasons and episodes, which fill different lines.
+                    reservedLines: showsEpisodes ? [.secondaryLabel, .facts, .summary] : [],
+                    // The editions found belong to the page's title, not to a focused episode.
+                    namesStandardEdition: !viewModel.otherEditions.isEmpty
+                        && heroMedia.id == viewModel.media.id,
+                    userRating: { viewModel.userRating(for: $0) },
+                )
+                .frame(maxWidth: width * 0.60, alignment: .leading)
+
+                buttonsRow(playFocus: playFocus)
+
+                DetailTrackPickers(
+                    viewModel: viewModel,
+                    onSearchSubtitles: { isShowingSubtitleSearch = true },
+                )
+
+                if let trackSelectionErrorMessage = viewModel.trackSelectionErrorMessage {
+                    Label(trackSelectionErrorMessage, systemImage: "exclamationmark.octagon.fill")
+                        .foregroundStyle(.red)
+                }
+
+                // A season page lists its own episodes only.
+                if viewModel.media.type == .show {
+                    seasonSelector
+                }
+            }
+            .padding(.bottom, 28)
+        }
+    }
+
+    private var rails: [CardRail] {
+        var rails: [CardRail] = []
+        if showsEpisodes {
+            rails.append(episodesRail)
+        }
+        if viewModel.isLoading || !viewModel.cast.isEmpty {
+            var cast = CardRail(id: "cast", title: String(localized: "media.detail.cast.title"), items: [])
+            cast.shape = .round
+            cast.people = viewModel.cast
+            cast.onSelectPerson = onSelectPerson
+            cast.placeholders = 8
+            cast.showsDivider = true
+            rails.append(cast)
+        }
+        if !viewModel.extras.isEmpty {
+            var extras = CardRail(
+                id: "extras",
+                title: String(localized: "media.detail.extras"),
+                items: viewModel.extras.map(MediaDisplayItem.playable),
+            )
+            extras.shape = .landscape
+            extras.onSelect = { onPlay($0.id, .clip) }
+            extras.showsDivider = true
+            rails.append(extras)
+        }
+        if viewModel.relatedHubs.isEmpty || viewModel.relatedHubsErrorMessage != nil {
+            var status = CardRail(id: "related", title: "", items: [])
+            status.showsDivider = true
+            status.message = if let error = viewModel.relatedHubsErrorMessage {
+                CardRailMessage(text: error, isError: true)
+            } else if viewModel.isLoadingRelatedHubs {
+                CardRailMessage(text: String(localized: "media.detail.loadingRelated"), isLoading: true)
+            } else {
+                CardRailMessage(text: String(localized: "media.detail.noRelated"))
+            }
+            rails.append(status)
+        } else {
+            for (index, hub) in viewModel.relatedHubs.enumerated() {
+                var rail = CardRail(id: "hub-\(hub.id)", title: hub.title, items: hub.items)
+                rail.showsDivider = index == 0
+                if hub.canShowViewAll {
+                    rail.onViewAll = { coordinator.showHubDetail(hub) }
+                }
+                rails.append(rail)
+            }
+        }
+        return rails
+    }
+
+    private var episodesRail: CardRail {
+        var rail = CardRail(id: "episodes", title: "", items: [])
+        rail.shape = .episode
+        if let error = viewModel.episodesErrorMessage {
+            rail.message = CardRailMessage(text: error, isError: true)
+            return rail
+        }
+        guard !viewModel.episodes.isEmpty else {
+            if viewModel.isLoadingEpisodes || viewModel.isLoading {
+                rail.placeholders = 4
+            } else {
+                rail.message = CardRailMessage(text: String(localized: "media.detail.noEpisodes"))
+            }
+            return rail
+        }
+        let spoilerProtection = settingsManager.interface.spoilerProtection
+        let onDeckID = viewModel.onDeckItem?.id
+        rail.items = viewModel.episodes.map(MediaDisplayItem.playable)
+        rail.episodeDetails = viewModel.episodes.reduce(into: [:]) { details, episode in
+            let number = episode.index.map { String(localized: "media.detail.episodeNumber \(String($0))") }
+                ?? String(localized: "search.fallback.episode")
+            let badge: String? = if episode.id != onDeckID {
+                nil
+            } else if viewModel.progressFraction(for: episode) != nil {
+                String(localized: "media.detail.episode.inProgress")
+            } else {
+                String(localized: "media.detail.episode.upNext")
+            }
+            details[episode.id] = MediaCardCell.EpisodeDetails(
+                eyebrow: [number, viewModel.runtimeText(for: episode)].compactMap(\.self).joined(separator: " · "),
+                artworkPath: viewModel.artworkPath(for: episode, spoilerProtection: spoilerProtection),
+                badge: badge,
+            )
+        }
+        rail.offersDetails = true
+        rail.hidesGoToSeries = true
+        rail.revealedItemID = revealedEpisodeID
+        rail.onSelect = { onPlay($0.id, .episode) }
+        rail.onFocus = { media in
+            guard let episode = media.playableItem else { return }
+            // Focus coming back to the played episode after the player is not browsing.
+            if let lastFocusedEpisodeID, lastFocusedEpisodeID != episode.id {
+                hasBrowsedEpisodes = true
+            }
+            lastFocusedEpisodeID = episode.id
+            focusModel.settle {
+                contextualEpisodeID = episode.id
+                focusedMedia = episode
+                Task { await viewModel.loadTrackSelection(for: episode.id) }
+            }
+        }
+        rail.menuElements = { media in
+            guard let episode = media.playableItem else { return [] }
+            return episodeMenuElements(for: episode)
+        }
+        return rail
+    }
+
+    private func episodeMenuElements(for episode: MediaItem) -> [UIMenuElement] {
+        var elements: [UIMenuElement] = [UIAction(
+            title: String(localized: "sharePlay.action"),
+            image: UIImage(systemName: "shareplay"),
+            attributes: sharePlayCoordinator.isActivating ? .disabled : [],
+        ) { _ in
+            Task { await activateSharePlay(for: episode) }
+        }]
+        if viewModel.hasTrackSelection(for: episode.id) {
+            elements.append(UIMenu(options: .displayInline, children: viewModel.trackMenuElements()))
+        }
+        elements.append(UIAction(
+            title: String(localized: "media.fileInfo.title"),
+            image: UIImage(systemName: "doc.text.magnifyingglass"),
+        ) { _ in
+            fileInfoMedia = episode
+        })
+        return elements
+    }
+
+    private func playButton(focus: FocusState<Bool>.Binding) -> some View {
         Button(action: handlePlay) {
             HStack(spacing: 12) {
                 PlayProgressIcon(progress: viewModel.primaryActionProgress)
@@ -300,12 +439,12 @@ struct MediaDetailView: View {
         }
         .actionButtonStyle(.primary)
         // Kept enabled while a series resolves its next episode, so the initial focus can land on it.
-        .focused($isPlayButtonFocused)
+        .focused(focus)
     }
 
-    private var buttonsRow: some View {
+    private func buttonsRow(playFocus: FocusState<Bool>.Binding) -> some View {
         HStack(spacing: 16) {
-            playButton
+            playButton(focus: playFocus)
 
             if viewModel.shouldShowPlayFromStartButton {
                 playFromStartButton
@@ -488,16 +627,6 @@ struct MediaDetailView: View {
         .mediaManagePresentation(manageController, quickActions: viewModel.quickActions)
     }
 
-    private var seasonsSection: some View {
-        VStack(alignment: .leading, spacing: 32) {
-            // A season page lists its own episodes only.
-            if viewModel.media.type == .show {
-                seasonSelector
-            }
-            episodesRow
-        }
-    }
-
     @ViewBuilder
     private var seasonSelector: some View {
         if let error = viewModel.seasonsErrorMessage {
@@ -544,106 +673,8 @@ struct MediaDetailView: View {
                 }
                 .padding(.vertical, 4)
             }
-            // Watched and rating changes from the season menu do not bump the media revision the page follows.
-            .environment(\.reloadAfterMediaCardAction) { _ in
-                Task { await viewModel.refreshSilently() }
-            }
             .environment(\.mediaCardHidesGoToSeries, true)
             .focusSection()
-        }
-    }
-
-    @ViewBuilder
-    private var episodesRow: some View {
-        if let error = viewModel.episodesErrorMessage {
-            Label(error, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-        } else if viewModel.isLoadingEpisodes || viewModel.isLoading, viewModel.episodes.isEmpty {
-            HStack(alignment: .top, spacing: episodeSpacing) {
-                ForEach(0 ..< 4, id: \.self) { _ in
-                    EpisodeSkeletonCard(width: episodeWidth)
-                }
-            }
-            .padding(.vertical, 16)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("media.detail.loadingEpisodes"))
-        } else if viewModel.episodes.isEmpty {
-            Text("media.detail.noEpisodes")
-                .foregroundStyle(.secondary)
-        } else {
-            ScrollViewReader { scrollProxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: episodeSpacing) {
-                        ForEach(viewModel.episodes) { episode in
-                            EpisodeArtworkCard(
-                                episode: episode,
-                                artworkPath: viewModel.artworkPath(
-                                    for: episode,
-                                    spoilerProtection: settingsManager.interface.spoilerProtection,
-                                ),
-                                runtime: viewModel.runtimeText(for: episode),
-                                progress: viewModel.progressFraction(for: episode),
-                                width: episodeWidth,
-                                shouldShowPlayFromStart: viewModel.shouldShowPlayFromStartButton(for: episode),
-                                watchActionIcon: viewModel.watchActionIcon(for: episode),
-                                watchActionTitle: viewModel.watchActionTitle(for: episode),
-                                isUpdatingWatchStatus: viewModel.isUpdatingWatchStatus(for: episode),
-                                isStartingSharePlay: sharePlayCoordinator.isActivating,
-                                trackViewModel: viewModel,
-                                onPlay: {
-                                    onPlay(episode.id, .episode)
-                                },
-                                onPlayFromStart: {
-                                    onPlayFromStart(episode.id, .episode)
-                                },
-                                onSharePlay: {
-                                    Task { await activateSharePlay(for: episode) }
-                                },
-                                onToggleWatchStatus: {
-                                    Task { await viewModel.toggleWatchStatus(for: episode) }
-                                },
-                                onMarkUnwatched: {
-                                    Task { await viewModel.markUnwatched(for: episode) }
-                                },
-                                shouldShowBothWatchActions: viewModel.shouldShowBothWatchActions(for: episode),
-                                onMarkWatched: {
-                                    Task { await viewModel.markWatched(for: episode) }
-                                },
-                                isOnDeck: viewModel.onDeckItem?.id == episode.id,
-                                onFocus: {
-                                    // Focus coming back to the played episode after the player is not browsing.
-                                    if let lastFocusedEpisodeID, lastFocusedEpisodeID != episode.id {
-                                        hasBrowsedEpisodes = true
-                                    }
-                                    lastFocusedEpisodeID = episode.id
-                                    focusModel.settle {
-                                        contextualEpisodeID = episode.id
-                                        focusedMedia = episode
-                                        Task { await viewModel.loadTrackSelection(for: episode.id) }
-                                    }
-                                },
-                                onFileInfo: {
-                                    fileInfoMedia = episode
-                                },
-                                onShowDetails: {
-                                    onShowItem(episode)
-                                },
-                            )
-                            .id(episode.id)
-                        }
-                    }
-                    .padding(.vertical, 12)
-                    .padding(.vertical, 4)
-                }
-                .task(id: EpisodePositionTrigger(
-                    episodeIDs: viewModel.episodes.map(\.id),
-                    primaryEpisodeID: viewModel.primaryActionItem?.id,
-                    isLoading: viewModel.isLoading,
-                )) {
-                    await positionOnDeckEpisodeIfNeeded(using: scrollProxy)
-                }
-                .focusSection()
-            }
         }
     }
 
@@ -653,14 +684,12 @@ struct MediaDetailView: View {
         let isLoading: Bool
     }
 
-    private let episodeWidth: CGFloat = 460
-    private let episodeSpacing: CGFloat = 36
-
     @MainActor
-    private func positionOnDeckEpisodeIfNeeded(using scrollProxy: ScrollViewProxy) async {
+    private func positionOnDeckEpisodeIfNeeded() async {
         // Waits for the whole load, since the next episode is resolved after the episodes are shown. By then the user
         // may already be browsing the episodes, and scrolling away from the focused card would yank the rail back.
-        guard !hasHandledInitialEpisodePosition, !hasUserSelectedSeason, !hasBrowsedEpisodes, !viewModel.isLoading
+        guard !hasHandledInitialEpisodePosition, !hasUserSelectedSeason, !hasBrowsedEpisodes, !viewModel.isLoading,
+              !viewModel.episodes.isEmpty
         else { return }
         hasHandledInitialEpisodePosition = true
 
@@ -673,7 +702,7 @@ struct MediaDetailView: View {
               viewModel.primaryActionItem?.id == primaryEpisodeID,
               viewModel.episodes.contains(where: { $0.id == primaryEpisodeID }) else { return }
 
-        scrollProxy.scrollTo(primaryEpisodeID, anchor: .leading)
+        revealedEpisodeID = primaryEpisodeID
     }
 
     private func handlePlay() {
@@ -731,193 +760,14 @@ struct MediaDetailView: View {
     }
 }
 
-private struct EpisodeArtworkCard: View {
-    let episode: MediaItem
-    let artworkPath: String?
-    let runtime: String?
-    let progress: Double?
-    let width: CGFloat
-    let shouldShowPlayFromStart: Bool
-    let watchActionIcon: String
-    let watchActionTitle: String
-    let isUpdatingWatchStatus: Bool
-    let isStartingSharePlay: Bool
-    @Bindable var trackViewModel: MediaDetailViewModel
-    let onPlay: () -> Void
-    let onPlayFromStart: () -> Void
-    let onSharePlay: () -> Void
-    let onToggleWatchStatus: () -> Void
-    let onMarkUnwatched: () -> Void
-    let shouldShowBothWatchActions: Bool
-    let onMarkWatched: () -> Void
-    let isOnDeck: Bool
-    let onFocus: () -> Void
-    let onFileInfo: () -> Void
-    let onShowDetails: () -> Void
-
-    @Environment(SettingsManager.self) private var settingsManager
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// A focus state of the page does not reach into the hosted header.
+private struct DefaultFocusScope<Content: View>: View {
     @FocusState private var isFocused: Bool
+    @ViewBuilder let content: (FocusState<Bool>.Binding) -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            artwork
-            caption
-        }
-        .frame(width: width, alignment: .leading)
-    }
-
-    private var caption: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text([episodeNumberText, runtime].compactMap(\.self).joined(separator: " · "))
-                .eyebrowStyle()
-                .foregroundStyle(.textTertiary)
-                .opacity(isFocused ? 1 : 0.32 / 0.45)
-                .lineLimit(1)
-            Text(episode.spoilerSafeTitle(at: settingsManager.interface.spoilerProtection))
-                .font(.cardTitle)
-                .foregroundStyle(.textPrimary.opacity(isFocused ? 1 : 0.45))
-                .lineLimit(1)
-        }
-        // Follows the bottom edge of the focused artwork so the lifted card does not cover its caption.
-        .offset(y: isFocused && !reduceMotion ? width / (16 / 9) * (CardFocusStyle.focusedScale - 1) / 2 : 0)
-        .animation(Motion.animation(Motion.focusScale, reduceMotion: reduceMotion), value: isFocused)
-    }
-
-    private var episodeNumberText: String {
-        guard let index = episode.index else { return String(localized: "search.fallback.episode") }
-        return String(localized: "media.detail.episodeNumber \(String(index))")
-    }
-
-    private var onDeckBadge: LocalizedStringKey? {
-        guard isOnDeck else { return nil }
-        return progress != nil ? "media.detail.episode.inProgress" : "media.detail.episode.upNext"
-    }
-
-    private var artwork: some View {
-        EpisodeArtworkView(
-            episode: episode,
-            artworkPath: artworkPath,
-            width: width,
-            progress: progress,
-            leadingBadge: onDeckBadge,
-        )
-        .focusable()
-        .focused($isFocused)
-        .overlay(alignment: .trailing) {
-            if isFocused {
-                Group {
-                    if isStartingSharePlay
-                        || isUpdatingWatchStatus
-                        || trackViewModel.isUpdatingFavoriteStatus(for: episode)
-                    {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "ellipsis")
-                            .font(.body.weight(.semibold))
-                            .rotationEffect(.degrees(90))
-                    }
-                }
-                .frame(width: 24, height: 24)
-                .frame(width: 48, height: 48)
-                .glassSurface(in: Circle())
-                .padding(12)
-                .accessibilityHidden(true)
-                .transition(.opacity.combined(with: .scale))
-            }
-        }
-        .cardFocusStyle(isFocused: isFocused)
-        .contextMenu {
-            Button(action: onShowDetails) {
-                Label(MediaQuickAction.showDetails.title, systemImage: MediaQuickAction.showDetails.systemImage)
-            }
-
-            if shouldShowPlayFromStart {
-                Button(action: onPlayFromStart) {
-                    Label("media.detail.playFromStart", systemImage: "arrow.counterclockwise")
-                }
-            }
-
-            Button(action: onSharePlay) {
-                Label("sharePlay.action", systemImage: "shareplay")
-            }
-            .disabled(isStartingSharePlay)
-
-            if shouldShowBothWatchActions {
-                Button(action: onMarkWatched) {
-                    Label(
-                        "media.detail.watchAction.markWatched",
-                        systemImage: "checkmark.circle",
-                    )
-                }
-                .disabled(isUpdatingWatchStatus)
-
-                Button(action: onMarkUnwatched) {
-                    Label(
-                        "media.detail.watchAction.markUnwatched",
-                        systemImage: "checkmark.circle.fill",
-                    )
-                }
-                .disabled(isUpdatingWatchStatus)
-            } else {
-                Button(action: onToggleWatchStatus) {
-                    Label(watchActionTitle, systemImage: watchActionIcon)
-                }
-                .disabled(isUpdatingWatchStatus)
-            }
-
-            if trackViewModel.shouldShowFavoriteButton(for: episode) {
-                Button {
-                    Task { await trackViewModel.toggleFavoriteStatus(for: episode) }
-                } label: {
-                    if trackViewModel.isLoadingFavoriteStatus(for: episode)
-                        || trackViewModel.isUpdatingFavoriteStatus(for: episode)
-                    {
-                        Label {
-                            Text(trackViewModel.favoriteActionTitle(for: episode))
-                        } icon: {
-                            ProgressView()
-                        }
-                    } else {
-                        Label(
-                            trackViewModel.favoriteActionTitle(for: episode),
-                            systemImage: trackViewModel.favoriteActionIcon(for: episode),
-                        )
-                    }
-                }
-                .disabled(
-                    trackViewModel.isLoadingFavoriteStatus(for: episode)
-                        || trackViewModel.isUpdatingFavoriteStatus(for: episode),
-                )
-            }
-
-            if trackViewModel.canRate(episode) {
-                Button {
-                    trackViewModel.beginRating(for: episode)
-                } label: {
-                    Label(MediaQuickAction.rate.title, systemImage: MediaQuickAction.rate.systemImage)
-                }
-            }
-
-            if trackViewModel.hasTrackSelection(for: episode.id) {
-                Divider()
-                MediaDetailTrackMenuItems(viewModel: trackViewModel, ratingKey: episode.id)
-            }
-
-            Divider()
-            Button(action: onFileInfo) {
-                Label("media.fileInfo.title", systemImage: "doc.text.magnifyingglass")
-            }
-        }
-        .onPlayPauseCommand(perform: onPlay)
-        .onTapGesture(perform: onPlay)
-        .animation(Motion.focus, value: isFocused)
-        .onChange(of: isFocused) { _, focused in
-            if focused {
-                onFocus()
-                Task { await trackViewModel.loadFavoriteStatus(for: episode) }
-            }
-        }
+        content($isFocused)
+            .defaultFocus($isFocused, true)
     }
 }
 

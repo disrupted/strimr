@@ -88,8 +88,9 @@ struct CardGrid<Header: View>: View {
 
     fileprivate func update(_ controller: CardGridController, showsLabels: Bool, posterSize: PosterSize) {
         let targetCardWidth = switch shape {
-        case .portrait: posterSize.gridCardWidth
-        case .landscape: LayoutMetrics.cardSize(for: .landscape, sizeClass: nil, posterScale: posterSize.scale).width
+        case .portrait, .round: posterSize.gridCardWidth
+        case .landscape,
+             .episode: LayoutMetrics.cardSize(for: .landscape, sizeClass: nil, posterScale: posterSize.scale).width
         }
         scroller?.controller = controller
         controller.topInset = topInset
