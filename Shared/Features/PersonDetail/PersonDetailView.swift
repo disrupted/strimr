@@ -14,15 +14,8 @@ struct PersonDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: contentSpacing) {
-                header
-                mediaContent
-            }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-        }
-        .navigationTitle(viewModel.person.name)
+        content
+            .navigationTitle(viewModel.person.name)
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -30,6 +23,39 @@ struct PersonDetailView: View {
                 await viewModel.load()
             }
     }
+
+    #if os(tvOS)
+        private var content: some View {
+            CardGrid(items: viewModel.items, isLoading: viewModel.isLoading, onSelect: onSelectMedia) {
+                header
+            }
+            .overlay {
+                if viewModel.items.isEmpty, !viewModel.isLoading {
+                    if let errorMessage = viewModel.mediaErrorMessage {
+                        ContentUnavailableView(
+                            errorMessage,
+                            systemImage: "exclamationmark.triangle.fill",
+                            description: Text("common.errors.tryAgainLater"),
+                        )
+                        .symbolRenderingMode(.multicolor)
+                    } else {
+                        ContentUnavailableView("person.detail.empty", systemImage: "film.stack")
+                    }
+                }
+            }
+        }
+    #else
+        private var content: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: contentSpacing) {
+                    header
+                    mediaContent
+                }
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, verticalPadding)
+            }
+        }
+    #endif
 
     private var header: some View {
         HStack(spacing: headerSpacing) {

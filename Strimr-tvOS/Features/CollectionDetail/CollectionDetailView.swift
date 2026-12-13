@@ -2,7 +2,6 @@ import Observation
 import SwiftUI
 
 struct CollectionDetailView: View {
-    @Environment(SettingsManager.self) private var settingsManager
     @Environment(MediaServices.self) private var mediaServices
     @Environment(\.scenePhase) private var scenePhase
     @State var viewModel: CollectionDetailViewModel
@@ -25,30 +24,17 @@ struct CollectionDetailView: View {
     var body: some View {
         @Bindable var bindableViewModel = viewModel
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 48) {
-                headerSection
-
-                PosterGrid(spacing: 32, rowSpacing: 32) { cardWidth in
-                    ForEach(bindableViewModel.items) { media in
-                        PortraitMediaCard(
-                            media: media,
-                            width: cardWidth,
-                            showsLabels: settingsManager.interface.showsCardLabels,
-                        ) {
-                            onSelectMedia(media)
-                        }
-                    }
-                }
-                .focusSection()
-            }
-            .padding(.horizontal, 48)
-            .padding(.top, 32)
-            .padding(.bottom, 48)
+        CardGrid(
+            items: bindableViewModel.items,
+            isLoading: bindableViewModel.isLoading,
+            topInset: 32,
+            onSelect: onSelectMedia,
+        ) {
+            headerSection
         }
         .overlay {
-            if bindableViewModel.isLoading, bindableViewModel.items.isEmpty {
-                ProgressView("library.browse.loading")
+            if bindableViewModel.isLoading {
+                EmptyView()
             } else if let errorMessage = bindableViewModel.errorMessage, bindableViewModel.items.isEmpty {
                 ContentUnavailableView(
                     errorMessage,

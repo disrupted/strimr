@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct LibraryPlaylistsView: View {
-    @Environment(SettingsManager.self) private var settingsManager
     @Environment(\.scenePhase) private var scenePhase
     @Environment(MediaServices.self) private var mediaServices: MediaServices?
     @State var viewModel: LibraryPlaylistsViewModel
@@ -16,37 +15,19 @@ struct LibraryPlaylistsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            PosterGrid(spacing: 32, rowSpacing: 32) { cardWidth in
-                ForEach(viewModel.items) { media in
-                    PortraitMediaCard(
-                        media: media,
-                        width: cardWidth,
-                        showsLabels: settingsManager.interface.showsCardLabels,
-                    ) {
-                        onSelectMedia(media)
-                    }
-                    .onAppear {
-                        Task {
-                            if media == viewModel.items.last {
-                                await viewModel.loadMore()
-                            }
-                        }
-                    }
-                }
-
-                if viewModel.isLoadingMore {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 48)
-            .padding(.top, 32)
-            .padding(.bottom, 48)
-        }
+        CardGrid(
+            items: viewModel.items,
+            isLoading: viewModel.isLoading,
+            topInset: 32,
+            onSelect: onSelectMedia,
+            onItemAppeared: { media in
+                guard media == viewModel.items.last else { return }
+                Task { await viewModel.loadMore() }
+            },
+        )
         .overlay {
-            if viewModel.isLoading, viewModel.items.isEmpty {
-                ProgressView("library.browse.loading")
+            if viewModel.isLoading {
+                EmptyView()
             } else if let errorMessage = viewModel.errorMessage, viewModel.items.isEmpty {
                 ContentUnavailableView(
                     errorMessage,
