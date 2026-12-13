@@ -1,12 +1,12 @@
 import SwiftUI
 
 struct LibraryCollectionsView: View {
-    @Environment(SettingsManager.self) private var settingsManager
     @Environment(\.scenePhase) private var scenePhase
     @State var viewModel: LibraryCollectionsViewModel
     let onSelectMedia: (MediaDisplayItem) -> Void
 
     @FocusState private var focusedCharacterId: String?
+    @State private var gridScroller = CardGridScroller()
 
     init(
         viewModel: LibraryCollectionsViewModel,
@@ -19,44 +19,24 @@ struct LibraryCollectionsView: View {
     var body: some View {
         ScrollViewReader { proxy in
             HStack(alignment: .top, spacing: 32) {
-                ScrollView {
-                    PosterGrid(spacing: 32, rowSpacing: 32) { cardWidth in
-                        ForEach(0 ..< viewModel.totalItemCount, id: \.self) { index in
-                            Group {
-                                if let media = viewModel.itemsByIndex[index] {
-                                    PortraitMediaCard(
-                                        media: media,
-                                        width: cardWidth,
-                                        showsLabels: settingsManager.interface.showsCardLabels,
-                                    ) {
-                                        onSelectMedia(media)
-                                    }
-                                } else {
-                                    PosterSkeletonCard(
-                                        width: cardWidth,
-                                        showsLabels: settingsManager.interface.showsCardLabels,
-                                    )
-                                }
-                            }
-                            .id(index)
-                            .onAppear {
-                                Task {
-                                    await viewModel.loadPagesAround(index: index)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 48)
-                    .padding(.top, 32)
-                    .padding(.bottom, 48)
-                }
-                .frame(maxWidth: .infinity)
+                CardGrid(
+                    entriesByIndex: viewModel.itemsByIndex.mapValues(LibraryBrowseItem.media),
+                    count: viewModel.totalItemCount,
+                    isLoading: viewModel.isLoading,
+                    topInset: 32,
+                    scroller: gridScroller,
+                    onSelect: onSelectMedia,
+                    onIndexAppeared: { index in
+                        Task { await viewModel.loadPagesAround(index: index) }
+                    },
+                )
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
 
                 characterColumn(proxy: proxy)
             }
             .overlay {
-                if viewModel.isLoading, viewModel.itemsByIndex.isEmpty {
-                    ProgressView("library.browse.loading")
+                if viewModel.isLoading {
+                    EmptyView()
                 } else if let errorMessage = viewModel.errorMessage, viewModel.itemsByIndex.isEmpty {
                     ContentUnavailableView(
                         errorMessage,
@@ -98,15 +78,13 @@ struct LibraryCollectionsView: View {
 
     private func characterButton(
         _ character: LibraryCollectionsViewModel.SectionCharacter,
-        proxy: ScrollViewProxy,
+        proxy _: ScrollViewProxy,
     ) -> some View {
         let isFocused = focusedCharacterId == character.id
         return Button {
             Task {
                 await viewModel.loadPagesAround(index: character.startIndex)
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    proxy.scrollTo(character.startIndex, anchor: .top)
-                }
+                gridScroller.scrollTo(index: character.startIndex)
             }
         } label: {
             Text(character.title)

@@ -8,6 +8,7 @@ struct LibraryBrowseView: View {
 
     @FocusState private var focusedCharacterId: String?
     @State private var isFiltersPresented = false
+    @State private var gridScroller = CardGridScroller()
 
     private let listRowMetrics = MediaListRowMetrics(sizeClass: nil)
 
@@ -22,67 +23,50 @@ struct LibraryBrowseView: View {
     var body: some View {
         ScrollViewReader { proxy in
             HStack(alignment: .top, spacing: 32) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 32) {
-                        Color.clear
-                            .frame(height: 0)
-                            .id("libraryBrowseTop")
+                if usesCardGrid {
+                    cardGrid
+                        .id(viewModel.folderPath)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 32) {
+                            Color.clear
+                                .frame(height: 0)
+                                .id("libraryBrowseTop")
 
-                        LibraryBrowseControlsView(
-                            viewModel: viewModel.controls,
-                            showsServerControls: viewModel.controls.hasControls,
-                            showsBackButton: viewModel.canNavigateBack,
-                            onNavigateBack: viewModel.navigateBack,
-                            showsFiltersButton: viewModel.controls.hasControls
-                                && viewModel.controls.showsFilterControl,
-                            filterCount: viewModel.controls.activeFilters.count,
-                            isFiltersPresented: $isFiltersPresented,
-                            canReset: viewModel.controls.canResetSelection,
-                            onReset: viewModel.controls.resetSelection,
-                            viewMode: viewModel.viewMode,
-                            viewModes: viewModel.viewModes,
-                            onSelectViewMode: viewModel.setViewMode,
-                            itemCount: viewModel.folderTree == nil ? viewModel.totalItemCount : nil,
-                        ) {
-                            LibraryBrowseFiltersView(
-                                viewModel: viewModel.controls,
-                                serverFilters: .available,
-                                canReset: viewModel.controls.canResetSelection,
-                                onReset: viewModel.controls.resetSelection,
-                                onDone: { isFiltersPresented = false },
-                            )
-                        }
-                        .focusSection()
+                            controls
+                                .focusSection()
 
-                        if let folderTree = viewModel.folderTree {
-                            FolderTreeView(model: folderTree, onSelectMedia: onSelectMedia)
-                        } else {
-                            switch viewModel.layout {
-                            case .grid:
-                                PosterGrid(spacing: 32, rowSpacing: 32) { cardWidth in
-                                    if viewModel.isLoading, viewModel.itemsByIndex.isEmpty {
-                                        PosterSkeletonCards(
-                                            width: cardWidth,
-                                            showsLabels: settingsManager.interface.showsCardLabels,
-                                        )
+                            if let folderTree = viewModel.folderTree {
+                                FolderTreeView(model: folderTree, onSelectMedia: onSelectMedia)
+                            } else {
+                                switch viewModel.layout {
+                                case .grid:
+                                    PosterGrid(spacing: 32, rowSpacing: 32) { cardWidth in
+                                        if viewModel.isLoading, viewModel.itemsByIndex.isEmpty {
+                                            PosterSkeletonCards(
+                                                width: cardWidth,
+                                                showsLabels: settingsManager.interface.showsCardLabels,
+                                            )
+                                        }
+                                        browseItems(cardWidth: cardWidth)
                                     }
-                                    browseItems(cardWidth: cardWidth)
-                                }
-                            case .list:
-                                LazyVStack(spacing: 0) {
-                                    browseItems()
+                                case .list:
+                                    LazyVStack(spacing: 0) {
+                                        browseItems()
+                                    }
                                 }
                             }
                         }
+                        .padding(.horizontal, 48)
+                        .padding(.top, 32)
+                        .padding(.bottom, 48)
                     }
-                    .padding(.horizontal, 48)
-                    .padding(.top, 32)
-                    .padding(.bottom, 48)
+                    // A fresh scroll view per folder level: tvOS otherwise keeps the old offset after the
+                    // focused card disappears, leaving a short folder scrolled out of view.
+                    .id(viewModel.folderPath)
+                    .frame(minWidth: 0, maxWidth: .infinity)
                 }
-                // A fresh scroll view per folder level: tvOS otherwise keeps the old offset after the
-                // focused card disappears, leaving a short folder scrolled out of view.
-                .id(viewModel.folderPath)
-                .frame(minWidth: 0, maxWidth: .infinity)
 
                 if viewModel.showsCharacterColumn, let sectionIndex = viewModel.sectionIndex {
                     characterColumn(sectionIndex, proxy: proxy)
@@ -127,6 +111,54 @@ struct LibraryBrowseView: View {
             .onChange(of: viewModel.scrollResetID) {
                 proxy.scrollTo("libraryBrowseTop", anchor: .top)
             }
+        }
+    }
+
+    private var usesCardGrid: Bool {
+        viewModel.folderTree == nil && viewModel.layout == .grid
+    }
+
+    private var cardGrid: some View {
+        CardGrid(
+            entriesByIndex: viewModel.itemsByIndex,
+            count: viewModel.totalItemCount,
+            isLoading: viewModel.isLoading,
+            topInset: 20,
+            headerSpacing: 32,
+            resetID: viewModel.scrollResetID,
+            scroller: gridScroller,
+            onSelect: onSelectMedia,
+            onSelectFolder: viewModel.enterFolder,
+            onIndexAppeared: viewModel.itemAppeared,
+        ) {
+            controls
+        }
+    }
+
+    private var controls: some View {
+        LibraryBrowseControlsView(
+            viewModel: viewModel.controls,
+            showsServerControls: viewModel.controls.hasControls,
+            showsBackButton: viewModel.canNavigateBack,
+            onNavigateBack: viewModel.navigateBack,
+            showsFiltersButton: viewModel.controls.hasControls
+                && viewModel.controls.showsFilterControl,
+            filterCount: viewModel.controls.activeFilters.count,
+            isFiltersPresented: $isFiltersPresented,
+            canReset: viewModel.controls.canResetSelection,
+            onReset: viewModel.controls.resetSelection,
+            viewMode: viewModel.viewMode,
+            viewModes: viewModel.viewModes,
+            onSelectViewMode: viewModel.setViewMode,
+            itemCount: viewModel.folderTree == nil ? viewModel.totalItemCount : nil,
+        ) {
+            LibraryBrowseFiltersView(
+                viewModel: viewModel.controls,
+                serverFilters: .available,
+                canReset: viewModel.controls.canResetSelection,
+                onReset: viewModel.controls.resetSelection,
+                onDone: { isFiltersPresented = false },
+            )
         }
     }
 
@@ -192,6 +224,10 @@ struct LibraryBrowseView: View {
         return Button {
             Task {
                 await viewModel.loadPagesAround(index: character.startIndex)
+                if usesCardGrid {
+                    gridScroller.scrollTo(index: character.startIndex)
+                    return
+                }
                 withAnimation(.easeInOut(duration: 0.2)) {
                     proxy.scrollTo(character.startIndex, anchor: .top)
                 }

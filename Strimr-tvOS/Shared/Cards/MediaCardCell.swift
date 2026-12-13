@@ -41,6 +41,12 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         }
     }
 
+    /// A card that shows a symbol instead of artwork, such as a folder.
+    struct Tile {
+        let symbol: String
+        let title: String
+    }
+
     struct Context {
         let style: Style
         let services: MediaServices?
@@ -57,7 +63,6 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     private var loadTask: Task<Void, Never>?
     private var loadedKey: String?
     private(set) var media: MediaDisplayItem?
-    var onSelect: (() -> Void)?
     var menu: (() -> UIMenu?)?
 
     override init(frame: CGRect) {
@@ -85,16 +90,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         loadTask = nil
         loadedKey = nil
         media = nil
-        onSelect = nil
         menu = nil
-    }
-
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard let onSelect, presses.contains(where: { $0.type == .playPause }) else {
-            super.pressesBegan(presses, with: event)
-            return
-        }
-        onSelect()
     }
 
     func contextMenuInteraction(
@@ -129,6 +125,20 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     private var focusedLift: CGFloat {
         let lift = (imageView.focusedFrameGuide.layoutFrame.height - imageView.bounds.height) / 2
         return lift > 0 ? lift : imageView.bounds.height * 0.06
+    }
+
+    func configure(tile: Tile, context: Context) {
+        media = nil
+        shape = context.style.shape
+        setNeedsLayout()
+        loadTask?.cancel()
+        loadedKey = nil
+        imageView.image = Self.placeholder(size: context.style.artSize)
+        overlay.isHidden = false
+        overlay.configure(symbol: tile.symbol)
+        caption.isHidden = !context.style.showsLabels
+        caption.configure(title: tile.title, secondary: nil, tertiary: nil)
+        caption.setFocused(isFocused, lift: focusedLift)
     }
 
     /// A nil `media` shows the placeholder of an item that is still loading.
@@ -270,9 +280,18 @@ private final class MediaCardOverlayView: UIView {
         setNeedsLayout()
     }
 
+    func configure(symbol: String) {
+        badge.isHidden = true
+        progress = nil
+        track.isHidden = true
+        show(symbol: symbol)
+    }
+
     func showsMissingArtwork(_ kind: MediaKind?) {
-        missingArtwork.isHidden = kind == nil
-        guard let kind else { return }
+        guard let kind else {
+            show(symbol: nil)
+            return
+        }
         let name = switch kind {
         case .movie: "film.stack.fill"
         case .series: "tv.fill"
@@ -282,8 +301,14 @@ private final class MediaCardOverlayView: UIView {
         case .folder: "folder.fill"
         case .unknown: "film.fill"
         }
+        show(symbol: name)
+    }
+
+    private func show(symbol: String?) {
+        missingArtwork.isHidden = symbol == nil
+        guard let symbol else { return }
         missingArtwork.image = UIImage(
-            systemName: name,
+            systemName: symbol,
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 42, weight: .semibold),
         )
     }

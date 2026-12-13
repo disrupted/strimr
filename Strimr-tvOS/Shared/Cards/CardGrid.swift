@@ -1,58 +1,108 @@
 import SwiftUI
 import UIKit
 
-/// Grid of media cards that fills its screen. Empty and error states stay with the SwiftUI screen around it.
-struct CardGrid<Header: View>: View {
-    let items: [MediaDisplayItem]
-    var isLoading = false
-    var topInset: CGFloat = 48
-    let onSelect: (MediaDisplayItem) -> Void
-    var onItemAppeared: ((MediaDisplayItem) -> Void)?
-    @ViewBuilder var header: Header
+/// Scrolls a `CardGrid` from outside, for controls that stay in SwiftUI next to it.
+@MainActor
+final class CardGridScroller {
+    fileprivate weak var controller: CardGridController?
 
-    @State private var menu = MediaCardMenuController()
-
-    var body: some View {
-        CardGridRepresentable(
-            items: items,
-            isLoading: isLoading,
-            topInset: topInset,
-            onSelect: onSelect,
-            onItemAppeared: onItemAppeared,
-            header: Header.self == EmptyView.self ? nil : AnyView(header),
-            menu: menu,
-        )
-        .mediaCardMenuPresentation(menu)
+    func scrollTo(index: Int) {
+        controller?.scrollTo(index: index)
     }
 }
 
-extension CardGrid where Header == EmptyView {
+/// Grid of media cards that fills its screen, under an optional SwiftUI header that scrolls with it. Empty and error
+/// states stay with the SwiftUI screen around it.
+struct CardGrid<Header: View>: View {
+    private let entries: [LibraryBrowseItem?]
+    private let isLoading: Bool
+    private let topInset: CGFloat
+    private let headerSpacing: CGFloat
+    private let resetID: Int
+    private let scroller: CardGridScroller?
+    private let onSelect: (MediaDisplayItem) -> Void
+    private let onSelectFolder: ((LibraryBrowseFolderItem) -> Void)?
+    private let onItemAppeared: ((MediaDisplayItem) -> Void)?
+    private let onIndexAppeared: ((Int) -> Void)?
+    private let header: Header
+
+    @State private var menu = MediaCardMenuController()
+
     init(
         items: [MediaDisplayItem],
         isLoading: Bool = false,
         topInset: CGFloat = 48,
+        headerSpacing: CGFloat = 48,
         onSelect: @escaping (MediaDisplayItem) -> Void,
         onItemAppeared: ((MediaDisplayItem) -> Void)? = nil,
+        @ViewBuilder header: () -> Header = { EmptyView() },
     ) {
-        self.init(
-            items: items,
+        entries = items.map(LibraryBrowseItem.media)
+        self.isLoading = isLoading
+        self.topInset = topInset
+        self.headerSpacing = headerSpacing
+        resetID = 0
+        scroller = nil
+        self.onSelect = onSelect
+        onSelectFolder = nil
+        self.onItemAppeared = onItemAppeared
+        onIndexAppeared = nil
+        self.header = header()
+    }
+
+    /// For a list loaded in pages out of order: positions without an entry show a placeholder card.
+    init(
+        entriesByIndex: [Int: LibraryBrowseItem],
+        count: Int,
+        isLoading: Bool = false,
+        topInset: CGFloat = 48,
+        headerSpacing: CGFloat = 48,
+        resetID: Int = 0,
+        scroller: CardGridScroller? = nil,
+        onSelect: @escaping (MediaDisplayItem) -> Void,
+        onSelectFolder: ((LibraryBrowseFolderItem) -> Void)? = nil,
+        onIndexAppeared: ((Int) -> Void)? = nil,
+        @ViewBuilder header: () -> Header = { EmptyView() },
+    ) {
+        entries = (0 ..< count).map { entriesByIndex[$0] }
+        self.isLoading = isLoading
+        self.topInset = topInset
+        self.headerSpacing = headerSpacing
+        self.resetID = resetID
+        self.scroller = scroller
+        self.onSelect = onSelect
+        self.onSelectFolder = onSelectFolder
+        onItemAppeared = nil
+        self.onIndexAppeared = onIndexAppeared
+        self.header = header()
+    }
+
+    var body: some View {
+        CardGridRepresentable(grid: self, menu: menu)
+            .mediaCardMenuPresentation(menu)
+    }
+
+    fileprivate func update(_ controller: CardGridController, showsLabels: Bool, targetCardWidth: CGFloat) {
+        scroller?.controller = controller
+        controller.topInset = topInset
+        controller.headerSpacing = headerSpacing
+        controller.onSelect = onSelect
+        controller.onSelectFolder = onSelectFolder
+        controller.onItemAppeared = onItemAppeared
+        controller.onIndexAppeared = onIndexAppeared
+        controller.update(
+            header: Header.self == EmptyView.self ? nil : AnyView(header),
+            entries: entries,
             isLoading: isLoading,
-            topInset: topInset,
-            onSelect: onSelect,
-            onItemAppeared: onItemAppeared,
-        ) {
-            EmptyView()
-        }
+            resetID: resetID,
+            showsLabels: showsLabels,
+            targetCardWidth: targetCardWidth,
+        )
     }
 }
 
-private struct CardGridRepresentable: UIViewControllerRepresentable {
-    let items: [MediaDisplayItem]
-    let isLoading: Bool
-    let topInset: CGFloat
-    let onSelect: (MediaDisplayItem) -> Void
-    let onItemAppeared: ((MediaDisplayItem) -> Void)?
-    let header: AnyView?
+private struct CardGridRepresentable<Header: View>: UIViewControllerRepresentable {
+    let grid: CardGrid<Header>
     let menu: MediaCardMenuController
 
     func makeUIViewController(context _: Context) -> CardGridController {
@@ -63,13 +113,8 @@ private struct CardGridRepresentable: UIViewControllerRepresentable {
         let interface = context.environment[SettingsManager.self]?.interface
         controller.environment = context.environment
         controller.menu = menu
-        controller.onSelect = onSelect
-        controller.onItemAppeared = onItemAppeared
-        controller.topInset = topInset
-        controller.update(
-            header: header,
-            items: items,
-            isLoading: isLoading,
+        grid.update(
+            controller,
             showsLabels: interface?.showsCardLabels ?? true,
             targetCardWidth: interface?.posterSize.gridCardWidth ?? 200,
         )
@@ -84,22 +129,25 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
 
     private nonisolated enum Item: Hashable {
         case header
-        case media(String)
-        case skeleton(Int)
+        case entry(String)
+        case placeholder(Int)
     }
 
     private static let margin: CGFloat = 48
     private static let spacing: CGFloat = 32
     private static let skeletonCount = 18
-    private static let headerSpacing: CGFloat = 48
 
     var environment = EnvironmentValues()
     var menu: MediaCardMenuController?
     var topInset: CGFloat = 48
+    var headerSpacing: CGFloat = 48
     var onSelect: ((MediaDisplayItem) -> Void)?
+    var onSelectFolder: ((LibraryBrowseFolderItem) -> Void)?
     var onItemAppeared: ((MediaDisplayItem) -> Void)?
+    var onIndexAppeared: ((Int) -> Void)?
 
-    private var mediaByID: [String: MediaDisplayItem] = [:]
+    private var entriesByID: [String: LibraryBrowseItem] = [:]
+    private var resetID = 0
     private var targetCardWidth: CGFloat = 200
     private var style = MediaCardCell.Style(cardWidth: 200)
     private var prefetches: [String: Task<Void, Never>] = [:]
@@ -146,19 +194,30 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
 
     func update(
         header: AnyView?,
-        items: [MediaDisplayItem],
+        entries: [LibraryBrowseItem?],
         isLoading: Bool,
+        resetID: Int,
         showsLabels: Bool,
         targetCardWidth: CGFloat,
     ) {
         loadViewIfNeeded()
         updateHeader(header)
-        var seen = Set<String>()
-        let items = items.filter { seen.insert($0.id).inserted }
-        let changed = items.filter { item in
-            mediaByID[item.id].map { $0 != item } ?? false
+
+        var newEntriesByID: [String: LibraryBrowseItem] = [:]
+        var items: [Item] = []
+        var changed: [Item] = []
+        items.reserveCapacity(entries.count)
+        for (index, entry) in entries.enumerated() {
+            guard let entry, newEntriesByID.updateValue(entry, forKey: entry.id) == nil else {
+                items.append(.placeholder(index))
+                continue
+            }
+            items.append(.entry(entry.id))
+            if let previous = entriesByID[entry.id], previous != entry {
+                changed.append(.entry(entry.id))
+            }
         }
-        mediaByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        entriesByID = newEntriesByID
 
         var newStyle = style
         newStyle.showsLabels = showsLabels
@@ -173,16 +232,30 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         }
         snapshot.appendSections([.grid])
         if items.isEmpty, isLoading {
-            snapshot.appendItems((0 ..< Self.skeletonCount).map(Item.skeleton))
+            snapshot.appendItems((0 ..< Self.skeletonCount).map(Item.placeholder))
         } else {
-            snapshot.appendItems(items.map { .media($0.id) })
-            snapshot.reconfigureItems(changed.map { .media($0.id) })
+            snapshot.appendItems(items)
+            snapshot.reconfigureItems(changed)
         }
         dataSource.apply(snapshot, animatingDifferences: false)
         if restyled {
             collectionView.collectionViewLayout.invalidateLayout()
             reconfigureVisibleItems()
         }
+        if resetID != self.resetID {
+            self.resetID = resetID
+            collectionView.setContentOffset(
+                CGPoint(x: 0, y: -collectionView.adjustedContentInset.top),
+                animated: false,
+            )
+        }
+    }
+
+    func scrollTo(index: Int) {
+        guard let section = dataSource.snapshot().indexOfSection(.grid),
+              index < collectionView.numberOfItems(inSection: section)
+        else { return }
+        collectionView.scrollToItem(at: IndexPath(item: index, section: section), at: .top, animated: true)
     }
 
     // MARK: Layout
@@ -237,7 +310,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         let section = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = Self.spacing
         section.contentInsets = NSDirectionalEdgeInsets(
-            top: headerHost == nil ? topInset : Self.headerSpacing,
+            top: headerHost == nil ? topInset : headerSpacing,
             leading: Self.margin,
             bottom: Self.margin,
             trailing: Self.margin,
@@ -297,31 +370,46 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     // MARK: Cells
 
     private func configure(_ cell: MediaCardCell, with item: Item) {
-        guard let media = media(for: item) else {
-            cell.configure(media: nil, context: context(for: nil))
-            return
-        }
-        cell.configure(media: media, context: context(for: media))
-        cell.onSelect = { [weak self] in
-            self?.onSelect?(media)
-        }
-        cell.menu = { [weak self] in
-            guard let self else { return nil }
-            return menu?.menu(
-                for: media,
-                services: services(for: media),
-                in: MediaCardMenuEnvironment(environment),
+        switch entry(for: item) {
+        case let .media(media):
+            cell.configure(media: media, context: context(for: media))
+            cell.menu = { [weak self] in
+                guard let self else { return nil }
+                return menu?.menu(
+                    for: media,
+                    services: services(for: media),
+                    in: MediaCardMenuEnvironment(environment),
+                )
+            }
+        case let .folder(folder):
+            cell.configure(
+                tile: MediaCardCell.Tile(symbol: "folder.fill", title: folder.title),
+                context: context(for: nil),
             )
+        case nil:
+            cell.configure(media: nil, context: context(for: nil))
         }
     }
 
-    private func media(for item: Item?) -> MediaDisplayItem? {
-        guard case let .media(id) = item else { return nil }
-        return mediaByID[id]
+    private func entry(for item: Item?) -> LibraryBrowseItem? {
+        guard case let .entry(id) = item else { return nil }
+        return entriesByID[id]
+    }
+
+    private func entry(at indexPath: IndexPath) -> LibraryBrowseItem? {
+        entry(for: dataSource.itemIdentifier(for: indexPath))
     }
 
     private func media(at indexPath: IndexPath) -> MediaDisplayItem? {
-        media(for: dataSource.itemIdentifier(for: indexPath))
+        guard case let .media(media) = entry(at: indexPath) else { return nil }
+        return media
+    }
+
+    private func select(_ entry: LibraryBrowseItem) {
+        switch entry {
+        case let .media(media): onSelect?(media)
+        case let .folder(folder): onSelectFolder?(folder)
+        }
     }
 
     private func context(for media: MediaDisplayItem?) -> MediaCardCell.Context {
@@ -358,16 +446,32 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     // MARK: Delegate
 
     func collectionView(_: UICollectionView, willDisplay _: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        guard let media = media(at: indexPath) else { return }
-        onItemAppeared?(media)
+        guard dataSource.sectionIdentifier(for: indexPath.section) == .grid else { return }
+        onIndexAppeared?(indexPath.item)
+        if let media = media(at: indexPath) {
+            onItemAppeared?(media)
+        }
     }
 
     func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-        media(at: indexPath) != nil
+        entry(at: indexPath) != nil
     }
 
     func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        guard let media = media(at: indexPath) else { return }
-        onSelect?(media)
+        guard let entry = entry(at: indexPath) else { return }
+        select(entry)
+    }
+
+    /// Play/Pause opens a card like Select does.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard presses.contains(where: { $0.type == .playPause }),
+              let cell = UIFocusSystem.focusSystem(for: collectionView)?.focusedItem as? MediaCardCell,
+              let indexPath = collectionView.indexPath(for: cell),
+              let entry = entry(at: indexPath)
+        else {
+            super.pressesBegan(presses, with: event)
+            return
+        }
+        select(entry)
     }
 }
