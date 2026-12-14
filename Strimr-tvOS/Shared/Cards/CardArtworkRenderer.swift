@@ -36,13 +36,17 @@ nonisolated enum CardArtworkRenderer {
     private static let countFont = UIFont.systemFont(ofSize: 18, weight: .bold)
     private static let blurContext = CIContext(options: [.cacheIntermediates: false])
 
-    /// The focused image only differs when the status row brightens with focus.
     static func images(_ image: UIImage, size: CGSize, scale: CGFloat, status: CardArtworkStatus) -> Images {
-        let blurred = status.showsRow ? blurred(image) : nil
+        let blurred = frosts(status) ? blurred(image) : nil
         let resting = render(image, blurred: blurred, size: size, scale: scale, status: status, focused: false)
         guard status.showsRow else { return Images(resting: resting, focused: resting) }
         let focused = render(image, blurred: blurred, size: size, scale: scale, status: status, focused: true)
         return Images(resting: resting, focused: focused)
+    }
+
+    /// A lone checkmark needs no frost, and blurring a logo behind it only smears the logo.
+    private static func frosts(_ status: CardArtworkStatus) -> Bool {
+        status.progress != nil || status.label != nil
     }
 
     private static func render(
@@ -67,10 +71,17 @@ nonisolated enum CardArtworkRenderer {
             )
             image.draw(in: artRect)
             if status.showsRow {
+                let spot = spotEllipse(rowWidth: rowWidth(status: status, size: size), size: size)
                 if let blurred {
-                    drawBlurBand(blurred, in: artRect, size: size, context: cg)
+                    cg.beginTransparencyLayer(auxiliaryInfo: nil)
+                    blurred.draw(in: artRect)
+                    cg.setBlendMode(.destinationIn)
+                    drawSpot(spot, color: .black, alphas: [1, 1, 0.75, 0.3, 0], context: cg)
+                    cg.setBlendMode(.normal)
+                    cg.endTransparencyLayer()
                 }
-                drawScrim(size: size, context: cg)
+                let tint = sampledTint(image, artRect: artRect, size: size, region: spot)
+                drawSpot(spot, color: tint, alphas: [0.55, 0.48, 0.28, 0.08, 0], context: cg)
                 drawRow(status: status, size: size, focused: focused, context: cg)
             }
             if let count = status.unwatchedCount {
@@ -82,36 +93,83 @@ nonisolated enum CardArtworkRenderer {
         }
     }
 
-    /// The artwork softly blurred under the row, so text and lines in a poster don't compete with the status.
-    private static func drawBlurBand(_ blurred: UIImage, in rect: CGRect, size: CGSize, context: CGContext) {
-        let band = min(size.height * 0.32, 84)
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        blurred.draw(in: rect)
-        let alphas: [CGFloat] = [0, 0, 0.85, 1, 1]
-        if let mask = gradient(alphas: alphas, locations: [0, 0.01, 0.55, 0.8, 1]) {
-            context.setBlendMode(.destinationIn)
-            context.drawLinearGradient(
-                mask,
-                start: CGPoint(x: 0, y: size.height - band),
-                end: CGPoint(x: 0, y: size.height),
-                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation],
-            )
-            context.setBlendMode(.normal)
+    private static func rowWidth(status: CardArtworkStatus, size: CGSize) -> CGFloat {
+        let attributes: [NSAttributedString.Key: Any] = [.font: rowFont]
+        if status.progress != nil {
+            let text = status.remaining.map { ($0 as NSString).size(withAttributes: attributes).width + 10 } ?? 0
+            return 40 + text
         }
-        context.endTransparencyLayer()
+        if let label = status.label {
+            let text = (label as NSString).size(withAttributes: attributes).width
+            return min(size.width - inset * 2, 15 + 8 + text)
+        }
+        return 22
     }
 
-    private static func drawScrim(size: CGSize, context: CGContext) {
-        let height = min(size.height * 0.45, 120)
-        let peak: CGFloat = 0.62
-        let stops: [CGFloat] = [0, 0.3, 0.6, 0.85, 1]
-        let alphas: [CGFloat] = [0, 0.12, 0.42, 0.72, 1].map { $0 * peak }
-        guard let scrim = gradient(alphas: alphas, locations: stops) else { return }
-        context.drawLinearGradient(
-            scrim,
-            start: CGPoint(x: 0, y: size.height - height),
-            end: CGPoint(x: 0, y: size.height),
-            options: [],
+    private static func spotEllipse(rowWidth: CGFloat, size: CGSize) -> CGRect {
+        let center = CGPoint(x: inset + rowWidth * 0.4, y: size.height - inset - rowFont.lineHeight / 2 + 6)
+        let radiusX = rowWidth * 0.6 + inset + 22
+        let radiusY = rowFont.lineHeight / 2 + inset + 10
+        return CGRect(x: center.x - radiusX, y: center.y - radiusY, width: radiusX * 2, height: radiusY * 2)
+    }
+
+    private static func drawSpot(_ ellipse: CGRect, color: UIColor, alphas: [CGFloat], context: CGContext) {
+        guard let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: alphas.map { color.withAlphaComponent($0).cgColor } as CFArray,
+            locations: [0, 0.4, 0.7, 0.88, 1],
+        ) else { return }
+        let radius = ellipse.height / 2
+        context.saveGState()
+        context.translateBy(x: ellipse.midX, y: ellipse.midY)
+        context.scaleBy(x: ellipse.width / ellipse.height, y: 1)
+        context.drawRadialGradient(
+            gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: radius,
+            options: .drawsAfterEndLocation,
+        )
+        context.restoreGState()
+    }
+
+    /// The artwork's own colour under the row, darkened, so the spot reads as part of the poster.
+    private static func sampledTint(_ image: UIImage, artRect: CGRect, size: CGSize, region: CGRect) -> UIColor {
+        let region = region.intersection(CGRect(origin: .zero, size: size))
+        guard let cgImage = image.cgImage, !region.isEmpty else { return .black }
+        let side = 8
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let average: (CGFloat, CGFloat, CGFloat)? = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue,
+            ) else { return nil }
+            context.interpolationQuality = .medium
+            let sx = CGFloat(side) / region.width
+            let sy = CGFloat(side) / region.height
+            context.draw(cgImage, in: CGRect(
+                x: (artRect.minX - region.minX) * sx,
+                y: (region.maxY - artRect.maxY) * sy,
+                width: artRect.width * sx, height: artRect.height * sy,
+            ))
+            var sum: (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+            for index in stride(from: 0, to: buffer.count, by: 4) {
+                sum.0 += CGFloat(buffer[index])
+                sum.1 += CGFloat(buffer[index + 1])
+                sum.2 += CGFloat(buffer[index + 2])
+            }
+            let count = CGFloat(side * side) * 255
+            return (sum.0 / count, sum.1 / count, sum.2 / count)
+        }
+        guard let average else { return .black }
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        UIColor(red: average.0, green: average.1, blue: average.2, alpha: 1)
+            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
+        return UIColor(
+            hue: hue,
+            saturation: min(saturation * 1.1, 0.7),
+            brightness: min(brightness * 0.35, 0.16),
+            alpha: 1,
         )
     }
 
@@ -198,14 +256,6 @@ nonisolated enum CardArtworkRenderer {
             withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold),
         )?
             .withTintColor(color, renderingMode: .alwaysOriginal)
-    }
-
-    private static func gradient(alphas: [CGFloat], locations: [CGFloat]) -> CGGradient? {
-        CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: alphas.map { UIColor.black.withAlphaComponent($0).cgColor } as CFArray,
-            locations: locations,
-        )
     }
 
     private static func blurred(_ image: UIImage) -> UIImage? {
