@@ -12,49 +12,61 @@ extension MediaDetailViewModel {
             ))
         }
         if !audioTracks.isEmpty {
-            let tracks = audioTracks.compactMap { track -> UIAction? in
-                guard let id = track.id else { return nil }
-                return UIAction(
-                    title: track.displayTitle,
-                    subtitle: track.secondaryTitle,
-                    state: selectedAudioStreamID == id ? .on : .off,
-                ) { [weak self] _ in
-                    Task { await self?.selectAudioStream(id: id) }
-                }
-            }
             menus.append(UIMenu(
                 title: String(localized: "player.settings.audio"),
                 image: UIImage(systemName: "waveform"),
-                children: tracks,
+                children: audioMenuElements(),
             ))
         }
         if !subtitleTracks.isEmpty {
-            let off = UIAction(
-                title: String(localized: "player.settings.subtitles.off"),
-                state: selectedSubtitleStreamID == nil ? .on : .off,
-            ) { [weak self] _ in
-                Task { await self?.selectSubtitleStream(id: nil) }
-            }
-            let tracks = subtitleTracks.compactMap { track -> UIAction? in
-                guard let id = track.id else { return nil }
-                return UIAction(
-                    title: track.displayTitle,
-                    subtitle: track.secondaryTitle,
-                    state: selectedSubtitleStreamID == id ? .on : .off,
-                ) { [weak self] _ in
-                    Task { await self?.selectSubtitleStream(id: id) }
-                }
-            }
             menus.append(UIMenu(
                 title: String(localized: "player.settings.subtitles"),
                 image: UIImage(systemName: "captions.bubble"),
-                children: [off] + tracks,
+                children: subtitleMenuElements(),
             ))
         }
         return menus
     }
 
-    private func versionMenuElements() -> [UIMenuElement] {
+    func audioMenuElements() -> [UIMenuElement] {
+        audioTracks.compactMap { track -> UIAction? in
+            guard let id = track.id else { return nil }
+            return UIAction(
+                title: track.displayTitle,
+                subtitle: track.secondaryTitle,
+                state: selectedAudioStreamID == id ? .on : .off,
+            ) { [weak self] _ in
+                Task { await self?.selectAudioStream(id: id) }
+            }
+        }
+    }
+
+    func subtitleMenuElements(onSearch: (() -> Void)? = nil) -> [UIMenuElement] {
+        let off = UIAction(
+            title: String(localized: "player.settings.subtitles.off"),
+            state: selectedSubtitleStreamID == nil ? .on : .off,
+        ) { [weak self] _ in
+            Task { await self?.selectSubtitleStream(id: nil) }
+        }
+        let tracks = subtitleTracks.compactMap { track -> UIAction? in
+            guard let id = track.id else { return nil }
+            return UIAction(
+                title: track.displayTitle,
+                subtitle: track.secondaryTitle,
+                state: selectedSubtitleStreamID == id ? .on : .off,
+            ) { [weak self] _ in
+                Task { await self?.selectSubtitleStream(id: id) }
+            }
+        }
+        guard let onSearch, canSearchSubtitles else { return [off] + tracks }
+        let search = UIAction(
+            title: String(localized: "subtitles.search.action"),
+            image: UIImage(systemName: "magnifyingglass"),
+        ) { _ in onSearch() }
+        return [off] + tracks + [UIMenu(options: .displayInline, children: [search])]
+    }
+
+    func versionMenuElements() -> [UIMenuElement] {
         let automatic = UIAction(
             title: String(localized: "media.versions.automatic"),
             subtitle: automaticVersion?.displayLabel(among: versions),

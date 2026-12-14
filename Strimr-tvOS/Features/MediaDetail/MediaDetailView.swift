@@ -9,6 +9,7 @@ struct MediaDetailView: View {
     @Environment(SharePlayCoordinator.self) private var sharePlayCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @Environment(MediaFocusModel.self) private var focusModel
+    @Environment(\.self) private var environment
     @State var viewModel: MediaDetailViewModel
     @State private var focusedMedia: MediaItem?
     @State private var contextualEpisodeID: String?
@@ -22,8 +23,6 @@ struct MediaDetailView: View {
     @State private var mediaToAddToPlaylist: MediaItem?
     @State private var manageController = MediaManageController()
     @State private var revealedEpisodeID: String?
-    @State private var railsScroll = CardScroll()
-    @State private var headerHeight: CGFloat = 0
     private let onPlay: (String, MediaKind) -> Void
     private let onPlayFromStart: (String, MediaKind) -> Void
     private let onShuffle: (String, MediaKind) -> Void
@@ -52,14 +51,16 @@ struct MediaDetailView: View {
     var body: some View {
         @Bindable var bindableViewModel = viewModel
 
-        GeometryReader { proxy in
+        GeometryReader { _ in
             ZStack(alignment: .topLeading) {
                 MediaHeroBackgroundView(media: bindableViewModel.media.mediaItem)
 
                 CardRails(
                     rails: rails,
-                    headerHeight: headerHeight,
-                    scroll: railsScroll,
+                    header: CardRailsHeader(
+                        make: { MediaDetailHeaderController(viewModel: viewModel) },
+                        update: { ($0 as? MediaDetailHeaderController)?.model = headerModel },
+                    ),
                     onSelect: onSelectMedia,
                 )
                 // Watched and rating changes from a card menu do not bump the media revision the page follows.
@@ -73,13 +74,9 @@ struct MediaDetailView: View {
                 )) {
                     await positionOnDeckEpisodeIfNeeded()
                 }
-
-                header(width: proxy.size.width)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
-                    .followsScroll(of: railsScroll)
             }
         }
+        .mediaManagePresentation(manageController, quickActions: viewModel.quickActions)
         .task {
             await bindableViewModel.loadDetailsIfNeeded()
         }
@@ -262,6 +259,40 @@ struct MediaDetailView: View {
     private var heroBadges: [String]? {
         guard viewModel.activeVersionID(for: heroMedia) != nil else { return nil }
         return viewModel.selectedVersion?.badgeLabels
+    }
+
+    private var headerModel: MediaDetailHeaderModel {
+        MediaDetailHeaderModel(
+            heroMedia: heroMedia,
+            seriesLogoPath: seriesLogoPath,
+            heroBadges: heroBadges,
+            showsEpisodes: showsEpisodes,
+            showsSeasons: viewModel.media.type == .show,
+            isActivatingSharePlay: sharePlayCoordinator.isActivating,
+            environment: environment,
+            onPlay: handlePlay,
+            onPlayFromStart: handlePlayFromStart,
+            onShuffle: handleShuffle,
+            onSharePlay: { Task { await activateSharePlay() } },
+            onShowFileInfo: { fileInfoMedia = viewModel.media.mediaItem },
+            onAddToPlaylist: { mediaToAddToPlaylist = viewModel.media.mediaItem },
+            onSearchSubtitles: { isShowingSubtitleSearch = true },
+            onSelectSeason: { season in
+                if season.id != viewModel.selectedSeasonId {
+                    hasUserSelectedSeason = true
+                }
+                Task { await viewModel.selectSeason(id: season.id) }
+            },
+            onFocusSeason: { season in
+                focusModel.settle {
+                    if let season {
+                        focusedMedia = season
+                    } else if viewModel.seasons.contains(where: { $0.id == focusedMedia?.id }) {
+                        focusedMedia = nil
+                    }
+                }
+            },
+        )
     }
 
     private func header(width: CGFloat) -> some View {

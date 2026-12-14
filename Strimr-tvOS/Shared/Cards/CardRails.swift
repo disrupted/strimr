@@ -51,6 +51,11 @@ struct CardRail: Identifiable {
     }
 }
 
+struct CardRailsHeader {
+    let make: () -> UIViewController
+    let update: (UIViewController) -> Void
+}
+
 /// Rows of media cards that fill their screen and scroll as one. Empty and error states stay with the SwiftUI screen
 /// around it.
 struct CardRails: View {
@@ -68,13 +73,14 @@ struct CardRails: View {
     /// Room above the rows for a header drawn over them, which follows the scrolling through `scroll`.
     var headerHeight: CGFloat = 0
     var scroll: CardScroll?
+    var header: CardRailsHeader?
     let onSelect: (MediaDisplayItem) -> Void
 
     @State private var menu = MediaCardMenuController()
 
     var body: some View {
         CardRailsRepresentable(rails: self, menu: menu)
-            .ignoresSafeArea(edges: [.horizontal, .bottom])
+            .ignoresSafeArea(edges: header == nil ? [.horizontal, .bottom] : .all)
             .mediaCardMenuPresentation(menu)
     }
 }
@@ -98,6 +104,7 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
         controller.rowSpacing = rails.rowSpacing
         controller.insets = rails.insets
         controller.scroll = rails.scroll
+        controller.setHeader(rails.header)
         controller.update(
             headerHeight: rails.headerHeight,
             rails: rails.rails,
@@ -187,6 +194,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     private var offsets: [Section: CGFloat] = [:]
     private var reveals: [Section: Item] = [:]
     private var focusedSection: Section?
+    private var headerController: UIViewController?
+    private var isFocusInHeader = false
     private var prefetches: [Item: Task<Void, Never>] = [:]
     private lazy var collectionView: UICollectionView = CardCollectionView(
         frame: .zero, collectionViewLayout: makeLayout(),
@@ -194,7 +203,20 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     private lazy var dataSource = makeDataSource()
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        [collectionView]
+        headerController.map { [$0, collectionView] } ?? [collectionView]
+    }
+
+    func setHeader(_ header: CardRailsHeader?) {
+        guard let header else { return }
+        if headerController == nil {
+            let controller = header.make()
+            addChild(controller)
+            controller.didMove(toParent: self)
+            headerController = controller
+        }
+        if let headerController {
+            header.update(headerController)
+        }
     }
 
     override func viewDidLoad() {
@@ -202,6 +224,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.delegate = self
+        collectionView.selfSizingInvalidation = .enabledIncludingConstraints
         collectionView.register(CardRailRowCell.self, forCellWithReuseIdentifier: "row")
         collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "header")
         collectionView.register(CardRailMessageCell.self, forCellWithReuseIdentifier: "message")
@@ -277,7 +300,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         self.posterScale = posterScale
 
         var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
-        if self.headerHeight > 0 {
+        if self.headerHeight > 0 || headerController != nil {
             snapshot.appendSections([.header])
             snapshot.appendItems([.header])
         }
@@ -430,7 +453,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
             guard let self else { return nil }
             let section = dataSource.sectionIdentifier(for: index)
             if section == .header {
-                return fullWidthSection(height: .absolute(max(1, headerHeight)))
+                return fullWidthSection(
+                    height: headerController == nil ? .absolute(max(1, headerHeight)) : .estimated(700),
+                )
             }
             return railSection(for: section, isFirst: index == 0)
         }
@@ -491,7 +516,18 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         ) { [weak self] collectionView, indexPath, row in
             switch row {
             case .header:
-                return collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
+                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
+                if let header = self?.headerController?.view, header.superview !== cell.contentView {
+                    header.translatesAutoresizingMaskIntoConstraints = false
+                    cell.contentView.addSubview(header)
+                    NSLayoutConstraint.activate([
+                        header.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+                        header.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+                        header.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+                        header.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+                    ])
+                }
+                return cell
             case let .message(rail):
                 let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "message", for: indexPath)
                 if let message = self?.railsByID[rail]?.message {
@@ -737,6 +773,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         focusedSection = rowCell(containing: context.nextFocusedView)?.section
+        isFocusInHeader = headerController.flatMap { context.nextFocusedView?.isDescendant(of: $0.view) } ?? false
         let isInRows = focusedSection != nil
         if hidesTabBar, let tabBarController, tabBarController.isTabBarHidden != isInRows {
             tabBarController.setTabBarHidden(isInRows, animated: true)
@@ -757,6 +794,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         withVelocity _: CGPoint,
         targetContentOffset: UnsafeMutablePointer<CGPoint>,
     ) {
+        if isFocusInHeader {
+            targetContentOffset.pointee.y = -scrollView.adjustedContentInset.top
+            return
+        }
         guard snapsToRows else { return }
         targetContentOffset.pointee.y = focusedSection.flatMap(offset(for:))
             ?? -scrollView.adjustedContentInset.top
