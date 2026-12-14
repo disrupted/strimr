@@ -108,22 +108,49 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
     }
 }
 
-final class CardRailsController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
-    private nonisolated enum Section: Hashable {
-        case header
-        case rail(String)
-        case placeholder(Int)
-    }
+private nonisolated enum CardRailSection: Hashable {
+    case header
+    case rail(String)
+    case placeholder(Int)
+}
 
-    private nonisolated enum Item: Hashable {
-        case header
-        case media(rail: String, id: String)
-        case person(rail: String, id: String)
-        case viewAll(rail: String)
-        case message(rail: String)
-        case railPlaceholder(rail: String, Int)
-        case placeholder(Int, Int)
-    }
+private nonisolated enum CardRailRow: Hashable {
+    case header
+    case cards(CardRailSection)
+    case message(rail: String)
+}
+
+private nonisolated enum CardRailItem: Hashable {
+    case media(rail: String, id: String)
+    case person(rail: String, id: String)
+    case viewAll(rail: String)
+    case placeholder(Int)
+}
+
+private struct CardRailContent: Equatable {
+    var items: [CardRailItem]
+    var style: MediaCardCell.Style
+    var spacing: CGFloat
+    var leading: CGFloat
+    var trailing: CGFloat
+    var revision: Int
+}
+
+private protocol CardRailRowDelegate: AnyObject {
+    func configure(_ cell: MediaCardCell, with item: CardRailItem, in section: CardRailSection)
+    func canFocus(_ item: CardRailItem) -> Bool
+    func select(_ item: CardRailItem)
+    func preferredItem(in section: CardRailSection) -> CardRailItem?
+    func row(_ section: CardRailSection, didFocus item: CardRailItem)
+    func row(_ section: CardRailSection, didScrollTo offset: CGFloat)
+    func prefetch(_ items: [CardRailItem])
+    func cancelPrefetching(_ items: [CardRailItem])
+}
+
+final class CardRailsController: UIViewController, UICollectionViewDelegate, CardRailRowDelegate {
+    fileprivate typealias Section = CardRailSection
+    fileprivate typealias Row = CardRailRow
+    fileprivate typealias Item = CardRailItem
 
     private static let titleKind = UICollectionView.elementKindSectionHeader
     private static let titleSpacing: CGFloat = 12
@@ -151,12 +178,15 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var mediaByRail: [String: [String: MediaDisplayItem]] = [:]
     private var peopleByRail: [String: [String: CastMember]] = [:]
     private var revealed: [String: String] = [:]
+    private var items: [Section: [Item]] = [:]
+    private var revisions: [Section: Int] = [:]
     private var headerHeight: CGFloat = 0
     private var showsLabels = true
     private var posterScale: CGFloat = 1
     private var lastFocused: [Section: Item] = [:]
-    private var redirect: IndexPath?
-    private var focusedSection: Int?
+    private var offsets: [Section: CGFloat] = [:]
+    private var reveals: [Section: Item] = [:]
+    private var focusedSection: Section?
     private var prefetches: [Item: Task<Void, Never>] = [:]
     private lazy var collectionView: UICollectionView = CardCollectionView(
         frame: .zero, collectionViewLayout: makeLayout(),
@@ -164,10 +194,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private lazy var dataSource = makeDataSource()
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if let redirect, let cell = collectionView.cellForItem(at: redirect) {
-            return [cell]
-        }
-        return [collectionView]
+        [collectionView]
     }
 
     override func viewDidLoad() {
@@ -175,9 +202,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.delegate = self
-        collectionView.prefetchDataSource = self
-        collectionView.remembersLastFocusedIndexPath = true
-        collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: "card")
+        collectionView.register(CardRailRowCell.self, forCellWithReuseIdentifier: "row")
         collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "header")
         collectionView.register(CardRailMessageCell.self, forCellWithReuseIdentifier: "message")
         collectionView.register(
@@ -194,6 +219,11 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         // Room below the last row, so it can scroll up to the top too.
         collectionView.contentInset.bottom = snapsToRows ? view.bounds.height : 0
         updateTopFade()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        reconfigureRows()
     }
 
     /// Rows fade out over a strip above the view instead of being cut off where it ends. The strip is outside the
@@ -246,7 +276,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         self.showsLabels = showsLabels
         self.posterScale = posterScale
 
-        var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
+        var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
         if self.headerHeight > 0 {
             snapshot.appendSections([.header])
             snapshot.appendItems([.header])
@@ -254,95 +284,97 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         var newRailsByID: [String: CardRail] = [:]
         var newMediaByRail: [String: [String: MediaDisplayItem]] = [:]
         var newPeopleByRail: [String: [String: CastMember]] = [:]
-        var changed: [Item] = []
+        var newItems: [Section: [Item]] = [:]
+        var changed: [Row] = []
         var relaidOut: [Section] = []
-        var reveals: [Item] = []
         for rail in rails where rail.isShown && newRailsByID[rail.id] == nil {
             newRailsByID[rail.id] = rail
             let section = Section.rail(rail.id)
             let old = railsByID[rail.id]
             snapshot.appendSections([section])
+            var cards: [Item] = []
             var media: [String: MediaDisplayItem] = [:]
-            let previous = mediaByRail[rail.id]
             for item in rail.items where media.updateValue(item, forKey: item.id) == nil {
-                let identifier = Item.media(rail: rail.id, id: item.id)
-                snapshot.appendItems([identifier], toSection: section)
-                if let oldItem = previous?[item.id],
-                   oldItem != item || old?.episodeDetails[item.id] != rail.episodeDetails[item.id]
-                {
-                    changed.append(identifier)
-                }
+                cards.append(.media(rail: rail.id, id: item.id))
             }
             var people: [String: CastMember] = [:]
-            let previousPeople = peopleByRail[rail.id]
             for person in rail.people where people.updateValue(person, forKey: person.id) == nil {
-                let identifier = Item.person(rail: rail.id, id: person.id)
-                snapshot.appendItems([identifier], toSection: section)
-                if let oldPerson = previousPeople?[person.id], oldPerson != person {
-                    changed.append(identifier)
-                }
+                cards.append(.person(rail: rail.id, id: person.id))
             }
             if rail.hasCards {
                 if rail.onViewAll != nil {
-                    snapshot.appendItems([.viewAll(rail: rail.id)], toSection: section)
+                    cards.append(.viewAll(rail: rail.id))
                 }
-            } else if rail.message != nil {
+            } else if rail.message == nil {
+                cards = (0 ..< rail.placeholders).map(Item.placeholder)
+            }
+            if rail.showsMessage {
                 snapshot.appendItems([.message(rail: rail.id)], toSection: section)
                 if old?.showsMessage == true, old?.message != rail.message {
                     changed.append(.message(rail: rail.id))
                 }
             } else {
-                snapshot.appendItems(
-                    (0 ..< rail.placeholders).map { .railPlaceholder(rail: rail.id, $0) },
-                    toSection: section,
-                )
+                snapshot.appendItems([.cards(section)], toSection: section)
             }
+            newItems[section] = cards
             newMediaByRail[rail.id] = media
             newPeopleByRail[rail.id] = people
-            if let old,
-               old.title != rail.title || old.subtitle != rail.subtitle || old.systemImage != rail.systemImage
-               || old.shape != rail.shape || old.showsDivider != rail.showsDivider
-               || old.showsMessage != rail.showsMessage
-            {
-                relaidOut.append(section)
+            if let old {
+                let isRelaidOut = old.title != rail.title || old.subtitle != rail.subtitle
+                    || old.systemImage != rail.systemImage || old.shape != rail.shape
+                    || old.showsDivider != rail.showsDivider || old.showsMessage != rail.showsMessage
+                let hasNewCards = cards != items[section] || media != mediaByRail[rail.id]
+                    || people != peopleByRail[rail.id] || old.episodeDetails != rail.episodeDetails
+                if isRelaidOut {
+                    relaidOut.append(section)
+                } else if hasNewCards, !rail.showsMessage {
+                    changed.append(.cards(section))
+                }
+                if isRelaidOut || hasNewCards {
+                    revisions[section, default: 0] += 1
+                }
             }
             if let id = rail.revealedItemID, revealed[rail.id] != id, media[id] != nil {
-                reveals.append(.media(rail: rail.id, id: id))
+                let item = Item.media(rail: rail.id, id: id)
+                reveals[section] = item
+                lastFocused[section] = item
             }
             revealed[rail.id] = rail.revealedItemID
         }
         if newRailsByID.isEmpty, isLoading {
             for rail in 0 ..< Self.placeholderRails {
-                snapshot.appendSections([.placeholder(rail)])
-                snapshot.appendItems((0 ..< Self.placeholderCards).map { .placeholder(rail, $0) })
+                let section = Section.placeholder(rail)
+                snapshot.appendSections([section])
+                snapshot.appendItems([.cards(section)])
+                newItems[section] = (0 ..< Self.placeholderCards).map(Item.placeholder)
             }
         }
         railsByID = newRailsByID
         mediaByRail = newMediaByRail
         peopleByRail = newPeopleByRail
+        items = newItems
+        lastFocused = lastFocused.filter { newItems[$0.key] != nil }
+        offsets = offsets.filter { newItems[$0.key] != nil }
+        reveals = reveals.filter { newItems[$0.key] != nil }
         snapshot.reconfigureItems(changed)
         snapshot.reloadSections(relaidOut)
         dataSource.apply(snapshot, animatingDifferences: false)
         if restyled {
             collectionView.collectionViewLayout.invalidateLayout()
-            var snapshot = dataSource.snapshot()
-            snapshot.reconfigureItems(collectionView.indexPathsForVisibleItems.compactMap(dataSource.itemIdentifier))
-            dataSource.apply(snapshot, animatingDifferences: false)
+            reconfigureRows()
         }
-        for item in reveals {
-            scroll(to: item)
+        for (section, item) in reveals {
+            guard let cell = rowCell(for: section) else { continue }
+            cell.reveal(item)
+            reveals[section] = nil
         }
     }
 
-    private func scroll(to item: Item) {
-        guard let indexPath = dataSource.indexPath(for: item),
-              let section = dataSource.sectionIdentifier(for: indexPath.section)
-        else { return }
-        lastFocused[section] = item
-        collectionView.layoutIfNeeded()
-        let offset = collectionView.contentOffset
-        collectionView.scrollToItem(at: indexPath, at: .left, animated: false)
-        collectionView.contentOffset = offset
+    private func reconfigureRows() {
+        guard isViewLoaded else { return }
+        var snapshot = dataSource.snapshot()
+        snapshot.reconfigureItems(snapshot.itemIdentifiers.filter { $0 != .header })
+        dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     // MARK: Header
@@ -355,15 +387,21 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard scrollView === collectionView else { return }
         scroll?.update(from: scrollView)
     }
 
     // MARK: Layout
 
-    private func shape(inSection index: Int) -> MediaCardCell.Shape {
-        guard case let .rail(id) = dataSource.sectionIdentifier(for: index) else { return .portrait }
-        return railsByID[id]?.shape ?? .portrait
+    private func rail(in section: Section?) -> CardRail? {
+        guard case let .rail(id) = section else { return nil }
+        return railsByID[id]
+    }
+
+    private func rail(for item: Item) -> CardRail? {
+        switch item {
+        case let .media(id, _), let .person(id, _), let .viewAll(id): railsByID[id]
+        case .placeholder: nil
+        }
     }
 
     private static let episodeWidth: CGFloat = 460
@@ -388,28 +426,18 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     }
 
     private func makeLayout() -> UICollectionViewLayout {
-        let configuration = UICollectionViewCompositionalLayoutConfiguration()
-        return UICollectionViewCompositionalLayout(sectionProvider: { [weak self] index, _ in
+        UICollectionViewCompositionalLayout { [weak self] index, _ in
             guard let self else { return nil }
-            if dataSource.sectionIdentifier(for: index) == .header {
-                let size = NSCollectionLayoutSize(
-                    widthDimension: .fractionalWidth(1),
-                    heightDimension: .absolute(max(1, headerHeight)),
-                )
-                return NSCollectionLayoutSection(group: .horizontal(
-                    layoutSize: size,
-                    subitems: [NSCollectionLayoutItem(layoutSize: size)],
-                ))
+            let section = dataSource.sectionIdentifier(for: index)
+            if section == .header {
+                return fullWidthSection(height: .absolute(max(1, headerHeight)))
             }
-            return railSection(at: index)
-        }, configuration: configuration)
+            return railSection(for: section, isFirst: index == 0)
+        }
     }
 
-    private func fullWidthSection(estimatedHeight: CGFloat) -> NSCollectionLayoutSection {
-        let size = NSCollectionLayoutSize(
-            widthDimension: .fractionalWidth(1),
-            heightDimension: .estimated(estimatedHeight),
-        )
+    private func fullWidthSection(height: NSCollectionLayoutDimension) -> NSCollectionLayoutSection {
+        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: height)
         let group = NSCollectionLayoutGroup.horizontal(
             layoutSize: size,
             subitems: [NSCollectionLayoutItem(layoutSize: size)],
@@ -417,36 +445,23 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         return NSCollectionLayoutSection(group: group)
     }
 
-    private func railSection(at index: Int) -> NSCollectionLayoutSection {
-        let rail = rail(inSection: index)
+    private func railSection(for identifier: Section?, isFirst: Bool) -> NSCollectionLayoutSection {
+        let rail = rail(in: identifier)
+        let hasTitle = rail?.hasTitle ?? true
         let section: NSCollectionLayoutSection
         if rail?.showsMessage == true {
-            section = fullWidthSection(estimatedHeight: 40)
+            section = fullWidthSection(height: .estimated(40))
+            section.contentInsets.leading = insets.leading
+            section.contentInsets.trailing = insets.trailing
         } else {
-            let shape = shape(inSection: index)
-            let style = style(for: shape)
-            let size = NSCollectionLayoutSize(
-                widthDimension: .absolute(style.cardWidth),
-                heightDimension: .absolute(style.cellHeight),
-            )
-            let group = NSCollectionLayoutGroup.horizontal(
-                layoutSize: size,
-                subitems: [NSCollectionLayoutItem(layoutSize: size)],
-            )
-            section = NSCollectionLayoutSection(group: group)
-            section.orthogonalScrollingBehavior = .continuous
-            section.interGroupSpacing = spacing(for: shape)
+            let style = style(for: rail?.shape ?? .portrait)
+            section = fullWidthSection(height: .absolute(style.cellHeight + LayoutMetrics.railVerticalInset * 2))
+            // The cards scroll under the side margins, which the row applies itself.
+            section.contentInsetsReference = .none
         }
-        let hasTitle = rail?.hasTitle ?? true
-        let cardInset = rail?.showsMessage == true ? 0 : LayoutMetrics.railVerticalInset
-        section.contentInsets = NSDirectionalEdgeInsets(
-            top: (hasTitle ? Self.titleSpacing : 0) + cardInset,
-            leading: insets.leading,
-            bottom: cardInset + rowSpacing,
-            trailing: insets.trailing,
-        )
+        section.contentInsets.top = hasTitle ? Self.titleSpacing : 0
+        section.contentInsets.bottom = rowSpacing
         guard hasTitle else { return section }
-        let isFirst = index == 0
         let titleHeight = CardRailTitleView.height(
             hasTitle: rail?.title.isEmpty != true,
             hasSubtitle: rail?.subtitle != nil,
@@ -470,11 +485,11 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     // MARK: Cells
 
-    private func makeDataSource() -> UICollectionViewDiffableDataSource<Section, Item> {
-        let dataSource = UICollectionViewDiffableDataSource<Section, Item>(
+    private func makeDataSource() -> UICollectionViewDiffableDataSource<Section, Row> {
+        let dataSource = UICollectionViewDiffableDataSource<Section, Row>(
             collectionView: collectionView,
-        ) { [weak self] collectionView, indexPath, item in
-            switch item {
+        ) { [weak self] collectionView, indexPath, row in
+            switch row {
             case .header:
                 return collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
             case let .message(rail):
@@ -483,14 +498,13 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                     (cell as? CardRailMessageCell)?.configure(message)
                 }
                 return cell
-            default:
-                break
+            case let .cards(section):
+                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "row", for: indexPath)
+                if let self, let cell = cell as? CardRailRowCell {
+                    configure(cell, for: section)
+                }
+                return cell
             }
-            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
-            if let self, let cell = cell as? MediaCardCell {
-                configure(cell, with: item, at: indexPath)
-            }
-            return cell
         }
         dataSource.supplementaryViewProvider = { [weak self] collectionView, kind, indexPath in
             let view = collectionView.dequeueReusableSupplementaryView(
@@ -499,7 +513,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                 for: indexPath,
             )
             if let self, let view = view as? CardRailTitleView {
-                let rail = rail(inSection: indexPath.section)
+                let rail = rail(in: self.dataSource.sectionIdentifier(for: indexPath.section))
                 view.configure(
                     title: rail?.title,
                     subtitle: rail?.subtitle,
@@ -512,22 +526,52 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         return dataSource
     }
 
-    private func rail(inSection index: Int) -> CardRail? {
-        guard case let .rail(id) = dataSource.sectionIdentifier(for: index) else { return nil }
-        return railsByID[id]
+    private func configure(_ cell: CardRailRowCell, for section: Section) {
+        let shape = rail(in: section)?.shape ?? .portrait
+        cell.delegate = self
+        cell.configure(
+            section: section,
+            content: CardRailContent(
+                items: items[section] ?? [],
+                style: style(for: shape),
+                spacing: spacing(for: shape),
+                leading: view.safeAreaInsets.left + insets.leading,
+                trailing: view.safeAreaInsets.right + insets.trailing,
+                revision: revisions[section] ?? 0,
+            ),
+            offset: offsets[section] ?? 0,
+        )
+        if let item = reveals.removeValue(forKey: section) {
+            cell.reveal(item)
+        }
     }
 
-    private func configure(_ cell: MediaCardCell, with item: Item, at indexPath: IndexPath) {
-        let shape = shape(inSection: indexPath.section)
+    private func rowCell(for section: Section) -> CardRailRowCell? {
+        dataSource.indexPath(for: .cards(section)).flatMap(collectionView.cellForItem) as? CardRailRowCell
+    }
+
+    private func rowCell(containing view: UIView?) -> CardRailRowCell? {
+        var view = view
+        while let current = view, current !== collectionView {
+            if let cell = current as? CardRailRowCell {
+                return cell
+            }
+            view = current.superview
+        }
+        return nil
+    }
+
+    fileprivate func configure(_ cell: MediaCardCell, with item: Item, in section: Section) {
+        let rail = rail(in: section)
+        let shape = rail?.shape ?? .portrait
         switch item {
-        case let .media(railID, _):
+        case .media:
             guard let media = media(for: item) else { return }
             let context = context(for: media, shape: shape)
             if shape == .episode {
-                let details = railsByID[railID]?.episodeDetails[media.id]
                 cell.configure(
                     episode: media,
-                    details: details ?? MediaCardCell.EpisodeDetails(eyebrow: ""),
+                    details: rail?.episodeDetails[media.id] ?? MediaCardCell.EpisodeDetails(eyebrow: ""),
                     context: context,
                 )
             } else {
@@ -536,7 +580,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             cell.menu = { [weak self] in
                 guard let self else { return nil }
                 var menuEnvironment = MediaCardMenuEnvironment(environment)
-                let rail = railsByID[railID]
+                let rail = self.rail(in: section)
                 if let rail {
                     menuEnvironment.offersDetails = rail.offersDetails
                     menuEnvironment.isInContinueWatching = rail.isInContinueWatching
@@ -549,8 +593,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         case let .person(railID, id):
             guard let person = peopleByRail[railID]?[id] else { return }
             cell.configure(person: person, context: personContext(shape: shape))
-        case .header, .message:
-            break
         case .viewAll:
             cell.configure(
                 tile: MediaCardCell.Tile(
@@ -560,7 +602,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                 ),
                 context: context(for: nil, shape: shape),
             )
-        case .placeholder, .railPlaceholder:
+        case .placeholder:
             cell.configure(media: nil, context: context(for: nil, shape: shape))
         }
     }
@@ -575,18 +617,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         )
     }
 
-    private func person(for item: Item?) -> Person? {
+    private func person(for item: Item) -> Person? {
         guard case let .person(rail, id) = item, railsByID[rail]?.onSelectPerson != nil else { return nil }
         return peopleByRail[rail]?[id]?.person
     }
 
-    private func media(for item: Item?) -> MediaDisplayItem? {
+    private func media(for item: Item) -> MediaDisplayItem? {
         guard case let .media(rail, id) = item else { return nil }
         return mediaByRail[rail]?[id]
-    }
-
-    private func media(at indexPath: IndexPath) -> MediaDisplayItem? {
-        media(for: dataSource.itemIdentifier(for: indexPath))
     }
 
     private func context(for media: MediaDisplayItem?, shape: MediaCardCell.Shape) -> MediaCardCell.Context {
@@ -602,7 +640,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         environment[ServerRegistry.self]?.services(for: media, scoped: environment[MediaServices.self])
     }
 
-    private func select(_ item: Item) {
+    fileprivate func select(_ item: Item) {
         switch item {
         case let .media(rail, _):
             guard let media = media(for: item) else { return }
@@ -612,23 +650,20 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             railsByID[rail]?.onSelectPerson?(person)
         case let .viewAll(rail):
             railsByID[rail]?.onViewAll?()
-        case .header, .message, .placeholder, .railPlaceholder:
+        case .placeholder:
             break
         }
     }
 
     // MARK: Prefetching
 
-    func collectionView(_: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-        for indexPath in indexPaths {
-            guard let item = dataSource.itemIdentifier(for: indexPath), prefetches[item] == nil,
-                  let media = media(for: item)
-            else { continue }
-            let shape = shape(inSection: indexPath.section)
+    fileprivate func prefetch(_ items: [Item]) {
+        for item in items {
+            guard prefetches[item] == nil, let media = media(for: item) else { continue }
+            let rail = rail(for: item)
+            let shape = rail?.shape ?? .portrait
             let context = context(for: media, shape: shape)
-            let episodePath = shape == .episode
-                ? rail(inSection: indexPath.section)?.episodeDetails[media.id]?.artworkPath
-                : nil
+            let episodePath = shape == .episode ? rail?.episodeDetails[media.id]?.artworkPath : nil
             prefetches[item] = Task { [weak self] in
                 if shape == .episode {
                     _ = await MediaCardCell.image(path: episodePath, context: context)
@@ -640,34 +675,50 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
     }
 
-    func collectionView(_: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-        for item in indexPaths.compactMap(dataSource.itemIdentifier) {
+    fileprivate func cancelPrefetching(_ items: [Item]) {
+        for item in items {
             prefetches.removeValue(forKey: item)?.cancel()
         }
     }
 
     // MARK: Focus
 
-    func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-        let item = dataSource.itemIdentifier(for: indexPath)
-        return switch item {
+    func collectionView(_: UICollectionView, canFocusItemAt _: IndexPath) -> Bool {
+        false
+    }
+
+    fileprivate func canFocus(_ item: Item) -> Bool {
+        switch item {
         case .media, .viewAll: true
         case .person: person(for: item) != nil
-        case .header, .message, .placeholder, .railPlaceholder, nil: false
+        case .placeholder: false
         }
     }
 
-    func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
-        select(item)
+    fileprivate func preferredItem(in section: Section) -> Item? {
+        lastFocused[section]
+    }
+
+    fileprivate func row(_ section: Section, didScrollTo offset: CGFloat) {
+        offsets[section] = offset
+    }
+
+    fileprivate func row(_ section: Section, didFocus item: Item) {
+        lastFocused[section] = item
+        if let media = media(for: item), let onFocus = rail(in: section)?.onFocus {
+            onFocus(media)
+        } else if let playable = media(for: item)?.playableItem {
+            environment[MediaFocusModel.self]?.focus(playable)
+        } else {
+            environment[MediaFocusModel.self]?.cardTookFocus()
+        }
     }
 
     /// Play/Pause opens a card like Select does.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         guard presses.contains(where: { $0.type == .playPause }),
               let cell = UIFocusSystem.focusSystem(for: collectionView)?.focusedItem as? MediaCardCell,
-              let indexPath = collectionView.indexPath(for: cell),
-              let item = dataSource.itemIdentifier(for: indexPath)
+              let item = rowCell(containing: cell)?.item(for: cell)
         else {
             super.pressesBegan(presses, with: event)
             return
@@ -675,80 +726,25 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         select(item)
     }
 
-    /// A row entered from another one takes focus on the card it had last, or on its first card. The focus engine
-    /// only offers the nearest card, so the move is refused and focus is requested again for the wanted card.
     func collectionView(
         _ collectionView: UICollectionView,
         shouldUpdateFocusIn context: UICollectionViewFocusUpdateContext,
     ) -> Bool {
-        if let redirect {
-            return context.nextFocusedIndexPath == redirect
+        guard headerHeight > 0, rowCell(containing: context.previouslyFocusedView) == nil else { return true }
+        return !CardScroll.isSidewaysMoveFromHeader(context, into: collectionView)
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        focusedSection = rowCell(containing: context.nextFocusedView)?.section
+        let isInRows = focusedSection != nil
+        if hidesTabBar, let tabBarController, tabBarController.isTabBarHidden != isInRows {
+            tabBarController.setTabBarHidden(isInRows, animated: true)
         }
-        if headerHeight > 0, context.previouslyFocusedIndexPath == nil,
-           CardScroll.isSidewaysMoveFromHeader(context, into: collectionView)
+        if !isInRows, headerHeight > 0, context.focusHeading.contains(.up),
+           rowCell(containing: context.previouslyFocusedView) != nil
         {
-            return false
-        }
-        // A move from outside the cards passes: a focus request is ignored while focus is elsewhere.
-        guard let next = context.nextFocusedIndexPath,
-              let previous = context.previouslyFocusedIndexPath,
-              let section = dataSource.sectionIdentifier(for: next.section),
-              previous.section != next.section,
-              let target = entryIndexPath(for: section, at: next.section), target != next,
-              collectionView.cellForItem(at: target) != nil
-        else { return true }
-        redirect = target
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            reveal(section: target.section)
-            let system = UIFocusSystem.focusSystem(for: self.collectionView)
-            system?.requestFocusUpdate(to: self)
-            system?.updateFocusIfNeeded()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.redirect = nil
-        }
-        return false
-    }
-
-    private func entryIndexPath(for section: Section, at index: Int) -> IndexPath? {
-        if let item = lastFocused[section], let indexPath = dataSource.indexPath(for: item) {
-            return indexPath
-        }
-        return collectionView.numberOfItems(inSection: index) > 0 ? IndexPath(item: 0, section: index) : nil
-    }
-
-    func collectionView(
-        _: UICollectionView,
-        didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
-        with _: UIFocusAnimationCoordinator,
-    ) {
-        redirect = nil
-        if hidesTabBar, let tabBarController {
-            let isInRows = context.nextFocusedIndexPath != nil
-            if tabBarController.isTabBarHidden != isInRows {
-                tabBarController.setTabBarHidden(isInRows, animated: true)
-            }
-        }
-        guard let next = context.nextFocusedIndexPath,
-              let section = dataSource.sectionIdentifier(for: next.section),
-              let item = dataSource.itemIdentifier(for: next)
-        else {
-            focusedSection = nil
-            if context.previouslyFocusedIndexPath != nil, context.focusHeading.contains(.up), headerHeight > 0 {
-                CardScroll.revealTop(of: collectionView)
-            }
-            return
-        }
-        lastFocused[section] = item
-        focusedSection = next.section
-        guard item != .header else { return }
-        if case let .media(rail, _) = item, let media = media(for: item), let onFocus = railsByID[rail]?.onFocus {
-            onFocus(media)
-        } else if let playable = media(for: item)?.playableItem {
-            environment[MediaFocusModel.self]?.focus(playable)
-        } else {
-            environment[MediaFocusModel.self]?.cardTookFocus()
+            CardScroll.revealTop(of: collectionView)
         }
     }
 
@@ -761,45 +757,20 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         withVelocity _: CGPoint,
         targetContentOffset: UnsafeMutablePointer<CGPoint>,
     ) {
-        guard snapsToRows, scrollView === collectionView else { return }
-        targetContentOffset.pointee.y = focusedSection.flatMap(offset(forSection:))
+        guard snapsToRows else { return }
+        targetContentOffset.pointee.y = focusedSection.flatMap(offset(for:))
             ?? -scrollView.adjustedContentInset.top
     }
 
-    private func offset(forSection section: Int) -> CGFloat? {
-        let first = IndexPath(item: 0, section: section)
-        let rowTop: CGFloat
-        if rail(inSection: section)?.hasTitle == false {
-            guard let item = collectionView.layoutAttributesForItem(at: first) else { return nil }
-            rowTop = item.frame.minY - LayoutMetrics.railVerticalInset
-        } else {
-            guard let title = collectionView.layoutAttributesForSupplementaryElement(ofKind: Self.titleKind, at: first)
-            else { return nil }
-            rowTop = title.frame.minY
-        }
+    private func offset(for section: Section) -> CGFloat? {
+        guard let index = dataSource.index(for: section) else { return nil }
+        let first = IndexPath(item: 0, section: index)
+        let attributes = rail(in: section)?.hasTitle == false
+            ? collectionView.layoutAttributesForItem(at: first)
+            : collectionView.layoutAttributesForSupplementaryElement(ofKind: Self.titleKind, at: first)
+        guard let attributes else { return nil }
         let top = -collectionView.adjustedContentInset.top
-        return max(top, rowTop + top)
-    }
-
-    private func isVisible(section: Int) -> Bool {
-        guard let item = collectionView.layoutAttributesForItem(at: IndexPath(item: 0, section: section)) else {
-            return false
-        }
-        let visible = collectionView.bounds.inset(by: collectionView.adjustedContentInset)
-        return item.frame.minY >= visible.minY && item.frame.maxY <= visible.maxY
-    }
-
-    /// The focus engine does not give focus to a card outside the visible area, so its row scrolls in first.
-    private func reveal(section: Int) {
-        guard let target = offset(forSection: section) else { return }
-        let inset = collectionView.adjustedContentInset
-        let lowest = collectionView.contentSize.height + inset.bottom - collectionView.bounds.height
-        let offset = max(-inset.top, min(target, lowest))
-        guard offset != collectionView.contentOffset.y, snapsToRows || !isVisible(section: section) else { return }
-        UIView.animate(withDuration: 0.3) { [collectionView] in
-            collectionView.contentOffset.y = offset
-            collectionView.layoutIfNeeded()
-        }
+        return max(top, attributes.frame.minY + top)
     }
 }
 
@@ -807,6 +778,180 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 final class CardCollectionView: UICollectionView {
     override var canBecomeFocused: Bool {
         false
+    }
+}
+
+/// Takes focus only to pass it on to a card: UIKit's own remembered position can point at a card that is gone.
+private final class CardRailCardsView: UICollectionView {
+    var focusTarget: () -> UICollectionViewCell? = { nil }
+
+    override var canBecomeFocused: Bool {
+        super.canBecomeFocused && focusTarget() != nil
+    }
+
+    override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        focusTarget().map { [$0] } ?? super.preferredFocusEnvironments
+    }
+}
+
+private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDelegate,
+    UICollectionViewDataSourcePrefetching
+{
+    private enum Restore {
+        case offset(CGFloat)
+        case item(CardRailItem)
+    }
+
+    weak var delegate: CardRailRowDelegate?
+    private(set) var section: CardRailSection?
+
+    private var content: CardRailContent?
+    private var restore: Restore?
+    private let layout = UICollectionViewFlowLayout()
+    private lazy var cards = CardRailCardsView(frame: .zero, collectionViewLayout: layout)
+    private lazy var dataSource = UICollectionViewDiffableDataSource<Int, CardRailItem>(
+        collectionView: cards,
+    ) { [weak self] collectionView, indexPath, item in
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
+        if let self, let section, let cell = cell as? MediaCardCell {
+            delegate?.configure(cell, with: item, in: section)
+        }
+        return cell
+    }
+
+    override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        [cards]
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layout.scrollDirection = .horizontal
+        cards.backgroundColor = .clear
+        cards.clipsToBounds = false
+        cards.contentInsetAdjustmentBehavior = .never
+        cards.remembersLastFocusedIndexPath = true
+        cards.delegate = self
+        cards.prefetchDataSource = self
+        cards.focusTarget = { [weak self] in
+            guard let self else { return nil }
+            return preferredIndexPath.flatMap(cards.cellForItem)
+        }
+        cards.register(MediaCardCell.self, forCellWithReuseIdentifier: "card")
+        contentView.addSubview(cards)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        cards.frame = contentView.bounds
+        guard let restore, cards.bounds.width > 0 else { return }
+        cards.layoutIfNeeded()
+        var offset: CGFloat = 0
+        switch restore {
+        case let .offset(stored):
+            offset = stored
+        case let .item(item):
+            if let indexPath = dataSource.indexPath(for: item),
+               let frame = layout.layoutAttributesForItem(at: indexPath)?.frame
+            {
+                offset = frame.minX - (content?.leading ?? 0)
+            }
+        }
+        let limit = max(0, layout.collectionViewContentSize.width - cards.bounds.width)
+        cards.contentOffset.x = min(max(0, offset), limit)
+        self.restore = nil
+        if let section {
+            delegate?.row(section, didScrollTo: cards.contentOffset.x)
+        }
+    }
+
+    func configure(section: CardRailSection, content: CardRailContent, offset: CGFloat) {
+        let isSameRow = section == self.section
+        guard !isSameRow || content != self.content else { return }
+        let shown = Set(self.content?.items ?? [])
+        let isReplaced = isSameRow && !shown.isEmpty && shown.isDisjoint(with: content.items)
+        self.section = section
+        self.content = content
+        layout.itemSize = CGSize(width: content.style.cardWidth, height: content.style.cellHeight)
+        layout.minimumLineSpacing = content.spacing
+        layout.sectionInset = UIEdgeInsets(
+            top: LayoutMetrics.railVerticalInset,
+            left: content.leading,
+            bottom: LayoutMetrics.railVerticalInset,
+            right: content.trailing,
+        )
+        var snapshot = NSDiffableDataSourceSnapshot<Int, CardRailItem>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(content.items)
+        if !isSameRow || isReplaced {
+            restore = .offset(isReplaced ? 0 : offset)
+            dataSource.applySnapshotUsingReloadData(snapshot)
+        } else {
+            snapshot.reconfigureItems(content.items.filter(shown.contains))
+            dataSource.apply(snapshot, animatingDifferences: false)
+        }
+        setNeedsLayout()
+    }
+
+    func reveal(_ item: CardRailItem) {
+        restore = .item(item)
+        setNeedsLayout()
+    }
+
+    func item(for cell: UICollectionViewCell) -> CardRailItem? {
+        cards.indexPath(for: cell).flatMap(dataSource.itemIdentifier)
+    }
+
+    private var preferredIndexPath: IndexPath? {
+        guard let section, let delegate, let items = content?.items else { return nil }
+        if let item = delegate.preferredItem(in: section), let indexPath = dataSource.indexPath(for: item),
+           cards.cellForItem(at: indexPath) != nil
+        {
+            return indexPath
+        }
+        let visible = cards.indexPathsForVisibleItems.sorted().first {
+            items.indices.contains($0.item) && delegate.canFocus(items[$0.item])
+        }
+        return visible ?? items.firstIndex(where: delegate.canFocus).map { IndexPath(item: $0, section: 0) }
+    }
+
+    func indexPathForPreferredFocusedView(in _: UICollectionView) -> IndexPath? {
+        preferredIndexPath
+    }
+
+    func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
+        dataSource.itemIdentifier(for: indexPath).map { delegate?.canFocus($0) ?? false } ?? false
+    }
+
+    func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
+        delegate?.select(item)
+    }
+
+    func collectionView(
+        _: UICollectionView,
+        didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
+        with _: UIFocusAnimationCoordinator,
+    ) {
+        guard let section, let item = context.nextFocusedIndexPath.flatMap(dataSource.itemIdentifier) else { return }
+        delegate?.row(section, didFocus: item)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard restore == nil, let section else { return }
+        delegate?.row(section, didScrollTo: scrollView.contentOffset.x)
+    }
+
+    func collectionView(_: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+        delegate?.prefetch(indexPaths.compactMap(dataSource.itemIdentifier))
+    }
+
+    func collectionView(_: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+        delegate?.cancelPrefetching(indexPaths.compactMap(dataSource.itemIdentifier))
     }
 }
 
