@@ -17,6 +17,8 @@ struct HomeRails: View {
             rails: rows.map(rail),
             isLoading: isLoading,
             snapsToRows: true,
+            hidesTabBar: true,
+            topFade: 48,
             insets: NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: LayoutMetrics.pageMargin),
             onSelect: onSelectMedia,
         )

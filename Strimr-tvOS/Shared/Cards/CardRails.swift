@@ -58,6 +58,11 @@ struct CardRails: View {
     var isLoading = false
     /// Scrolls so the focused row always sits at the top, for screens with a hero above the rows.
     var snapsToRows = false
+    /// Hides the tab bar while a card has focus. It would otherwise only go once the rows scroll, as a second motion
+    /// on top of the move from the first row to the next.
+    var hidesTabBar = false
+    /// Height of a strip above the first row over which rows scrolling up fade out.
+    var topFade: CGFloat = 0
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     /// Room above the rows for a header drawn over them, which follows the scrolling through `scroll`.
@@ -88,6 +93,8 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
         controller.menu = menu
         controller.onSelect = rails.onSelect
         controller.snapsToRows = rails.snapsToRows
+        controller.hidesTabBar = rails.hidesTabBar
+        controller.topFade = rails.topFade
         controller.rowSpacing = rails.rowSpacing
         controller.insets = rails.insets
         controller.scroll = rails.scroll
@@ -127,6 +134,15 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     var menu: MediaCardMenuController?
     var onSelect: ((MediaDisplayItem) -> Void)?
     var snapsToRows = false
+    var hidesTabBar = false
+    var topFade: CGFloat = 0 {
+        didSet {
+            if topFade != oldValue {
+                view.setNeedsLayout()
+            }
+        }
+    }
+
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     var scroll: CardScroll?
@@ -168,7 +184,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             withReuseIdentifier: "title",
         )
         collectionView.frame = view.bounds
-        collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(collectionView)
     }
 
@@ -176,6 +191,33 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         super.viewDidLayoutSubviews()
         // Room below the last row, so it can scroll up to the top too.
         collectionView.contentInset.bottom = snapsToRows ? view.bounds.height : 0
+        updateTopFade()
+    }
+
+    /// Rows fade out over a strip above the view instead of being cut off where it ends. The strip is outside the
+    /// view, so the SwiftUI focus section around it does not grow over the controls above.
+    private func updateTopFade() {
+        let frame = view.bounds.inset(by: UIEdgeInsets(top: -topFade, left: 0, bottom: 0, right: 0))
+        if collectionView.frame != frame {
+            let wasAtTop = collectionView.contentOffset.y <= -collectionView.adjustedContentInset.top
+            collectionView.frame = frame
+            collectionView.contentInset.top = topFade
+            if wasAtTop {
+                collectionView.contentOffset.y = -collectionView.adjustedContentInset.top
+            }
+        }
+        guard topFade > 0, frame.height > topFade else {
+            view.layer.mask = nil
+            return
+        }
+        let mask = view.layer.mask as? CAGradientLayer ?? CAGradientLayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.frame = frame
+        mask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
+        mask.locations = [0, NSNumber(value: Double(topFade / frame.height))]
+        CATransaction.commit()
+        view.layer.mask = mask
     }
 
     /// The tab bar follows the scroll view of its content, which UIKit cannot find inside a hosted controller.
@@ -185,6 +227,13 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         while let current = controller, !(current is UITabBarController) {
             current.setContentScrollView(collectionView)
             controller = current.parent
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if hidesTabBar, tabBarController?.isTabBarHidden == true {
+            tabBarController?.setTabBarHidden(false, animated: animated)
         }
     }
 
@@ -671,6 +720,12 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         with _: UIFocusAnimationCoordinator,
     ) {
         redirect = nil
+        if hidesTabBar, let tabBarController {
+            let isInRows = context.nextFocusedIndexPath != nil
+            if tabBarController.isTabBarHidden != isInRows {
+                tabBarController.setTabBarHidden(isInRows, animated: true)
+            }
+        }
         guard let next = context.nextFocusedIndexPath,
               let section = dataSource.sectionIdentifier(for: next.section),
               let item = dataSource.itemIdentifier(for: next)
