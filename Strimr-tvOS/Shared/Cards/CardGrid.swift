@@ -180,7 +180,9 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     private var targetCardWidth: CGFloat = 200
     private var style = MediaCardCell.Style(cardWidth: 200)
     private var prefetches: [String: Task<Void, Never>] = [:]
-    private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
+    private lazy var collectionView: UICollectionView = CardCollectionView(
+        frame: .zero, collectionViewLayout: makeLayout(),
+    )
     private var headerHeight: CGFloat = 0
     private lazy var dataSource = UICollectionViewDiffableDataSource<Section, Item>(
         collectionView: collectionView,

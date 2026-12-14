@@ -158,7 +158,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var redirect: IndexPath?
     private var focusedSection: Int?
     private var prefetches: [Item: Task<Void, Never>] = [:]
-    private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
+    private lazy var collectionView: UICollectionView = CardCollectionView(
+        frame: .zero, collectionViewLayout: makeLayout(),
+    )
     private lazy var dataSource = makeDataSource()
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
@@ -687,9 +689,11 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         {
             return false
         }
+        // A move from outside the cards passes: a focus request is ignored while focus is elsewhere.
         guard let next = context.nextFocusedIndexPath,
+              let previous = context.previouslyFocusedIndexPath,
               let section = dataSource.sectionIdentifier(for: next.section),
-              context.previouslyFocusedIndexPath?.section != next.section,
+              previous.section != next.section,
               let target = entryIndexPath(for: section, at: next.section), target != next,
               collectionView.cellForItem(at: target) != nil
         else { return true }
@@ -796,6 +800,13 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             collectionView.contentOffset.y = offset
             collectionView.layoutIfNeeded()
         }
+    }
+}
+
+/// A scroll view can take focus itself on tvOS, which leaves no card highlighted and no way to move on.
+final class CardCollectionView: UICollectionView {
+    override var canBecomeFocused: Bool {
+        false
     }
 }
 
