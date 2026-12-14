@@ -22,6 +22,8 @@ struct MediaDetailView: View {
     @State private var mediaToAddToPlaylist: MediaItem?
     @State private var manageController = MediaManageController()
     @State private var revealedEpisodeID: String?
+    @State private var railsScroll = CardScroll()
+    @State private var headerHeight: CGFloat = 0
     private let onPlay: (String, MediaKind) -> Void
     private let onPlayFromStart: (String, MediaKind) -> Void
     private let onShuffle: (String, MediaKind) -> Void
@@ -51,12 +53,13 @@ struct MediaDetailView: View {
         @Bindable var bindableViewModel = viewModel
 
         GeometryReader { proxy in
-            ZStack {
+            ZStack(alignment: .topLeading) {
                 MediaHeroBackgroundView(media: bindableViewModel.media.mediaItem)
 
                 CardRails(
                     rails: rails,
-                    header: AnyView(header(width: proxy.size.width)),
+                    headerHeight: headerHeight,
+                    scroll: railsScroll,
                     onSelect: onSelectMedia,
                 )
                 // Watched and rating changes from a card menu do not bump the media revision the page follows.
@@ -70,6 +73,11 @@ struct MediaDetailView: View {
                 )) {
                     await positionOnDeckEpisodeIfNeeded()
                 }
+
+                header(width: proxy.size.width)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
+                    .followsScroll(of: railsScroll)
             }
         }
         .task {

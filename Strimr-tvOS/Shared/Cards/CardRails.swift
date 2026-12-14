@@ -60,7 +60,9 @@ struct CardRails: View {
     var snapsToRows = false
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-    var header: AnyView?
+    /// Room above the rows for a header drawn over them, which follows the scrolling through `scroll`.
+    var headerHeight: CGFloat = 0
+    var scroll: CardScroll?
     let onSelect: (MediaDisplayItem) -> Void
 
     @State private var menu = MediaCardMenuController()
@@ -88,8 +90,9 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
         controller.snapsToRows = rails.snapsToRows
         controller.rowSpacing = rails.rowSpacing
         controller.insets = rails.insets
+        controller.scroll = rails.scroll
         controller.update(
-            header: rails.header,
+            headerHeight: rails.headerHeight,
             rails: rails.rails,
             isLoading: rails.isLoading,
             showsLabels: interface?.showsCardLabels ?? true,
@@ -126,12 +129,13 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     var snapsToRows = false
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+    var scroll: CardScroll?
 
     private var railsByID: [String: CardRail] = [:]
     private var mediaByRail: [String: [String: MediaDisplayItem]] = [:]
     private var peopleByRail: [String: [String: CastMember]] = [:]
     private var revealed: [String: String] = [:]
-    private var headerHost: UIHostingController<AnyView>?
+    private var headerHeight: CGFloat = 0
     private var showsLabels = true
     private var posterScale: CGFloat = 1
     private var lastFocused: [Section: Item] = [:]
@@ -144,10 +148,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         if let redirect, let cell = collectionView.cellForItem(at: redirect) {
             return [cell]
-        }
-        // The header decides where focus starts, which the collection view would give to its first control.
-        if let headerHost, lastFocused.isEmpty, headerHost.view.window != nil {
-            return [headerHost.view]
         }
         return [collectionView]
     }
@@ -188,15 +188,15 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
     }
 
-    func update(header: AnyView?, rails: [CardRail], isLoading: Bool, showsLabels: Bool, posterScale: CGFloat) {
+    func update(headerHeight: CGFloat, rails: [CardRail], isLoading: Bool, showsLabels: Bool, posterScale: CGFloat) {
         loadViewIfNeeded()
-        updateHeader(header)
+        updateHeader(height: headerHeight)
         let restyled = showsLabels != self.showsLabels || posterScale != self.posterScale
         self.showsLabels = showsLabels
         self.posterScale = posterScale
 
         var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
-        if headerHost != nil {
+        if self.headerHeight > 0 {
             snapshot.appendSections([.header])
             snapshot.appendItems([.header])
         }
@@ -296,43 +296,16 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     // MARK: Header
 
-    /// A hosting configuration would not let the header's buttons take focus, a child hosting controller does.
-    private func updateHeader(_ header: AnyView?) {
-        guard let header else {
-            headerHost?.willMove(toParent: nil)
-            headerHost?.view.removeFromSuperview()
-            headerHost?.removeFromParent()
-            headerHost = nil
-            return
-        }
-        let root = AnyView(
-            header
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .environment(\.self, environment),
-        )
-        if let headerHost {
-            headerHost.rootView = root
-        } else {
-            let host = UIHostingController(rootView: root)
-            host.sizingOptions = .intrinsicContentSize
-            host.safeAreaRegions = []
-            host.view.backgroundColor = .clear
-            addChild(host)
-            host.didMove(toParent: self)
-            headerHost = host
-        }
+    private func updateHeader(height: CGFloat) {
+        let height = height.rounded(.up)
+        guard height != headerHeight else { return }
+        headerHeight = height
+        collectionView.collectionViewLayout.invalidateLayout()
     }
 
-    private func embedHeader(in cell: UICollectionViewCell) {
-        guard let view = headerHost?.view, view.superview !== cell.contentView else { return }
-        view.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(view)
-        NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
-            view.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
-            view.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
-        ])
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === collectionView else { return }
+        scroll?.update(from: scrollView)
     }
 
     // MARK: Layout
@@ -368,7 +341,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         return UICollectionViewCompositionalLayout(sectionProvider: { [weak self] index, _ in
             guard let self else { return nil }
             if dataSource.sectionIdentifier(for: index) == .header {
-                return fullWidthSection(estimatedHeight: 600)
+                let size = NSCollectionLayoutSize(
+                    widthDimension: .fractionalWidth(1),
+                    heightDimension: .absolute(max(1, headerHeight)),
+                )
+                return NSCollectionLayoutSection(group: .horizontal(
+                    layoutSize: size,
+                    subitems: [NSCollectionLayoutItem(layoutSize: size)],
+                ))
             }
             return railSection(at: index)
         }, configuration: configuration)
@@ -445,9 +425,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         ) { [weak self] collectionView, indexPath, item in
             switch item {
             case .header:
-                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
-                self?.embedHeader(in: cell)
-                return cell
+                return collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
             case let .message(rail):
                 let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "message", for: indexPath)
                 if let message = self?.railsByID[rail]?.message {
@@ -655,6 +633,11 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         if let redirect {
             return context.nextFocusedIndexPath == redirect
         }
+        if headerHeight > 0, context.previouslyFocusedIndexPath == nil,
+           CardScroll.isSidewaysMoveFromHeader(context, into: collectionView)
+        {
+            return false
+        }
         guard let next = context.nextFocusedIndexPath,
               let section = dataSource.sectionIdentifier(for: next.section),
               context.previouslyFocusedIndexPath?.section != next.section,
@@ -693,6 +676,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
               let item = dataSource.itemIdentifier(for: next)
         else {
             focusedSection = nil
+            if context.previouslyFocusedIndexPath != nil, context.focusHeading.contains(.up), headerHeight > 0 {
+                CardScroll.revealTop(of: collectionView)
+            }
             return
         }
         lastFocused[section] = item

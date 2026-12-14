@@ -28,6 +28,12 @@ struct CardGrid<Header: View>: View {
     private let header: Header
 
     @State private var menu = MediaCardMenuController()
+    @State private var scroll = CardScroll()
+    @State private var headerHeight: CGFloat = 0
+
+    private var hasHeader: Bool {
+        Header.self != EmptyView.self
+    }
 
     init(
         items: [MediaDisplayItem],
@@ -82,8 +88,18 @@ struct CardGrid<Header: View>: View {
     }
 
     var body: some View {
-        CardGridRepresentable(grid: self, menu: menu)
-            .mediaCardMenuPresentation(menu)
+        ZStack(alignment: .top) {
+            CardGridRepresentable(grid: self, menu: menu, scroll: scroll)
+            if hasHeader {
+                header
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, CardGridController.margin)
+                    .padding(.top, topInset)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
+                    .followsScroll(of: scroll)
+            }
+        }
+        .mediaCardMenuPresentation(menu)
     }
 
     fileprivate func update(_ controller: CardGridController, showsLabels: Bool, posterSize: PosterSize) {
@@ -100,7 +116,7 @@ struct CardGrid<Header: View>: View {
         controller.onItemAppeared = onItemAppeared
         controller.onIndexAppeared = onIndexAppeared
         controller.update(
-            header: Header.self == EmptyView.self ? nil : AnyView(header),
+            headerHeight: hasHeader ? headerHeight : 0,
             entries: entries,
             shape: shape,
             isLoading: isLoading,
@@ -114,6 +130,7 @@ struct CardGrid<Header: View>: View {
 private struct CardGridRepresentable<Header: View>: UIViewControllerRepresentable {
     let grid: CardGrid<Header>
     let menu: MediaCardMenuController
+    let scroll: CardScroll
 
     func makeUIViewController(context _: Context) -> CardGridController {
         CardGridController()
@@ -123,6 +140,7 @@ private struct CardGridRepresentable<Header: View>: UIViewControllerRepresentabl
         let interface = context.environment[SettingsManager.self]?.interface
         controller.environment = context.environment
         controller.menu = menu
+        controller.scroll = scroll
         grid.update(
             controller,
             showsLabels: interface?.showsCardLabels ?? true,
@@ -143,7 +161,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         case placeholder(Int)
     }
 
-    private static let margin: CGFloat = 48
+    static let margin: CGFloat = 48
     private static let spacing: CGFloat = 32
     private static let skeletonCount = 18
 
@@ -155,6 +173,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     var onSelectFolder: ((LibraryBrowseFolderItem) -> Void)?
     var onItemAppeared: ((MediaDisplayItem) -> Void)?
     var onIndexAppeared: ((Int) -> Void)?
+    var scroll: CardScroll?
 
     private var entriesByID: [String: LibraryBrowseItem] = [:]
     private var resetID = 0
@@ -162,14 +181,12 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     private var style = MediaCardCell.Style(cardWidth: 200)
     private var prefetches: [String: Task<Void, Never>] = [:]
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
-    private var headerHost: UIHostingController<AnyView>?
+    private var headerHeight: CGFloat = 0
     private lazy var dataSource = UICollectionViewDiffableDataSource<Section, Item>(
         collectionView: collectionView,
     ) { [weak self] collectionView, indexPath, item in
         if item == .header {
-            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
-            self?.embedHeader(in: cell)
-            return cell
+            return collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
         }
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
         if let self, let cell = cell as? MediaCardCell {
@@ -203,7 +220,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     }
 
     func update(
-        header: AnyView?,
+        headerHeight: CGFloat,
         entries: [LibraryBrowseItem?],
         shape: MediaCardCell.Shape,
         isLoading: Bool,
@@ -212,7 +229,10 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         targetCardWidth: CGFloat,
     ) {
         loadViewIfNeeded()
-        updateHeader(header)
+        if headerHeight.rounded(.up) != self.headerHeight {
+            self.headerHeight = headerHeight.rounded(.up)
+            collectionView.collectionViewLayout.invalidateLayout()
+        }
 
         var newEntriesByID: [String: LibraryBrowseItem] = [:]
         var items: [Item] = []
@@ -238,7 +258,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         self.targetCardWidth = targetCardWidth
 
         var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
-        if headerHost != nil {
+        if self.headerHeight > 0 {
             snapshot.appendSections([.header])
             snapshot.appendItems([.header])
         }
@@ -283,16 +303,14 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     }
 
     private func headerSection() -> NSCollectionLayoutSection {
-        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(200))
-        let group = NSCollectionLayoutGroup.horizontal(
+        let size = NSCollectionLayoutSize(
+            widthDimension: .fractionalWidth(1),
+            heightDimension: .absolute(max(1, headerHeight)),
+        )
+        return NSCollectionLayoutSection(group: .horizontal(
             layoutSize: size,
             subitems: [NSCollectionLayoutItem(layoutSize: size)],
-        )
-        let section = NSCollectionLayoutSection(group: group)
-        section.contentInsets = NSDirectionalEdgeInsets(
-            top: topInset, leading: Self.margin, bottom: 0, trailing: Self.margin,
-        )
-        return section
+        ))
     }
 
     private func section(width: CGFloat) -> NSCollectionLayoutSection {
@@ -322,7 +340,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         let section = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = Self.spacing
         section.contentInsets = NSDirectionalEdgeInsets(
-            top: headerHost == nil ? topInset : headerSpacing,
+            top: headerHeight > 0 ? headerSpacing : topInset,
             leading: Self.margin,
             bottom: Self.margin,
             trailing: Self.margin,
@@ -340,43 +358,28 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
 
     // MARK: Header
 
-    /// A hosting configuration would not let the header's buttons take focus, a child hosting controller does.
-    private func updateHeader(_ header: AnyView?) {
-        guard let header else {
-            headerHost?.willMove(toParent: nil)
-            headerHost?.view.removeFromSuperview()
-            headerHost?.removeFromParent()
-            headerHost = nil
-            return
-        }
-        let root = AnyView(
-            header
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .environment(\.self, environment),
-        )
-        if let headerHost {
-            headerHost.rootView = root
-        } else {
-            let host = UIHostingController(rootView: root)
-            host.sizingOptions = .intrinsicContentSize
-            host.safeAreaRegions = []
-            host.view.backgroundColor = .clear
-            addChild(host)
-            host.didMove(toParent: self)
-            headerHost = host
-        }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === collectionView else { return }
+        scroll?.update(from: scrollView)
     }
 
-    private func embedHeader(in cell: UICollectionViewCell) {
-        guard let view = headerHost?.view, view.superview !== cell.contentView else { return }
-        view.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(view)
-        NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
-            view.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
-            view.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
-        ])
+    func collectionView(
+        _ collectionView: UICollectionView,
+        shouldUpdateFocusIn context: UICollectionViewFocusUpdateContext,
+    ) -> Bool {
+        !(headerHeight > 0 && context.previouslyFocusedIndexPath == nil
+            && CardScroll.isSidewaysMoveFromHeader(context, into: collectionView))
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
+        with _: UIFocusAnimationCoordinator,
+    ) {
+        guard headerHeight > 0, context.nextFocusedIndexPath == nil, context.previouslyFocusedIndexPath != nil,
+              context.focusHeading.contains(.up)
+        else { return }
+        CardScroll.revealTop(of: collectionView)
     }
 
     // MARK: Cells
