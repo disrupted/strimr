@@ -108,7 +108,7 @@ struct CollectionDetailView: View {
                     .font(.facts.weight(.semibold))
                     .padding(.horizontal, 12)
             }
-            .actionButtonStyle(.primary)
+            .actionButtonStyle(.hero)
 
             Button {
                 onShuffle(viewModel.collection.id)

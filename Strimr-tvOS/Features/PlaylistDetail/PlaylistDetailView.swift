@@ -113,7 +113,7 @@ struct PlaylistDetailView: View {
                     .font(.facts.weight(.semibold))
                     .padding(.horizontal, 12)
             }
-            .actionButtonStyle(.primary)
+            .actionButtonStyle(.hero)
             .disabled(viewModel.entries.isEmpty)
 
             Button {

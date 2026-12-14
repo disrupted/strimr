@@ -4,6 +4,9 @@ import SwiftUI
 enum ActionButtonRole {
     case primary
     case secondary
+    /// The main action of a page over artwork. tvOS draws it as glass until focused, like the TV app, so the focused
+    /// button stands out from the others.
+    case hero
 }
 
 extension View {
@@ -18,7 +21,7 @@ extension View {
                     .buttonBorderShape(.capsule)
                     .tint(.white)
                     .foregroundStyle(.black)
-            case .secondary:
+            case .secondary, .hero:
                 buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
             }
@@ -85,7 +88,7 @@ extension View {
 
         private var foreground: Color {
             switch role {
-            case .primary:
+            case .primary, .hero:
                 isEnabled ? .black : .secondary
             case .secondary:
                 isEnabled ? .textPrimary : .textTertiary
@@ -94,7 +97,7 @@ extension View {
 
         private var background: Color {
             switch role {
-            case .primary:
+            case .primary, .hero:
                 isEnabled ? .white : .surfaceRaised
             case .secondary:
                 .surfaceRaised

@@ -438,14 +438,14 @@ struct MediaDetailView: View {
                     .layoutPriority(1)
                 if let remainingTime = viewModel.primaryActionRemainingTime {
                     Text(verbatim: "· \(remainingTime)")
-                        .foregroundStyle(Color.black.opacity(0.55))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
             .font(.facts.weight(.semibold))
             .padding(.horizontal, 12)
         }
-        .actionButtonStyle(.primary)
+        .actionButtonStyle(.hero)
         // Kept enabled while a series resolves its next episode, so the initial focus can land on it.
         .focused(focus)
     }
