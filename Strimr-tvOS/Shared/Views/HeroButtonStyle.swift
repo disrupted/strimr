@@ -5,6 +5,7 @@ enum HeroButtonStyle {
     static let height: CGFloat = 60
     static let mutedFill = UIColor(white: 1, alpha: 0.07)
     static let mutedLabel = UIColor(white: 1, alpha: 0.7)
+    static let pickerMaxWidth: CGFloat = 760
 
     /// No glass at rest: on tvOS a button turns into Liquid Glass when it takes focus.
     static var play: UIButton.Configuration {
@@ -22,6 +23,23 @@ enum HeroButtonStyle {
         configuration.image = UIImage(systemName: symbol)
         configuration.imagePadding = 12
         return configuration
+    }
+
+    /// tvOS has no pop-up button style, so the indicator marks the choice.
+    static func picker(symbol: String?) -> UIButton {
+        var configuration = UIButton.Configuration.bordered()
+        configuration.baseBackgroundColor = mutedFill
+        configuration.buttonSize = .mini
+        configuration.cornerStyle = .capsule
+        configuration.image = symbol.flatMap { UIImage(systemName: $0) }
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
+        configuration.imagePadding = 8
+        configuration.indicator = .popup
+        configuration.titleLineBreakMode = .byTruncatingTail
+        let button = UIButton(configuration: configuration)
+        button.showsMenuAsPrimaryAction = true
+        button.widthAnchor.constraint(lessThanOrEqualToConstant: pickerMaxWidth).isActive = true
+        return button
     }
 
     static func playColor(from colors: [UIColor], isRightToLeft: Bool) -> UIColor {

@@ -41,7 +41,6 @@ final class MediaDetailHeaderController: UIViewController {
     private static let roundSize = HeroButtonStyle.height
     private static let mutedFill = HeroButtonStyle.mutedFill
     private static let mutedLabel = HeroButtonStyle.mutedLabel
-    private static let pillMaxWidth: CGFloat = 760
 
     var model: MediaDetailHeaderModel? {
         didSet { setNeedsUpdateProperties() }
@@ -56,10 +55,10 @@ final class MediaDetailHeaderController: UIViewController {
     private let favoriteButton = MediaDetailHeaderController.roundButton()
     private let rateButton = MediaDetailHeaderController.roundButton()
     private let moreButton = MediaDetailHeaderController.roundButton()
-    private let versionPill = MediaDetailHeaderController.pill(symbol: "film.stack")
-    private let audioPill = MediaDetailHeaderController.pill(symbol: "speaker.wave.2.fill")
-    private let subtitlePill = MediaDetailHeaderController.pill(symbol: "captions.bubble.fill")
-    private let editionsPill = MediaDetailHeaderController.pill(symbol: "rectangle.stack")
+    private let versionPill = HeroButtonStyle.picker(symbol: "film.stack")
+    private let audioPill = HeroButtonStyle.picker(symbol: "speaker.wave.2.fill")
+    private let subtitlePill = HeroButtonStyle.picker(symbol: "captions.bubble.fill")
+    private let editionsPill = HeroButtonStyle.picker(symbol: "rectangle.stack")
     private let trackError = UILabel()
     private let seasonStatus = UILabel()
     private let seasonScroll = UIScrollView()
@@ -122,22 +121,6 @@ final class MediaDetailHeaderController: UIViewController {
         guard let progress else { return nil }
         guard !progress.isComplete else { return UIImage(systemName: "checkmark.circle.fill") }
         return .progressRing(progress.fraction, diameter: 20, lineWidth: 3)
-    }
-
-    private static func pill(symbol: String) -> UIButton {
-        var configuration = UIButton.Configuration.bordered()
-        configuration.baseBackgroundColor = mutedFill
-        configuration.buttonSize = .mini
-        configuration.cornerStyle = .capsule
-        configuration.image = UIImage(systemName: symbol)
-        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
-        configuration.imagePadding = 8
-        configuration.indicator = .popup
-        configuration.titleLineBreakMode = .byTruncatingTail
-        let button = UIButton(configuration: configuration)
-        button.showsMenuAsPrimaryAction = true
-        button.widthAnchor.constraint(lessThanOrEqualToConstant: pillMaxWidth).isActive = true
-        return button
     }
 
     override func viewDidLoad() {

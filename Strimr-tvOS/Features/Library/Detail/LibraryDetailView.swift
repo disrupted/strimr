@@ -6,13 +6,7 @@ struct LibraryDetailView: View {
     let library: Library
     let onSelectMedia: (MediaDisplayItem) -> Void
 
-    @State private var viewModel = LibraryDetailViewModel()
     @State private var browseSession = LibraryBrowseSession()
-    @State private var manageController = LibraryManageController()
-    @FocusState private var focusedSidebarItem: LibraryDetailTab?
-    @FocusState private var isManageButtonFocused: Bool
-    @FocusState private var contentFocused: Bool
-    @Namespace private var focusNamespace
 
     init(
         library: Library,
@@ -23,227 +17,122 @@ struct LibraryDetailView: View {
     }
 
     var body: some View {
+        LibraryPage(
+            library: library,
+            services: mediaServices,
+            settingsManager: settingsManager,
+            browseSession: browseSession,
+            onSelectMedia: onSelectMedia,
+        )
+    }
+}
+
+private struct LibraryPage: View {
+    @Environment(MediaServices.self) private var mediaServices
+    @Environment(SettingsManager.self) private var settingsManager
+    @Environment(MediaFocusModel.self) private var focusModel
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var coordinator: MainCoordinator
+
+    let library: Library
+    let onSelectMedia: (MediaDisplayItem) -> Void
+
+    @State private var recommended: LibraryRecommendedViewModel
+    @State private var browse: LibraryBrowseViewModel
+    @State private var collections: LibraryCollectionsViewModel
+    @State private var playlists: LibraryPlaylistsViewModel
+    @State private var state = LibraryScreenState()
+    @State private var menu = MediaCardMenuController()
+    @State private var manageController = LibraryManageController()
+    @State private var isFiltersPresented = false
+
+    private static let landscapeHubIdentifiers = ["inprogress", "nextup"]
+
+    init(
+        library: Library,
+        services: MediaServices,
+        settingsManager: SettingsManager,
+        browseSession: LibraryBrowseSession,
+        onSelectMedia: @escaping (MediaDisplayItem) -> Void,
+    ) {
+        self.library = library
+        self.onSelectMedia = onSelectMedia
+        _recommended = State(initialValue: LibraryRecommendedViewModel(
+            library: library, services: services, settingsManager: settingsManager,
+        ))
+        _browse = State(initialValue: LibraryBrowseViewModel(
+            library: library, services: services, settingsManager: settingsManager, browseSession: browseSession,
+        ))
+        _collections = State(initialValue: LibraryCollectionsViewModel(
+            library: library, services: services, settingsManager: settingsManager,
+        ))
+        _playlists = State(initialValue: LibraryPlaylistsViewModel(library: library, services: services))
+    }
+
+    var body: some View {
         ZStack {
             Color("Background")
                 .ignoresSafeArea()
-
-            if selectedTab == .recommended, let heroMedia = viewModel.heroMedia {
-                MediaHeroBackgroundView(media: heroMedia)
-            }
-
-            if settingsManager.interface.tabBarPlacement == .sidebar {
-                chipsLayout
-            } else {
-                sidebarLayout
-            }
+            LibraryBackdrop(state: state, rowMedia: rowMedia)
+            LibraryScreen(state: state, model: screenModel)
+                .ignoresSafeArea()
         }
-        .onAppear {
-            contentFocused = true
+        .mediaCardMenuPresentation(menu)
+        .taskPresentation(isPresented: $isFiltersPresented, style: .contextual) {
+            LibraryBrowseFiltersView(
+                viewModel: browse.controls,
+                serverFilters: .available,
+                canReset: browse.controls.canResetSelection,
+                onReset: browse.controls.resetSelection,
+                onDone: { isFiltersPresented = false },
+            )
         }
         .libraryManagePresentation(manageController) { _ in manageActions }
-    }
-
-    /// The app sidebar already sits on the leading edge, so the library sections move to chips on top.
-    private var chipsLayout: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            if availableTabs.count > 1 {
-                LibraryDetailTabPicker(selection: selectedTabBinding, tabs: availableTabs) {
-                    if canManage {
-                        Button {
-                            openManageDialog()
-                        } label: {
-                            // Inside a text so the chip takes the line height of the tab chips.
-                            Text(Image(systemName: "ellipsis"))
-                        }
-                        .buttonStyle(.chip(isSelected: false))
-                        .disabled(manageController.isPerforming)
-                        .accessibilityLabel(Text(MediaQuickAction.manage.title))
-                    }
-                }
-                .focusSection()
-            }
-            contentView
-                .focusSection()
+        .environment(\.reloadAfterMediaCardAction) { _ in
+            Task { await recommended.refreshSilently() }
         }
-        .focusScope(focusNamespace)
-    }
-
-    private var sidebarLayout: some View {
-        HStack(alignment: .center, spacing: 12) {
-            if availableTabs.count > 1 {
-                sidebarContainer
-                    .zIndex(1)
-            }
-            contentView
-                .focusSection()
-                .overlay {
-                    Color.black
-                        .opacity(isSidebarFocused ? 0.35 : 0)
-                        .ignoresSafeArea(edges: [.trailing, .top, .bottom])
-                        .allowsHitTesting(false)
-                }
+        .task {
+            guard showsRecommended else { return }
+            await recommended.load()
         }
-        .focusScope(focusNamespace)
-        // The sidebar supplies the leading margin; without it, the safe area does.
-        .ignoresSafeArea(edges: availableTabs.count > 1 ? [.leading] : [])
-        .animation(.easeInOut(duration: 0.2), value: isSidebarFocused)
-    }
-
-    private var contentView: some View {
-        Group {
-            switch selectedTab {
-            case .recommended:
-                LibraryRecommendedView(
-                    viewModel: LibraryRecommendedViewModel(
-                        library: library,
-                        services: mediaServices,
-                        settingsManager: settingsManager,
-                    ),
-                    heroMedia: $viewModel.heroMedia,
-                    onSelectMedia: onSelectMedia,
-                )
-            case .browse:
-                LibraryBrowseView(
-                    viewModel: LibraryBrowseViewModel(
-                        library: library,
-                        services: mediaServices,
-                        settingsManager: settingsManager,
-                        browseSession: browseSession,
-                    ),
-                    onSelectMedia: onSelectMedia,
-                )
-            case .collections:
-                LibraryCollectionsView(
-                    viewModel: LibraryCollectionsViewModel(
-                        library: library,
-                        services: mediaServices,
-                        settingsManager: settingsManager,
-                    ),
-                    onSelectMedia: onSelectMedia,
-                )
-            case .playlists:
-                LibraryPlaylistsView(
-                    viewModel: LibraryPlaylistsViewModel(
-                        library: library,
-                        services: mediaServices,
-                    ),
-                    onSelectMedia: onSelectMedia,
-                )
+        .task {
+            await browse.load()
+        }
+        .task(id: gridSource) {
+            switch gridSource {
+            case .collections: await collections.load()
+            case .playlists: await playlists.load()
+            default: break
             }
         }
-        .focused($contentFocused)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .prefersDefaultFocus(true, in: focusNamespace)
-    }
-
-    private var sidebarContainer: some View {
-        Color.clear
-            .frame(width: sidebarContainerWidth)
-            .frame(maxHeight: .infinity)
-            .overlay(alignment: .leading) {
-                sidebarView
-                    .focusSection()
-            }
-    }
-
-    private var sidebarView: some View {
-        VStack(spacing: 36) {
-            ForEach(availableTabs) { tab in
-                sidebarButton(for: tab)
-            }
+        .onChange(of: mediaServices.deletedMediaIDs) {
+            browse.removeDeletedItems(ids: mediaServices.deletedMediaIDs)
         }
-        .frame(width: sidebarWidth)
-        .frame(maxHeight: .infinity)
-        .overlay(alignment: .bottom) {
-            if canManage {
-                sidebarManageButton
-                    .padding(.bottom, 48)
-            }
+        .onChange(of: rowMedia.map(\.id)) { _, _ in
+            updateInitialFocus()
         }
-        .padding(.leading, 48)
-        .padding(.trailing, 12)
-        .background(alignment: .leading) {
-            Color.clear
-                .glassSurface(in: Rectangle())
-                .frame(width: sidebarBackgroundWidth)
-                .opacity(isSidebarFocused ? 1 : 0)
-                .ignoresSafeArea(edges: [.leading, .top, .bottom])
+        .onAppear {
+            updateInitialFocus()
+            Task { await refreshIfNeeded() }
         }
-        .onMoveCommand { direction in
-            guard direction == .right else { return }
-            focusedSidebarItem = nil
-            isManageButtonFocused = false
-            contentFocused = true
+        .onChange(of: scenePhase) { _, newValue in
+            guard newValue == .active else { return }
+            Task { await refreshIfNeeded() }
         }
     }
 
-    private func sidebarButton(for tab: LibraryDetailTab) -> some View {
-        Button {
-            select(tab)
-        } label: {
-            sidebarLabel(title: tab.title, systemImage: tab.systemImageName)
-                // Hierarchical so the system focus, which turns the button white, inverts it.
-                .foregroundStyle(selectedTab == tab ? HierarchicalShapeStyle.primary : .secondary)
+    private func refreshIfNeeded() async {
+        if showsRecommended {
+            await recommended.refreshIfNeeded()
         }
-        .focused($focusedSidebarItem, equals: tab)
-        .buttonStyle(.plain)
-    }
-
-    private func sidebarLabel(title: String, systemImage: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.caption)
-                .fontWeight(.semibold)
-            if isSidebarFocused {
-                Text(title)
-                    .font(.caption)
-                    .fontWeight(.semibold)
-            }
+        switch gridSource {
+        case .collections: await collections.refreshIfNeeded()
+        case .playlists: await playlists.refreshIfNeeded()
+        default: break
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 
-    private var sidebarManageButton: some View {
-        Button {
-            openManageDialog()
-        } label: {
-            sidebarLabel(title: MediaQuickAction.manage.title, systemImage: "ellipsis")
-                .foregroundStyle(.secondary)
-        }
-        .focused($isManageButtonFocused)
-        .buttonStyle(.plain)
-        .disabled(manageController.isPerforming)
-    }
-
-    private func openManageDialog() {
-        manageController.dialogLibrary = library
-    }
-
-    private var manageActions: LibraryManageActions {
-        LibraryManageActions(services: mediaServices, isReachable: true)
-    }
-
-    private var canManage: Bool {
-        !manageActions.actions(for: library).isEmpty
-    }
-
-    private var isSidebarFocused: Bool {
-        focusedSidebarItem != nil || isManageButtonFocused
-    }
-
-    private var sidebarWidth: CGFloat {
-        isSidebarFocused ? 240 : 72
-    }
-
-    private var sidebarContainerWidth: CGFloat {
-        72 + 48 + 12
-    }
-
-    private var sidebarBackgroundWidth: CGFloat {
-        240 + 48 + 12 + 48
-    }
+    // MARK: Sources
 
     private var availableTabs: [LibraryDetailTab] {
         LibraryDetailTab.available(
@@ -254,25 +143,250 @@ struct LibraryDetailView: View {
         )
     }
 
+    private var showsRecommended: Bool {
+        availableTabs.contains(.recommended)
+    }
+
     private var preferencesKey: String {
         LibraryBrowsePreferences.key(scopeID: mediaServices.serverPreferencesScopeID, libraryID: library.id)
     }
 
-    private var selectedTab: LibraryDetailTab {
-        LibraryDetailTab.resolved(
+    /// A Recommended saved before the rows and the grid shared a page means Browse.
+    private var gridSource: LibraryDetailTab {
+        let tab = LibraryDetailTab.resolved(
             saved: settingsManager.libraryBrowsePreferences(for: preferencesKey).selectedTab,
             available: availableTabs,
             library: library,
         )
-    }
-
-    private var selectedTabBinding: Binding<LibraryDetailTab> {
-        Binding { selectedTab } set: { select($0) }
+        return tab == .recommended ? .browse : tab
     }
 
     private func select(_ tab: LibraryDetailTab) {
         var preferences = settingsManager.libraryBrowsePreferences(for: preferencesKey)
         preferences.setSelectedTab(tab, for: library)
         settingsManager.setLibraryBrowsePreferences(preferences, for: preferencesKey)
+    }
+
+    // MARK: Screen
+
+    private var screenModel: LibraryScreenModel {
+        LibraryScreenModel(
+            rails: rails,
+            isLoadingRails: showsRecommended && recommended.isLoading && !recommended.hasContent,
+            grid: grid,
+            header: header,
+            menu: menu,
+            onSelect: onSelectMedia,
+        )
+    }
+
+    private var rails: [CardRail] {
+        guard showsRecommended else { return [] }
+        return recommended.hubs.filter(\.hasItems).map { hub in
+            let identifier = hub.id.lowercased()
+            return CardRail(
+                id: hub.id,
+                title: hub.title,
+                systemImage: HubIcon.systemImage(for: hub),
+                shape: Self.landscapeHubIdentifiers.contains { identifier.contains($0) } ? .landscape : .portrait,
+                items: hub.items,
+                onViewAll: hub.canShowViewAll ? { coordinator.showHubDetail(hub) } : nil,
+            )
+        }
+    }
+
+    private var grid: CardRailsGrid {
+        let width = settingsManager.interface.posterSize.gridCardWidth
+        switch gridSource {
+        case .collections:
+            return CardRailsGrid(
+                entries: (0 ..< collections.totalItemCount)
+                    .map { collections.itemsByIndex[$0].map(LibraryBrowseItem.media) },
+                isLoading: collections.isLoading,
+                targetCardWidth: width,
+                onIndexAppeared: { index in
+                    Task { await collections.loadPagesAround(index: index) }
+                },
+            )
+        case .playlists:
+            return CardRailsGrid(
+                entries: playlists.items.map(LibraryBrowseItem.media),
+                isLoading: playlists.isLoading,
+                targetCardWidth: width,
+                onIndexAppeared: { index in
+                    guard index >= playlists.items.count - 6 else { return }
+                    Task { await playlists.loadMore() }
+                },
+            )
+        default:
+            return CardRailsGrid(
+                entries: (0 ..< browse.totalItemCount).map { browse.itemsByIndex[$0] },
+                isLoading: browse.isLoading,
+                targetCardWidth: width,
+                resetID: browse.scrollResetID,
+                onSelectFolder: browse.enterFolder,
+                onIndexAppeared: browse.itemAppeared,
+            )
+        }
+    }
+
+    // MARK: Grid header
+
+    private var header: LibraryGridHeaderModel {
+        let controls = browse.controls
+        let isBrowse = gridSource == .browse
+        var model = LibraryGridHeaderModel(
+            canGoBack: isBrowse && browse.canNavigateBack,
+            typeTitle: isBrowse ? (controls.hasDisplayTypes ? controls.typeTitle : library.title) : gridSource.title,
+            typeMenu: typeMenu,
+            canManage: canManage,
+            onBack: browse.navigateBack,
+            onFilters: { isFiltersPresented = true },
+            onManage: { manageController.dialogLibrary = library },
+        )
+        if isBrowse, controls.hasControls {
+            if controls.showsFilterControl {
+                model.filterCount = controls.activeFilters.count
+            }
+            if controls.showsSortControl {
+                model.sortTitle = controls.selectedSortTitle ?? String(localized: "library.browse.sort.title")
+                model.isSortAscending = controls.isSortAscending
+                model.sortMenu = sortMenu
+            }
+        }
+        (model.summary, model.isError) = summary
+        return model
+    }
+
+    private var summary: (String?, Bool) {
+        let count: Int
+        let error: String?
+        var parts: [String] = []
+        switch gridSource {
+        case .collections:
+            count = collections.totalItemCount
+            error = collections.errorMessage
+        case .playlists:
+            count = playlists.items.count
+            error = playlists.errorMessage
+        default:
+            count = browse.totalItemCount
+            error = browse.errorMessage
+            parts = browse.controls.hasControls ? browse.controls.activeFilters.map(\.title) : []
+        }
+        if let error, count == 0 {
+            return (error, true)
+        }
+        if count > 0 {
+            parts.append(String(localized: "library.browse.count.items \(count)"))
+        }
+        return (parts.isEmpty ? nil : parts.joined(separator: " · "), false)
+    }
+
+    private var typeMenu: UIMenu? {
+        let controls = browse.controls
+        let isBrowse = gridSource == .browse
+        let types: [UIAction] = if controls.hasDisplayTypes {
+            controls.displayTypes.map { type in
+                UIAction(
+                    title: type.title,
+                    state: isBrowse && controls.selectedDisplayType?.key == type.key ? .on : .off,
+                ) { _ in
+                    select(.browse)
+                    controls.selectDisplayType(type)
+                }
+            }
+        } else {
+            [UIAction(title: library.title, state: isBrowse ? .on : .off) { _ in select(.browse) }]
+        }
+        let lists = availableTabs.filter { $0 == .collections || $0 == .playlists }.map { tab in
+            UIAction(
+                title: tab.title,
+                image: UIImage(systemName: tab.systemImageName),
+                state: gridSource == tab ? .on : .off,
+            ) { _ in select(tab) }
+        }
+        guard types.count + lists.count > 1 else { return nil }
+        return UIMenu(children: [
+            UIMenu(options: .displayInline, children: types),
+            UIMenu(options: .displayInline, children: lists),
+        ])
+    }
+
+    private var sortMenu: UIMenu {
+        let controls = browse.controls
+        let sorts = controls.sortChoices.map { choice in
+            UIAction(title: choice.title, state: controls.selectedSortID == choice.id ? .on : .off) { _ in
+                controls.selectSort(id: choice.id)
+            }
+        }
+        var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: sorts)]
+        if let isAscending = controls.isSortAscending {
+            children.append(UIMenu(options: .displayInline, children: [
+                UIAction(
+                    title: String(localized: "library.browse.sort.direction.asc"),
+                    image: UIImage(systemName: "arrow.up"),
+                    state: isAscending ? .on : .off,
+                ) { _ in controls.setSortAscending(true) },
+                UIAction(
+                    title: String(localized: "library.browse.sort.direction.desc"),
+                    image: UIImage(systemName: "arrow.down"),
+                    state: isAscending ? .off : .on,
+                ) { _ in controls.setSortAscending(false) },
+            ]))
+        }
+        return UIMenu(children: children)
+    }
+
+    private var manageActions: LibraryManageActions {
+        LibraryManageActions(services: mediaServices, isReachable: true)
+    }
+
+    private var canManage: Bool {
+        !manageActions.actions(for: library).isEmpty
+    }
+
+    // MARK: Focused card
+
+    private var rowMedia: [MediaItem] {
+        rails.flatMap { $0.items.compactMap(\.playableItem) }
+    }
+
+    private func updateInitialFocus() {
+        let rowMedia = rowMedia
+        guard let first = rowMedia.first else { return }
+        if let focused = focusModel.focusedMedia, rowMedia.contains(where: { $0.id == focused.id }) {
+            return
+        }
+        focusModel.focusedMedia = first
+    }
+}
+
+private struct LibraryScreen: UIViewControllerRepresentable {
+    let state: LibraryScreenState
+    let model: LibraryScreenModel
+
+    func makeUIViewController(context _: Context) -> LibraryController {
+        LibraryController(state: state)
+    }
+
+    func updateUIViewController(_ controller: LibraryController, context: Context) {
+        var model = model
+        model.environment = context.environment
+        controller.model = model
+    }
+}
+
+/// Reads the focused card apart from `LibraryPage`, so focus moves do not rebuild the rows.
+private struct LibraryBackdrop: View {
+    @Environment(MediaFocusModel.self) private var focusModel
+    let state: LibraryScreenState
+    let rowMedia: [MediaItem]
+
+    var body: some View {
+        if let media = HomeHeroState.browsingMedia(among: rowMedia, focused: focusModel.focusedMedia) {
+            MediaHeroBackgroundView(media: media)
+                .opacity(state.showsGrid ? 0 : 1)
+        }
     }
 }

@@ -61,6 +61,23 @@ struct CardRailsHeader {
     let update: (UIViewController, CardRailsHeaderContext) -> Void
 }
 
+struct CardRailsGrid {
+    var entries: [LibraryBrowseItem?]
+    var isLoading = false
+    var targetCardWidth: CGFloat
+    var resetID = 0
+    var onSelectFolder: ((LibraryBrowseFolderItem) -> Void)?
+    var onIndexAppeared: ((Int) -> Void)?
+}
+
+enum CardRailsFocusRegion {
+    case header
+    case rails
+    case gridHeader
+    case grid
+    case outside
+}
+
 /// Rows of media cards that fill their screen and scroll as one. Empty and error states stay with the SwiftUI screen
 /// around it.
 struct CardRails: View {
@@ -119,12 +136,17 @@ private nonisolated enum CardRailSection: Hashable {
     case header
     case rail(String)
     case placeholder(Int)
+    case gridHeader
+    case grid
 }
 
 private nonisolated enum CardRailRow: Hashable {
     case header
     case cards(CardRailSection)
     case message(rail: String)
+    case gridHeader
+    case gridEntry(String)
+    case gridPlaceholder(Int)
 }
 
 private nonisolated enum CardRailItem: Hashable {
@@ -154,7 +176,9 @@ private protocol CardRailRowDelegate: AnyObject {
     func cancelPrefetching(_ items: [CardRailItem])
 }
 
-final class CardRailsController: UIViewController, UICollectionViewDelegate, CardRailRowDelegate {
+final class CardRailsController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching,
+    CardRailRowDelegate
+{
     fileprivate typealias Section = CardRailSection
     fileprivate typealias Row = CardRailRow
     fileprivate typealias Item = CardRailItem
@@ -163,6 +187,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     private static let titleSpacing: CGFloat = 12
     private static let placeholderRails = 2
     private static let placeholderCards = 8
+    private static let gridSkeletonCount = 18
+    private static let gridSpacing: CGFloat = 32
 
     var environment = EnvironmentValues()
     var menu: MediaCardMenuController?
@@ -179,6 +205,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
 
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+    var onFocusRegionChange: ((CardRailsFocusRegion) -> Void)?
 
     private var railsByID: [String: CardRail] = [:]
     private var mediaByRail: [String: [String: MediaDisplayItem]] = [:]
@@ -195,6 +222,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     private var headerController: UIViewController?
     private var isFocusInHeader = false
     private var prefetches: [Item: Task<Void, Never>] = [:]
+    private var grid: CardRailsGrid?
+    private var gridEntries: [String: LibraryBrowseItem] = [:]
+    private var gridStyle = MediaCardCell.Style(cardWidth: 200)
+    private var gridColumnCount = 1
+    private var gridHeaderController: UIViewController?
+    private var gridPrefetches: [String: Task<Void, Never>] = [:]
+    private var focusRegion = CardRailsFocusRegion.outside
+    private var focusedGridIndex: Int?
     private lazy var collectionView: UICollectionView = CardCollectionView(
         frame: .zero, collectionViewLayout: makeLayout(),
     )
@@ -205,16 +240,24 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     }
 
     func setHeader(_ header: CardRailsHeader?) {
-        guard let header else { return }
-        if headerController == nil {
-            let controller = header.make()
+        headerController = embed(header, in: headerController)
+    }
+
+    func setGridHeader(_ header: CardRailsHeader?) {
+        gridHeaderController = embed(header, in: gridHeaderController)
+    }
+
+    private func embed(_ header: CardRailsHeader?, in existing: UIViewController?) -> UIViewController? {
+        guard let header else { return existing }
+        let controller = existing ?? header.make()
+        if existing == nil {
             addChild(controller)
             controller.didMove(toParent: self)
-            headerController = controller
         }
-        if let headerController, let menu {
-            header.update(headerController, CardRailsHeaderContext(environment: environment, menu: menu))
+        if let menu {
+            header.update(controller, CardRailsHeaderContext(environment: environment, menu: menu))
         }
+        return controller
     }
 
     override func viewDidLoad() {
@@ -222,10 +265,12 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.delegate = self
+        collectionView.prefetchDataSource = self
         collectionView.selfSizingInvalidation = .enabledIncludingConstraints
         collectionView.register(CardRailRowCell.self, forCellWithReuseIdentifier: "row")
         collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "header")
         collectionView.register(CardRailMessageCell.self, forCellWithReuseIdentifier: "message")
+        collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: "card")
         collectionView.register(
             CardRailTitleView.self,
             forSupplementaryViewOfKind: Self.titleKind,
@@ -238,12 +283,13 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // Room below the last row, so it can scroll up to the top too.
-        collectionView.contentInset.bottom = snapsToRows ? view.bounds.height : 0
+        collectionView.contentInset.bottom = snapsToRows && grid == nil ? view.bounds.height : 0
         updateTopFade()
     }
 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
+        collectionView.collectionViewLayout.invalidateLayout()
         reconfigureRows()
     }
 
@@ -290,7 +336,13 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         }
     }
 
-    func update(rails: [CardRail], isLoading: Bool, showsLabels: Bool, posterScale: CGFloat) {
+    func update(
+        rails: [CardRail],
+        isLoading: Bool,
+        showsLabels: Bool,
+        posterScale: CGFloat,
+        grid: CardRailsGrid? = nil,
+    ) {
         loadViewIfNeeded()
         let restyled = showsLabels != self.showsLabels || posterScale != self.posterScale
         self.showsLabels = showsLabels
@@ -369,6 +421,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
                 newItems[section] = (0 ..< Self.placeholderCards).map(Item.placeholder)
             }
         }
+        let resetsGrid = grid.map { $0.resetID != self.grid?.resetID } ?? false
+        appendGrid(grid, to: &snapshot, changed: &changed)
         railsByID = newRailsByID
         mediaByRail = newMediaByRail
         peopleByRail = newPeopleByRail
@@ -388,12 +442,54 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
             cell.reveal(item)
             reveals[section] = nil
         }
+        if resetsGrid, let top = gridHeaderOffset(), collectionView.contentOffset.y > top {
+            collectionView.setContentOffset(CGPoint(x: 0, y: top), animated: false)
+        }
+    }
+
+    private func appendGrid(
+        _ grid: CardRailsGrid?,
+        to snapshot: inout NSDiffableDataSourceSnapshot<Section, Row>,
+        changed: inout [Row],
+    ) {
+        let wasShown = self.grid != nil
+        self.grid = grid
+        if wasShown != (grid != nil) {
+            view.setNeedsLayout()
+        }
+        guard let grid else {
+            gridEntries = [:]
+            return
+        }
+        var entries: [String: LibraryBrowseItem] = [:]
+        var rows: [Row] = []
+        rows.reserveCapacity(grid.entries.count)
+        for (index, entry) in grid.entries.enumerated() {
+            guard let entry, entries.updateValue(entry, forKey: entry.id) == nil else {
+                rows.append(.gridPlaceholder(index))
+                continue
+            }
+            rows.append(.gridEntry(entry.id))
+            if let previous = gridEntries[entry.id], previous != entry {
+                changed.append(.gridEntry(entry.id))
+            }
+        }
+        gridEntries = entries
+        if gridHeaderController != nil {
+            snapshot.appendSections([.gridHeader])
+            snapshot.appendItems([.gridHeader])
+        }
+        snapshot.appendSections([.grid])
+        if rows.isEmpty, grid.isLoading {
+            rows = (0 ..< Self.gridSkeletonCount).map(Row.gridPlaceholder)
+        }
+        snapshot.appendItems(rows, toSection: .grid)
     }
 
     private func reconfigureRows() {
         guard isViewLoaded else { return }
         var snapshot = dataSource.snapshot()
-        snapshot.reconfigureItems(snapshot.itemIdentifiers.filter { $0 != .header })
+        snapshot.reconfigureItems(snapshot.itemIdentifiers.filter { $0 != .header && $0 != .gridHeader })
         dataSource.apply(snapshot, animatingDifferences: false)
     }
 
@@ -433,13 +529,22 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     }
 
     private func makeLayout() -> UICollectionViewLayout {
-        UICollectionViewCompositionalLayout { [weak self] index, _ in
+        UICollectionViewCompositionalLayout { [weak self] index, layoutEnvironment in
             guard let self else { return nil }
             let section = dataSource.sectionIdentifier(for: index)
-            if section == .header {
+            switch section {
+            case .header:
                 return fullWidthSection(height: .estimated(700))
+            case .gridHeader:
+                let section = fullWidthSection(height: .estimated(120))
+                section.contentInsetsReference = .none
+                section.contentInsets = gridInsets(top: 0, bottom: 0)
+                return section
+            case .grid:
+                return gridSection(width: layoutEnvironment.container.contentSize.width)
+            default:
+                return railSection(for: section, isFirst: index == 0)
             }
-            return railSection(for: section, isFirst: index == 0)
         }
     }
 
@@ -490,6 +595,51 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         return section
     }
 
+    private func gridInsets(top: CGFloat, bottom: CGFloat) -> NSDirectionalEdgeInsets {
+        NSDirectionalEdgeInsets(
+            top: top,
+            leading: view.safeAreaInsets.left + insets.leading,
+            bottom: bottom,
+            trailing: view.safeAreaInsets.right,
+        )
+    }
+
+    private func gridSection(width: CGFloat) -> NSCollectionLayoutSection {
+        let insets = gridInsets(top: 24, bottom: 60)
+        let layout = PosterGridLayout(
+            availableWidth: width - insets.leading - insets.trailing,
+            targetWidth: grid?.targetCardWidth ?? 200,
+            spacing: Self.gridSpacing,
+        )
+        gridColumnCount = layout.columnCount
+        let style = MediaCardCell.Style(shape: .portrait, cardWidth: layout.cardWidth, showsLabels: showsLabels)
+        if style != gridStyle {
+            gridStyle = style
+            // Cells configured during an earlier layout pass still have the previous width.
+            DispatchQueue.main.async { [weak self] in
+                self?.reconfigureRows()
+            }
+        }
+        let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(
+            widthDimension: .absolute(layout.cardWidth),
+            heightDimension: .absolute(style.cellHeight),
+        ))
+        let group = NSCollectionLayoutGroup.horizontal(
+            layoutSize: NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1),
+                heightDimension: .absolute(style.cellHeight),
+            ),
+            repeatingSubitem: item,
+            count: layout.columnCount,
+        )
+        group.interItemSpacing = .fixed(Self.gridSpacing)
+        let section = NSCollectionLayoutSection(group: group)
+        section.interGroupSpacing = Self.gridSpacing
+        section.contentInsetsReference = .none
+        section.contentInsets = insets
+        return section
+    }
+
     // MARK: Cells
 
     private func makeDataSource() -> UICollectionViewDiffableDataSource<Section, Row> {
@@ -497,9 +647,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
             collectionView: collectionView,
         ) { [weak self] collectionView, indexPath, row in
             switch row {
-            case .header:
+            case .header, .gridHeader:
                 let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "header", for: indexPath)
-                if let header = self?.headerController?.view, header.superview !== cell.contentView {
+                let controller = row == .header ? self?.headerController : self?.gridHeaderController
+                if let header = controller?.view, header.superview !== cell.contentView {
                     header.translatesAutoresizingMaskIntoConstraints = false
                     cell.contentView.addSubview(header)
                     NSLayoutConstraint.activate([
@@ -508,6 +659,12 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
                         header.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
                         header.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
                     ])
+                }
+                return cell
+            case .gridEntry, .gridPlaceholder:
+                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
+                if let self, let cell = cell as? MediaCardCell {
+                    configureGrid(cell, with: row)
                 }
                 return cell
             case let .message(rail):
@@ -673,7 +830,78 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         }
     }
 
+    private func configureGrid(_ cell: MediaCardCell, with row: Row) {
+        switch gridEntry(for: row) {
+        case let .media(media):
+            cell.configure(media: media, context: gridContext(for: media))
+            cell.menu = { [weak self] in
+                guard let self else { return nil }
+                return menu?.menu(for: media, services: services(for: media), in: MediaCardMenuEnvironment(environment))
+            }
+        case let .folder(folder):
+            cell.configure(
+                tile: MediaCardCell.Tile(symbol: "folder.fill", title: folder.title),
+                context: gridContext(for: nil),
+            )
+        case nil:
+            cell.configure(media: nil, context: gridContext(for: nil))
+        }
+    }
+
+    private func gridContext(for media: MediaDisplayItem?) -> MediaCardCell.Context {
+        MediaCardCell.Context(
+            style: gridStyle,
+            services: media.flatMap(services(for:)),
+            settings: environment[SettingsManager.self],
+            scale: traitCollection.displayScale,
+        )
+    }
+
+    private func gridEntry(for row: Row?) -> LibraryBrowseItem? {
+        guard case let .gridEntry(id) = row else { return nil }
+        return gridEntries[id]
+    }
+
+    private func gridEntry(at indexPath: IndexPath) -> LibraryBrowseItem? {
+        gridEntry(for: dataSource.itemIdentifier(for: indexPath))
+    }
+
+    private func selectGrid(_ entry: LibraryBrowseItem) {
+        switch entry {
+        case let .media(media): onSelect?(media)
+        case let .folder(folder): grid?.onSelectFolder?(folder)
+        }
+    }
+
     // MARK: Prefetching
+
+    func collectionView(_: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+        for indexPath in indexPaths {
+            guard case let .media(media) = gridEntry(at: indexPath), gridPrefetches[media.id] == nil else { continue }
+            let context = gridContext(for: media)
+            gridPrefetches[media.id] = Task { [weak self] in
+                _ = await MediaCardCell.image(for: media, context: context)
+                self?.gridPrefetches[media.id] = nil
+            }
+        }
+    }
+
+    func collectionView(_: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+        for indexPath in indexPaths {
+            guard case let .media(media) = gridEntry(at: indexPath) else { continue }
+            gridPrefetches.removeValue(forKey: media.id)?.cancel()
+        }
+    }
+
+    func collectionView(_: UICollectionView, willDisplay _: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard dataSource.sectionIdentifier(for: indexPath.section) == .grid else { return }
+        grid?.onIndexAppeared?(indexPath.item)
+    }
+
+    func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        guard let entry = gridEntry(at: indexPath) else { return }
+        selectGrid(entry)
+    }
 
     fileprivate func prefetch(_ items: [Item]) {
         for item in items {
@@ -701,8 +929,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
 
     // MARK: Focus
 
-    func collectionView(_: UICollectionView, canFocusItemAt _: IndexPath) -> Bool {
-        false
+    /// Rows only hold the cards that take focus; the grid's cards are items of this view.
+    func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
+        gridEntry(at: indexPath) != nil
     }
 
     fileprivate func canFocus(_ item: Item) -> Bool {
@@ -735,22 +964,46 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     /// Play/Pause opens a card like Select does.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         guard presses.contains(where: { $0.type == .playPause }),
-              let cell = UIFocusSystem.focusSystem(for: collectionView)?.focusedItem as? MediaCardCell,
-              let item = rowCell(containing: cell)?.item(for: cell)
+              let cell = UIFocusSystem.focusSystem(for: collectionView)?.focusedItem as? MediaCardCell
         else {
             super.pressesBegan(presses, with: event)
             return
         }
-        select(item)
+        if let item = rowCell(containing: cell)?.item(for: cell) {
+            select(item)
+        } else if let entry = collectionView.indexPath(for: cell).flatMap(gridEntry(at:)) {
+            selectGrid(entry)
+        } else {
+            super.pressesBegan(presses, with: event)
+        }
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        focusedSection = rowCell(containing: context.nextFocusedView)?.section
-        isFocusInHeader = headerController.flatMap { context.nextFocusedView?.isDescendant(of: $0.view) } ?? false
-        let isInRows = focusedSection != nil
+        let next = context.nextFocusedView
+        focusedSection = rowCell(containing: next)?.section
+        isFocusInHeader = headerController.flatMap { next?.isDescendant(of: $0.view) } ?? false
+        focusedGridIndex = (next as? UICollectionViewCell).flatMap(collectionView.indexPath(for:)).flatMap {
+            dataSource.sectionIdentifier(for: $0.section) == .grid ? $0.item : nil
+        }
+        let region: CardRailsFocusRegion = if isFocusInHeader {
+            .header
+        } else if focusedSection != nil {
+            .rails
+        } else if focusedGridIndex != nil {
+            .grid
+        } else if gridHeaderController.flatMap({ next?.isDescendant(of: $0.view) }) == true {
+            .gridHeader
+        } else {
+            .outside
+        }
+        let isInRows = region == .rails || region == .grid || region == .gridHeader
         if hidesTabBar, let tabBarController, tabBarController.isTabBarHidden != isInRows {
             tabBarController.setTabBarHidden(isInRows, animated: true)
+        }
+        if region != focusRegion {
+            focusRegion = region
+            onFocusRegionChange?(region)
         }
     }
 
@@ -767,9 +1020,24 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
             targetContentOffset.pointee.y = -scrollView.adjustedContentInset.top
             return
         }
-        guard snapsToRows else { return }
+        // The controls stay in view above the first line of cards; further down the grid scrolls on its own.
+        if focusRegion == .gridHeader || (focusedGridIndex ?? .max) < gridColumnCount {
+            targetContentOffset.pointee.y = gridHeaderOffset() ?? targetContentOffset.pointee.y
+            return
+        }
+        guard snapsToRows, focusRegion != .grid else { return }
         targetContentOffset.pointee.y = focusedSection.flatMap(offset(for:))
             ?? -scrollView.adjustedContentInset.top
+    }
+
+    private func gridHeaderOffset() -> CGFloat? {
+        let section = gridHeaderController == nil ? Section.grid : .gridHeader
+        guard let index = dataSource.index(for: section),
+              collectionView.numberOfItems(inSection: index) > 0,
+              let attributes = collectionView.layoutAttributesForItem(at: IndexPath(item: 0, section: index))
+        else { return nil }
+        let top = -collectionView.adjustedContentInset.top
+        return max(top, attributes.frame.minY + top - (section == .grid ? 24 : 0))
     }
 
     private func offset(for section: Section) -> CGFloat? {
