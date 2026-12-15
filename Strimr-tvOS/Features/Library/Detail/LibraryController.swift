@@ -13,10 +13,9 @@ struct LibraryGridHeaderModel {
     var viewMenu: UIMenu?
     var summary: String?
     var isError = false
-    var canManage = false
+    var manageMenu: UIMenu?
     var onBack: () -> Void = {}
     var onFilters: () -> Void = {}
-    var onManage: () -> Void = {}
 }
 
 struct LibraryScreenModel {
@@ -272,7 +271,7 @@ final class LibraryGridHeaderController: UIViewController {
         viewButton.accessibilityLabel = String(localized: "library.browse.view.title")
         backButton.addAction(UIAction { [weak self] _ in self?.model.onBack() }, for: .primaryActionTriggered)
         filtersButton.addAction(UIAction { [weak self] _ in self?.model.onFilters() }, for: .primaryActionTriggered)
-        manageButton.addAction(UIAction { [weak self] _ in self?.model.onManage() }, for: .primaryActionTriggered)
+        manageButton.showsMenuAsPrimaryAction = true
         apply()
     }
 
@@ -304,7 +303,8 @@ final class LibraryGridHeaderController: UIViewController {
         sortButton.isHidden = model.sortMenu == nil
         sortButton.accessibilityValue = model.sortTitle
 
-        manageButton.isHidden = !model.canManage
+        manageButton.menu = model.manageMenu
+        manageButton.isHidden = model.manageMenu == nil
 
         viewButton.configuration?.image = model.viewSymbol.flatMap { UIImage(systemName: $0) }
         viewButton.menu = model.viewMenu

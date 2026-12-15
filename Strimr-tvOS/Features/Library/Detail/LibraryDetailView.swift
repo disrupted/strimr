@@ -239,10 +239,9 @@ private struct LibraryPage: View {
             canGoBack: isBrowse && browse.canNavigateBack,
             typeTitle: isBrowse ? (controls.hasDisplayTypes ? controls.typeTitle : library.title) : gridSource.title,
             typeMenu: typeMenu,
-            canManage: canManage,
+            manageMenu: manageMenu,
             onBack: browse.navigateBack,
             onFilters: { isFiltersPresented = true },
-            onManage: { manageController.dialogLibrary = library },
         )
         if isBrowse, controls.hasControls {
             if controls.showsFilterControl {
@@ -352,8 +351,21 @@ private struct LibraryPage: View {
         LibraryManageActions(services: mediaServices, isReachable: true)
     }
 
-    private var canManage: Bool {
-        !manageActions.actions(for: library).isEmpty
+    /// A menu of its own, unlike a card's, so the actions need no dialog to avoid a nested menu.
+    private var manageMenu: UIMenu? {
+        let actions = manageActions.actions(for: library)
+        guard !actions.isEmpty else { return nil }
+        return UIMenu(children: actions.map { action in
+            var attributes: UIMenuElement.Attributes = action == .emptyTrash ? .destructive : []
+            if manageController.isPerforming {
+                attributes.insert(.disabled)
+            }
+            return UIAction(
+                title: action.title,
+                image: UIImage(systemName: action.systemImage),
+                attributes: attributes,
+            ) { _ in manageController.request(action, on: library) }
+        })
     }
 
     // MARK: Focused card
