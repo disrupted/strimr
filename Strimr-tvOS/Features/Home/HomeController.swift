@@ -100,6 +100,7 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         actions.mask = actionsMask
         messageLabel.font = .systemFont(ofSize: 24)
         pageControl.hidesForSinglePage = true
+        pageControl.backgroundStyle = .minimal
         // Shows the page only; paging is a move on the hero buttons.
         pageControl.isUserInteractionEnabled = false
         for view in [actions, pageControl, messageLabel] {
@@ -364,14 +365,20 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
     /// Without a timer the page control shows plain dots, so a paused hero does not look about to advance.
     private func setAutoAdvances(_ isOn: Bool) {
         guard isOn != (pageControl.progress != nil) else { return }
-        guard isOn else {
-            pageControl.progress = nil
+        var timer: UIPageControlTimerProgress?
+        if isOn {
+            timer = UIPageControlTimerProgress(preferredDuration: Self.autoAdvanceInterval)
+            timer?.resetsToInitialPageAfterEnd = true
+            timer?.delegate = self
+        }
+        guard view.window != nil, !UIAccessibility.isReduceMotionEnabled else {
+            pageControl.progress = timer
             return
         }
-        let timer = UIPageControlTimerProgress(preferredDuration: Self.autoAdvanceInterval)
-        timer.resetsToInitialPageAfterEnd = true
-        timer.delegate = self
-        pageControl.progress = timer
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+            self.pageControl.progress = timer
+            self.pageControl.layoutIfNeeded()
+        }
     }
 
     /// Refusing stops the timer; the next update resumes it on the page the hero state picked.
