@@ -9,6 +9,8 @@ struct LibraryGridHeaderModel {
     var sortTitle: String?
     var isSortAscending: Bool?
     var sortMenu: UIMenu?
+    var viewSymbol: String?
+    var viewMenu: UIMenu?
     var summary: String?
     var isError = false
     var canManage = false
@@ -223,7 +225,8 @@ final class LibraryGridHeaderController: UIViewController {
     private let titleLabel = UILabel()
     private let filtersButton = LibraryGridHeaderController.pill(symbol: "line.3.horizontal.decrease")
     private let sortButton = HeroButtonStyle.picker(symbol: "arrow.up.arrow.down")
-    private let manageButton = LibraryGridHeaderController.pill(symbol: "ellipsis")
+    private let manageButton = HeroButtonStyle.round()
+    private let viewButton = HeroButtonStyle.picker(symbol: nil)
     private let summaryLabel = UILabel()
 
     private static func pill(symbol: String) -> UIButton {
@@ -242,7 +245,7 @@ final class LibraryGridHeaderController: UIViewController {
         titleLabel.textColor = .white
         titleLabel.accessibilityTraits = .header
         let row = UIStackView(arrangedSubviews: [
-            backButton, titleLabel, typeButton, filtersButton, sortButton, spacer, manageButton,
+            backButton, titleLabel, typeButton, filtersButton, sortButton, manageButton, spacer, viewButton,
         ])
         row.spacing = 16
         row.alignment = .center
@@ -264,7 +267,9 @@ final class LibraryGridHeaderController: UIViewController {
         backButton.accessibilityLabel = String(localized: "library.browse.folders.back")
         filtersButton.accessibilityLabel = String(localized: "library.browse.filters.title")
         sortButton.accessibilityLabel = String(localized: "library.browse.sort.title")
+        manageButton.configuration?.image = UIImage(systemName: "ellipsis")
         manageButton.accessibilityLabel = MediaQuickAction.manage.title
+        viewButton.accessibilityLabel = String(localized: "library.browse.view.title")
         backButton.addAction(UIAction { [weak self] _ in self?.model.onBack() }, for: .primaryActionTriggered)
         filtersButton.addAction(UIAction { [weak self] _ in self?.model.onFilters() }, for: .primaryActionTriggered)
         manageButton.addAction(UIAction { [weak self] _ in self?.model.onManage() }, for: .primaryActionTriggered)
@@ -300,6 +305,10 @@ final class LibraryGridHeaderController: UIViewController {
         sortButton.accessibilityValue = model.sortTitle
 
         manageButton.isHidden = !model.canManage
+
+        viewButton.configuration?.image = model.viewSymbol.flatMap { UIImage(systemName: $0) }
+        viewButton.menu = model.viewMenu
+        viewButton.isHidden = model.viewMenu == nil
 
         summaryLabel.text = model.summary
         summaryLabel.textColor = model.isError ? .systemRed : UIColor(white: 1, alpha: 0.6)

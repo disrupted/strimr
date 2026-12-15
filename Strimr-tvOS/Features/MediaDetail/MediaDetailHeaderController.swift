@@ -49,12 +49,12 @@ final class MediaDetailHeaderController: UIViewController {
     private let viewModel: MediaDetailViewModel
     private let hero = MediaHeroTextView()
     private let playButton = UIButton(configuration: HeroButtonStyle.play)
-    private let playFromStartButton = MediaDetailHeaderController.roundButton()
+    private let playFromStartButton = HeroButtonStyle.round()
     private let copyPlayButton = MediaDetailHeaderController.copyPlayButton()
-    private let watchButton = MediaDetailHeaderController.roundButton()
-    private let favoriteButton = MediaDetailHeaderController.roundButton()
-    private let rateButton = MediaDetailHeaderController.roundButton()
-    private let moreButton = MediaDetailHeaderController.roundButton()
+    private let watchButton = HeroButtonStyle.round()
+    private let favoriteButton = HeroButtonStyle.round()
+    private let rateButton = HeroButtonStyle.round()
+    private let moreButton = HeroButtonStyle.round()
     private let versionPill = HeroButtonStyle.picker(symbol: "film.stack")
     private let audioPill = HeroButtonStyle.picker(symbol: "speaker.wave.2.fill")
     private let subtitlePill = HeroButtonStyle.picker(symbol: "captions.bubble.fill")
@@ -85,19 +85,6 @@ final class MediaDetailHeaderController: UIViewController {
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         [focusTarget ?? playButton]
-    }
-
-    private static func roundButton() -> UIButton {
-        var configuration = UIButton.Configuration.plain()
-        configuration.baseForegroundColor = mutedLabel
-        configuration.cornerStyle = .capsule
-        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
-            pointSize: 22, weight: .semibold,
-        )
-        let button = UIButton(configuration: configuration)
-        button.widthAnchor.constraint(equalToConstant: roundSize).isActive = true
-        button.heightAnchor.constraint(equalToConstant: roundSize).isActive = true
-        return button
     }
 
     private static func copyPlayButton() -> UIButton {

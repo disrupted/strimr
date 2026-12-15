@@ -254,6 +254,16 @@ private struct LibraryPage: View {
                 model.sortMenu = sortMenu
             }
         }
+        if isBrowse, browse.viewModes.count > 1 {
+            model.viewSymbol = browse.viewMode.systemImage
+            model.viewMenu = UIMenu(children: browse.viewModes.map { mode in
+                UIAction(
+                    title: mode.title,
+                    image: UIImage(systemName: mode.systemImage),
+                    state: browse.viewMode == mode ? .on : .off,
+                ) { _ in browse.setViewMode(mode) }
+            })
+        }
         (model.summary, model.isError) = summary
         return model
     }
