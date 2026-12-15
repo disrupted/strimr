@@ -647,7 +647,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     }
 
     private func gridSection(width: CGFloat) -> NSCollectionLayoutSection {
-        let insets = gridInsets(top: 16, bottom: 60)
+        let insets = gridInsets(top: 28, bottom: 60)
         let layout = PosterGridLayout(
             availableWidth: width - insets.leading - insets.trailing,
             targetWidth: grid?.targetCardWidth ?? 200,
@@ -1083,7 +1083,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
               let attributes = collectionView.layoutAttributesForItem(at: IndexPath(item: 0, section: index))
         else { return nil }
         let top = -collectionView.adjustedContentInset.top
-        return max(top, attributes.frame.minY + top - (section == .grid ? 16 : 0))
+        return max(top, attributes.frame.minY + top - (section == .grid ? 28 : 0))
     }
 
     private func offset(for section: Section) -> CGFloat? {

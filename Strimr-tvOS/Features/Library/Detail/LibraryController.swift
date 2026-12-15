@@ -221,16 +221,16 @@ final class LibraryGridHeaderController: UIViewController {
     }
 
     private let backButton = LibraryGridHeaderController.pill(symbol: "chevron.left")
-    private let typeButton = HeroButtonStyle.picker(symbol: nil)
+    private let typeButton = HeroButtonStyle.picker(symbol: nil, size: .medium)
     private let titleLabel = UILabel()
     private let filtersButton = LibraryGridHeaderController.pill(symbol: "line.3.horizontal.decrease")
-    private let sortButton = HeroButtonStyle.picker(symbol: "arrow.up.arrow.down")
+    private let sortButton = HeroButtonStyle.picker(symbol: "arrow.up.arrow.down", size: .medium)
     private let manageButton = HeroButtonStyle.round()
-    private let viewButton = HeroButtonStyle.picker(symbol: nil)
+    private let viewButton = HeroButtonStyle.picker(symbol: nil, size: .medium)
     private let summaryLabel = UILabel()
 
     private static func pill(symbol: String) -> UIButton {
-        let button = HeroButtonStyle.picker(symbol: symbol)
+        let button = HeroButtonStyle.picker(symbol: symbol, size: .medium)
         button.configuration?.indicator = .none
         button.showsMenuAsPrimaryAction = false
         return button

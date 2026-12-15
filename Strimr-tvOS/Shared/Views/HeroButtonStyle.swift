@@ -39,10 +39,10 @@ enum HeroButtonStyle {
     }
 
     /// tvOS has no pop-up button style, so the indicator marks the choice.
-    static func picker(symbol: String?) -> UIButton {
+    static func picker(symbol: String?, size: UIButton.Configuration.Size = .mini) -> UIButton {
         var configuration = UIButton.Configuration.bordered()
         configuration.baseBackgroundColor = mutedFill
-        configuration.buttonSize = .mini
+        configuration.buttonSize = size
         configuration.cornerStyle = .capsule
         configuration.image = symbol.flatMap { UIImage(systemName: $0) }
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
