@@ -2,13 +2,13 @@ import UIKit
 
 extension MediaDetailViewModel {
     /// The version, audio and subtitle choices of the loaded track selection, for the menu of a UIKit card.
-    func trackMenuElements() -> [UIMenuElement] {
+    func trackMenuElements(libraryStore: LibraryStore?) -> [UIMenuElement] {
         var menus: [UIMenuElement] = []
         if showsVersionSelection {
             menus.append(UIMenu(
                 title: String(localized: "media.versions.title"),
                 image: UIImage(systemName: "film.stack"),
-                children: versionMenuElements(),
+                children: versionMenuElements(libraryStore: libraryStore),
             ))
         }
         if !audioTracks.isEmpty {
@@ -66,7 +66,7 @@ extension MediaDetailViewModel {
         return [off] + tracks + [UIMenu(options: .displayInline, children: [search])]
     }
 
-    func versionMenuElements() -> [UIMenuElement] {
+    func versionMenuElements(libraryStore: LibraryStore?) -> [UIMenuElement] {
         let automatic = UIAction(
             title: String(localized: "media.versions.automatic"),
             subtitle: automaticVersion?.displayLabel(among: versions),
@@ -87,6 +87,31 @@ extension MediaDetailViewModel {
                 Task { await self?.selectVersion(id: id) }
             }
         }
-        return [automatic, UIMenu(options: .displayInline, children: choices)]
+        let copies = listsCopiesWithVersions ? copyMenuElements(libraryStore: libraryStore) : []
+        return [automatic, UIMenu(options: .displayInline, children: choices)] + copies
+    }
+
+    func copyMenuElements(libraryStore: LibraryStore?) -> [UIMenuElement] {
+        guard let libraryStore else { return [] }
+        return copiesByServer.map { group in
+            UIMenu(
+                title: String(localized: "media.availableOn \(group.serverName)"),
+                options: .displayInline,
+                children: group.copies.map { copy in
+                    let details = [
+                        copy.details.subtitle(for: copy.media, libraryStore: libraryStore),
+                        copy.isReachable ? nil : String(localized: "media.availableOn.offline"),
+                    ].compactMap(\.self)
+                    return UIAction(
+                        title: copy.details.title(for: copy.media, libraryStore: libraryStore),
+                        subtitle: details.isEmpty ? nil : details.joined(separator: " · "),
+                        image: UIImage(systemName: "server.rack"),
+                        attributes: copy.isReachable ? [] : .disabled,
+                    ) { [weak self] _ in
+                        self?.selectCopy(copy)
+                    }
+                },
+            )
+        }
     }
 }

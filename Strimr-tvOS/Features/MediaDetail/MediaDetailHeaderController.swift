@@ -9,8 +9,11 @@ struct MediaDetailHeaderModel {
     var showsSeasons: Bool
     var isActivatingSharePlay: Bool
     var environment: EnvironmentValues
+    var cardMenu: MediaCardMenuController
+    var manage: MediaManageController
     var onPlay: () -> Void
     var onPlayFromStart: () -> Void
+    var onPlayCopy: (MediaCopy) -> Void
     var onShuffle: () -> Void
     var onSharePlay: () -> Void
     var onShowFileInfo: () -> Void
@@ -18,6 +21,18 @@ struct MediaDetailHeaderModel {
     var onSearchSubtitles: () -> Void
     var onSelectSeason: (MediaItem) -> Void
     var onFocusSeason: (MediaItem?) -> Void
+}
+
+private final class SeasonButton: UIButton {
+    var menuProvider: (() -> UIMenu?)?
+
+    override func contextMenuInteraction(
+        _: UIContextMenuInteraction,
+        configurationForMenuAtLocation _: CGPoint,
+    ) -> UIContextMenuConfiguration? {
+        guard let menu = menuProvider?() else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in menu })
+    }
 }
 
 final class MediaDetailHeaderController: UIViewController {
@@ -57,6 +72,7 @@ final class MediaDetailHeaderController: UIViewController {
     private let hero = UIHostingController(rootView: AnyView(EmptyView()))
     private let playButton = UIButton(configuration: MediaDetailHeaderController.playConfiguration)
     private let playFromStartButton = MediaDetailHeaderController.roundButton()
+    private let copyPlayButton = MediaDetailHeaderController.copyPlayButton()
     private let watchButton = MediaDetailHeaderController.roundButton()
     private let favoriteButton = MediaDetailHeaderController.roundButton()
     private let rateButton = MediaDetailHeaderController.roundButton()
@@ -64,15 +80,17 @@ final class MediaDetailHeaderController: UIViewController {
     private let versionPill = MediaDetailHeaderController.pill(symbol: "film.stack")
     private let audioPill = MediaDetailHeaderController.pill(symbol: "speaker.wave.2.fill")
     private let subtitlePill = MediaDetailHeaderController.pill(symbol: "captions.bubble.fill")
+    private let editionsPill = MediaDetailHeaderController.pill(symbol: "rectangle.stack")
     private let trackError = UILabel()
     private let seasonStatus = UILabel()
     private let seasonScroll = UIScrollView()
     private let seasonRow = UIStackView()
     private lazy var actionRow = UIStackView(arrangedSubviews: [
-        playButton, playFromStartButton, watchButton, favoriteButton, rateButton, moreButton,
+        playButton, playFromStartButton, copyPlayButton, watchButton, favoriteButton, rateButton, moreButton,
     ])
-    private lazy var pillRow = UIStackView(arrangedSubviews: [versionPill, audioPill, subtitlePill])
-    private var seasonButtons: [(season: MediaItem, button: UIButton)] = []
+    private lazy var pillRow = UIStackView(arrangedSubviews: [versionPill, audioPill, subtitlePill, editionsPill])
+    private var seasonButtons: [(season: MediaItem, button: SeasonButton)] = []
+    private var shownPlayProgress: Double?
     private var playColor: UIColor?
     private var playColorKey: String?
 
@@ -101,6 +119,33 @@ final class MediaDetailHeaderController: UIViewController {
         button.widthAnchor.constraint(equalToConstant: roundSize).isActive = true
         button.heightAnchor.constraint(equalToConstant: roundSize).isActive = true
         return button
+    }
+
+    private static func copyPlayButton() -> UIButton {
+        var configuration = UIButton.Configuration.bordered()
+        configuration.baseBackgroundColor = mutedFill
+        configuration.image = UIImage(systemName: "play.fill")
+        configuration.imagePadding = 12
+        let button = UIButton(configuration: configuration)
+        button.heightAnchor.constraint(equalToConstant: roundSize).isActive = true
+        return button
+    }
+
+    private static func playImage(progress: Double?) -> UIImage? {
+        let glyph = UIImage(systemName: "play.fill")
+        guard let progress else { return glyph }
+        return .progressRing(
+            progress,
+            diameter: 36,
+            lineWidth: 3,
+            symbol: glyph?.applyingSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)),
+        )
+    }
+
+    private static func seasonImage(progress: EpisodeProgress?) -> UIImage? {
+        guard let progress else { return nil }
+        guard !progress.isComplete else { return UIImage(systemName: "checkmark.circle.fill") }
+        return .progressRing(progress.fraction, diameter: 20, lineWidth: 3)
     }
 
     private static func pill(symbol: String) -> UIButton {
@@ -171,6 +216,10 @@ final class MediaDetailHeaderController: UIViewController {
         )
         playFromStartButton.configuration?.image = UIImage(systemName: "arrow.counterclockwise")
         playFromStartButton.accessibilityLabel = String(localized: "media.detail.playFromStart")
+        copyPlayButton.addAction(UIAction { [weak self] _ in
+            guard let self, let copy = reachableCopy else { return }
+            model?.onPlayCopy(copy)
+        }, for: .primaryActionTriggered)
         watchButton.addAction(UIAction { [weak self] _ in self?.toggleWatched() }, for: .primaryActionTriggered)
         favoriteButton.addAction(UIAction { [weak self] _ in
             guard let viewModel = self?.viewModel else { return }
@@ -182,11 +231,16 @@ final class MediaDetailHeaderController: UIViewController {
         moreButton.accessibilityLabel = String(localized: "common.actions.more")
         moreButton.showsMenuAsPrimaryAction = true
         moreButton.menu = deferredMenu { $0.moreMenuElements() }
-        versionPill.menu = deferredMenu { $0.viewModel.versionMenuElements() }
+        versionPill.menu = deferredMenu { $0.viewModel.versionMenuElements(libraryStore: $0.libraryStore) }
         audioPill.menu = deferredMenu { $0.viewModel.audioMenuElements() }
         subtitlePill.menu = deferredMenu {
             $0.viewModel.subtitleMenuElements(onSearch: $0.model?.onSearchSubtitles)
         }
+        editionsPill.addAction(UIAction { [weak self] _ in
+            guard let viewModel = self?.viewModel, viewModel.otherEditions.count == 1,
+                  let edition = viewModel.otherEditions.first else { return }
+            viewModel.selectEdition(edition)
+        }, for: .primaryActionTriggered)
         versionPill.accessibilityLabel = String(localized: "media.versions.title")
         audioPill.accessibilityLabel = String(localized: "player.settings.audio")
         subtitlePill.accessibilityLabel = String(localized: "player.settings.subtitles")
@@ -196,6 +250,16 @@ final class MediaDetailHeaderController: UIViewController {
         UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
             completion(self.map(elements) ?? [])
         }])
+    }
+
+    private var libraryStore: LibraryStore? {
+        model?.environment[LibraryStore.self]
+    }
+
+    private var reachableCopy: MediaCopy? {
+        guard let copy = viewModel.reachableCopyReplacingUnavailableServer,
+              model?.environment[ServerRegistry.self]?.services(for: copy.server) != nil else { return nil }
+        return copy
     }
 
     private func toggleWatched() {
@@ -212,7 +276,7 @@ final class MediaDetailHeaderController: UIViewController {
         super.updateProperties()
         guard let model else { return }
         updateHero(model)
-        updateActions()
+        updateActions(model)
         updatePills()
         updateSeasons(model)
     }
@@ -233,18 +297,27 @@ final class MediaDetailHeaderController: UIViewController {
         )
     }
 
-    private func updateActions() {
+    private func updateActions(_ model: MediaDetailHeaderModel) {
         var title = viewModel.primaryActionCompactTitle
         if let remaining = viewModel.primaryActionRemainingTime {
             title += " · \(remaining)"
         }
         playButton.configuration?.title = title
+        let progress = viewModel.primaryActionProgress
+        if progress != shownPlayProgress {
+            shownPlayProgress = progress
+            playButton.configuration?.image = Self.playImage(progress: progress)
+        }
         loadPlayColorIfNeeded()
         if let playColor {
             playButton.configuration?.baseBackgroundColor = playColor
         }
 
         playFromStartButton.isHidden = !viewModel.shouldShowPlayFromStartButton
+
+        let copy = reachableCopy
+        copyPlayButton.isHidden = copy == nil
+        copyPlayButton.configuration?.title = copy.map { String(localized: "media.availableOn.play \($0.serverName)") }
 
         watchButton.configuration?.image = UIImage(systemName: viewModel.watchActionIcon)
         watchButton.configuration?.showsActivityIndicator = viewModel.isUpdatingWatchStatus
@@ -264,6 +337,11 @@ final class MediaDetailHeaderController: UIViewController {
         rateButton.configuration?.image = UIImage(systemName: viewModel.userRating == nil ? "star" : "star.fill")
         rateButton.isEnabled = !viewModel.isLoading
         rateButton.accessibilityValue = UserRating.accessibilityValue(viewModel.userRating?.value ?? 0)
+
+        moreButton.configuration?.showsActivityIndicator = model.isActivatingSharePlay
+            || viewModel.isUpdatingWatchStatus
+            || viewModel.isUpdatingWatchlistStatus
+            || model.manage.isPerforming
     }
 
     private func loadPlayColorIfNeeded() {
@@ -303,12 +381,50 @@ final class MediaDetailHeaderController: UIViewController {
         audioPill.configuration?.title = viewModel.selectedAudioTrackTitle
         subtitlePill.isHidden = viewModel.subtitleTracks.isEmpty && !viewModel.canSearchSubtitles
         subtitlePill.configuration?.title = viewModel.selectedSubtitleTrackTitle
-        for pill in [versionPill, audioPill, subtitlePill] {
+        updateEditions()
+        let pills = [versionPill, audioPill, subtitlePill, editionsPill]
+        for pill in pills {
             pill.isEnabled = !viewModel.isUpdatingTracks
         }
-        pillRow.isHidden = versionPill.isHidden && audioPill.isHidden && subtitlePill.isHidden
+        pillRow.isHidden = pills.allSatisfy(\.isHidden)
         trackError.text = viewModel.trackSelectionErrorMessage
         trackError.isHidden = viewModel.trackSelectionErrorMessage == nil
+    }
+
+    /// Each edition is a separate item with its own progress, so this opens its page instead of switching what plays.
+    private func updateEditions() {
+        let editions = viewModel.otherEditions
+        editionsPill.isHidden = editions.isEmpty
+        let opensMenu = editions.count > 1
+        editionsPill.showsMenuAsPrimaryAction = opensMenu
+        editionsPill.configuration?.indicator = opensMenu ? .popup : .none
+        if opensMenu {
+            editionsPill.configuration?.title = String(localized: "media.editions.otherCount \(editions.count)")
+            editionsPill.menu = deferredMenu { controller in
+                let viewModel = controller.viewModel
+                return viewModel.otherEditions.map { edition in
+                    UIAction(title: edition.editionLabel, subtitle: edition.remainingTimeText) { _ in
+                        viewModel.selectEdition(edition)
+                    }
+                }
+            }
+        } else {
+            editionsPill.configuration?.title = editions.first.map {
+                String(localized: "media.editions.otherOne \($0.editionLabel)")
+            }
+            editionsPill.menu = nil
+        }
+    }
+
+    private func seasonMenu(for season: MediaItem) -> UIMenu? {
+        guard let model else { return nil }
+        let media = MediaDisplayItem.playable(season)
+        var environment = MediaCardMenuEnvironment(model.environment)
+        environment.hidesGoToSeries = true
+        let services = model.environment[ServerRegistry.self]?.services(
+            for: media, scoped: model.environment[MediaServices.self],
+        )
+        return model.cardMenu.menu(for: media, services: services, in: environment)
     }
 
     private func updateSeasons(_ model: MediaDetailHeaderModel) {
@@ -328,7 +444,8 @@ final class MediaDetailHeaderController: UIViewController {
         if seasons.map(\.id) != seasonButtons.map(\.season.id) {
             seasonButtons.forEach { $0.button.removeFromSuperview() }
             seasonButtons = seasons.map { season in
-                let button = UIButton(configuration: .glass())
+                let button = SeasonButton(configuration: .bordered())
+                button.isContextMenuInteractionEnabled = true
                 button.addAction(UIAction { [weak self] _ in
                     self?.model?.onSelectSeason(season)
                 }, for: .primaryActionTriggered)
@@ -336,20 +453,29 @@ final class MediaDetailHeaderController: UIViewController {
                 return (season, button)
             }
         }
+        let showsProgress = model.environment[SettingsManager.self]?.interface.showsWatchStatusBadges ?? false
         for (index, season) in seasons.enumerated() {
             let button = seasonButtons[index].button
             seasonButtons[index].season = season
+            button.menuProvider = { [weak self] in self?.seasonMenu(for: season) }
+            let progress = showsProgress ? season.startedSeasonProgress : nil
             var configuration = UIButton.Configuration.bordered()
             configuration.cornerStyle = .capsule
             configuration.buttonSize = .small
             configuration.title = season.title
+            configuration.image = Self.seasonImage(progress: progress)
+            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
+            configuration.imagePadding = 10
             let isSelected = season.id == viewModel.selectedSeasonId
             if !isSelected {
                 configuration.baseBackgroundColor = Self.mutedFill
                 configuration.baseForegroundColor = Self.mutedLabel
             }
             button.configuration = configuration
-            button.accessibilityTraits = season.id == viewModel.selectedSeasonId ? [.button, .selected] : .button
+            button.accessibilityTraits = isSelected ? [.button, .selected] : .button
+            button.accessibilityValue = progress.map {
+                String(localized: "media.detail.seasonProgress \($0.watched) \($0.total)")
+            }
         }
     }
 
@@ -363,11 +489,13 @@ final class MediaDetailHeaderController: UIViewController {
                 image: UIImage(systemName: "shuffle"),
             ) { _ in model.onShuffle() })
         }
-        elements.append(UIAction(
-            title: String(localized: "sharePlay.action"),
-            image: UIImage(systemName: "shareplay"),
-            attributes: model.isActivatingSharePlay ? .disabled : [],
-        ) { _ in model.onSharePlay() })
+        if viewModel.canSharePlay {
+            elements.append(UIAction(
+                title: String(localized: "sharePlay.action"),
+                image: UIImage(systemName: "shareplay"),
+                attributes: model.isActivatingSharePlay ? .disabled : [],
+            ) { _ in model.onSharePlay() })
+        }
         if viewModel.shouldShowBothWatchActions {
             elements.append(UIAction(
                 title: String(localized: "media.detail.watchAction.markUnwatched"),
@@ -392,11 +520,25 @@ final class MediaDetailHeaderController: UIViewController {
                 image: UIImage(systemName: "text.badge.plus"),
             ) { _ in model.onAddToPlaylist() })
         }
+        var management: [UIMenuElement] = []
         if viewModel.canShowFileInfo {
-            elements.append(UIMenu(options: .displayInline, children: [UIAction(
+            management.append(UIAction(
                 title: String(localized: "media.fileInfo.title"),
                 image: UIImage(systemName: "doc.text.magnifyingglass"),
-            ) { _ in model.onShowFileInfo() }]))
+            ) { _ in model.onShowFileInfo() })
+        }
+        if viewModel.canManageMedia {
+            management.append(UIAction(
+                title: MediaQuickAction.manage.title,
+                image: UIImage(systemName: MediaQuickAction.manage.systemImage),
+                attributes: model.manage.isPerforming ? .disabled : [],
+            ) { _ in model.manage.dialogMedia = viewModel.media.mediaItem })
+        }
+        if !management.isEmpty {
+            elements.append(UIMenu(options: .displayInline, children: management))
+        }
+        if !viewModel.listsCopiesWithVersions {
+            elements += viewModel.copyMenuElements(libraryStore: libraryStore)
         }
         return elements
     }

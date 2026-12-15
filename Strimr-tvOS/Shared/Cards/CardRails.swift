@@ -51,9 +51,14 @@ struct CardRail: Identifiable {
     }
 }
 
+struct CardRailsHeaderContext {
+    let environment: EnvironmentValues
+    let menu: MediaCardMenuController
+}
+
 struct CardRailsHeader {
     let make: () -> UIViewController
-    let update: (UIViewController) -> Void
+    let update: (UIViewController, CardRailsHeaderContext) -> Void
 }
 
 /// Rows of media cards that fill their screen and scroll as one. Empty and error states stay with the SwiftUI screen
@@ -214,8 +219,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
             controller.didMove(toParent: self)
             headerController = controller
         }
-        if let headerController {
-            header.update(headerController)
+        if let headerController, let menu {
+            header.update(headerController, CardRailsHeaderContext(environment: environment, menu: menu))
         }
     }
 
