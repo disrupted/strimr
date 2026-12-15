@@ -274,6 +274,7 @@ struct MediaDetailView: View {
             cardMenu: context.menu,
             manage: manageController,
             onPlay: handlePlay,
+            onExpandSummary: { expandedSummaryMedia = $0 },
             onPlayFromStart: handlePlayFromStart,
             onPlayCopy: { copy in
                 guard let services = registry.services(for: copy.server) else { return }

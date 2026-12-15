@@ -12,6 +12,7 @@ struct MediaDetailHeaderModel {
     var cardMenu: MediaCardMenuController
     var manage: MediaManageController
     var onPlay: () -> Void
+    var onExpandSummary: (MediaItem) -> Void
     var onPlayFromStart: () -> Void
     var onPlayCopy: (MediaCopy) -> Void
     var onShuffle: () -> Void
@@ -69,7 +70,7 @@ final class MediaDetailHeaderController: UIViewController {
     }
 
     private let viewModel: MediaDetailViewModel
-    private let hero = UIHostingController(rootView: AnyView(EmptyView()))
+    private let hero = MediaDetailHeroView()
     private let playButton = UIButton(configuration: MediaDetailHeaderController.playConfiguration)
     private let playFromStartButton = MediaDetailHeaderController.roundButton()
     private let copyPlayButton = MediaDetailHeaderController.copyPlayButton()
@@ -167,12 +168,6 @@ final class MediaDetailHeaderController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        hero.view.backgroundColor = .clear
-        hero.sizingOptions = .intrinsicContentSize
-        hero.safeAreaRegions = []
-        addChild(hero)
-        hero.didMove(toParent: self)
-
         for row in [actionRow, pillRow, seasonRow] {
             row.spacing = 16
             row.alignment = .center
@@ -187,7 +182,7 @@ final class MediaDetailHeaderController: UIViewController {
         seasonStatus.textColor = .secondaryLabel
 
         let stack = UIStackView(arrangedSubviews: [
-            hero.view, actionRow, pillRow, trackError, seasonStatus, seasonScroll,
+            hero, actionRow, pillRow, trackError, seasonStatus, seasonScroll,
         ])
         stack.axis = .vertical
         stack.alignment = .leading
@@ -199,7 +194,7 @@ final class MediaDetailHeaderController: UIViewController {
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
             stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28),
-            hero.view.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
+            hero.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
             playButton.heightAnchor.constraint(equalToConstant: Self.roundSize),
             seasonScroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
             pillRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -282,18 +277,23 @@ final class MediaDetailHeaderController: UIViewController {
     }
 
     private func updateHero(_ model: MediaDetailHeaderModel) {
-        let viewModel = viewModel
-        hero.rootView = AnyView(
-            MediaHeroContentView(
-                media: model.heroMedia,
-                fallbackLogoPath: model.seriesLogoPath,
-                badges: model.heroBadges,
-                reservedLines: model.showsEpisodes ? [.secondaryLabel, .facts, .summary] : [],
-                namesStandardEdition: !viewModel.otherEditions.isEmpty && model.heroMedia.id == viewModel.media.id,
-                userRating: { viewModel.userRating(for: $0) },
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .environment(\.self, model.environment),
+        let media = model.heroMedia
+        let interface = model.environment[SettingsManager.self]?.interface
+        hero.onExpandSummary = model.onExpandSummary
+        hero.show(
+            MediaDetailHeroContent(
+                media: media,
+                logoPath: media.preferredLogoPath ?? model.seriesLogoPath,
+                badges: model.heroBadges ?? media.playbackResolutionLabel.map { [$0] } ?? [],
+                reservesLines: model.showsEpisodes,
+                namesStandardEdition: !viewModel.otherEditions.isEmpty && media.id == viewModel.media.id,
+                userRating: viewModel.userRating(for: media),
+                spoilerProtection: interface?.spoilerProtection ?? .off,
+                showsTitleLogo: interface?.showsTitleLogo ?? true,
+            ),
+            services: model.environment[ServerRegistry.self]?.services(
+                for: .playable(media), scoped: model.environment[MediaServices.self],
+            ),
         )
     }
 
