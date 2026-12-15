@@ -5,6 +5,8 @@ nonisolated enum HeroBackdropRenderer {
     /// Share of the screen the artwork takes, from the top trailing corner.
     static let artworkShare: CGFloat = 0.66
     private static let artworkDimming: CGFloat = 0.2
+    private static let maxGlowBrightness: CGFloat = 0.45
+    private static let brightArtworkDimming: CGFloat = 0.35
     /// The glows and fades are smooth enough to be drawn small and stretched over the screen.
     private static let coverWidth: CGFloat = 480
 
@@ -23,12 +25,16 @@ nonisolated enum HeroBackdropRenderer {
         return UIGraphicsImageRenderer(size: size, format: format(opaque: false)).image { context in
             background.setFill()
             context.fill(rect)
+            var dimming = artworkDimming
             if let glowColors {
-                drawGlows(glowColors, in: context.cgContext, size: size)
+                drawGlows(glowColors.map(toned), in: context.cgContext, size: size)
+                let excess = glowColors.map { max(0, brightness(of: $0) - maxGlowBrightness) }.reduce(0, +)
+                    / CGFloat(max(glowColors.count, 1))
+                dimming += brightArtworkDimming * min(1, excess / (1 - maxGlowBrightness))
             }
             visibility.draw(in: rect, blendMode: .destinationOut, alpha: 1)
             // Adds opacity without color where the artwork shows, which dims it.
-            visibility.draw(in: rect, blendMode: .plusLighter, alpha: artworkDimming)
+            visibility.draw(in: rect, blendMode: .plusLighter, alpha: dimming)
         }
     }
 
@@ -48,6 +54,42 @@ nonisolated enum HeroBackdropRenderer {
             )
             fade(in: cgContext, from: trailing, to: leading)
         }
+    }
+
+    /// The cover's color at the leading edge about half way down, where a page header sits. Only the two leading
+    /// glows reach there.
+    static func headerColor(glowColors: [UIColor], background: UIColor, isRightToLeft: Bool) -> UIColor {
+        guard glowColors.count == 4 else { return background }
+        let top = toned(glowColors[isRightToLeft ? 1 : 0])
+        let bottom = toned(glowColors[isRightToLeft ? 2 : 3])
+        return mix([(bottom, 0.6), (top, 0.25), (background, 0.15)])
+    }
+
+    private static func mix(_ parts: [(color: UIColor, share: CGFloat)]) -> UIColor {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        for part in parts {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            part.color.getRed(&r, green: &g, blue: &b, alpha: nil)
+            red += r * part.share
+            green += g * part.share
+            blue += b * part.share
+        }
+        return UIColor(red: red, green: green, blue: blue, alpha: 1)
+    }
+
+    private static func brightness(of color: UIColor) -> CGFloat {
+        var brightness: CGFloat = 0
+        color.getHue(nil, saturation: nil, brightness: &brightness, alpha: nil)
+        return brightness
+    }
+
+    /// Bright artwork would otherwise light up the whole screen behind white text.
+    private static func toned(_ color: UIColor) -> UIColor {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha),
+              brightness > maxGlowBrightness
+        else { return color }
+        return UIColor(hue: hue, saturation: saturation, brightness: maxGlowBrightness, alpha: alpha)
     }
 
     private static func format(opaque: Bool) -> UIGraphicsImageRendererFormat {
