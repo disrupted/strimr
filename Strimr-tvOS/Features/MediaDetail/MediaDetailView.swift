@@ -248,7 +248,10 @@ struct MediaDetailView: View {
     }
 
     private var heroMedia: MediaItem {
-        contextualEpisode ?? focusedMedia ?? viewModel.media.mediaItem
+        if let focusedMedia, focusedMedia.type == .season {
+            return focusedMedia
+        }
+        return contextualEpisode ?? focusedMedia ?? viewModel.media.mediaItem
     }
 
     /// Plex only returns a logo on the series itself, so its episodes and seasons borrow it from the loaded series.
