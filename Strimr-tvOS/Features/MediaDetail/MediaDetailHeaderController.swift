@@ -38,40 +38,18 @@ private final class SeasonButton: UIButton {
 
 final class MediaDetailHeaderController: UIViewController {
     private static let heroWidth: CGFloat = 0.6
-    private static let roundSize: CGFloat = 60
-    private static let mutedFill = UIColor(white: 1, alpha: 0.07)
-    private static let mutedLabel = UIColor(white: 1, alpha: 0.7)
+    private static let roundSize = HeroButtonStyle.height
+    private static let mutedFill = HeroButtonStyle.mutedFill
+    private static let mutedLabel = HeroButtonStyle.mutedLabel
     private static let pillMaxWidth: CGFloat = 760
-
-    /// No glass at rest: on tvOS a button turns into Liquid Glass when it takes focus.
-    private static var playConfiguration: UIButton.Configuration {
-        var configuration = UIButton.Configuration.borderedProminent()
-        configuration.baseBackgroundColor = playColor(from: [], isRightToLeft: false)
-        configuration.baseForegroundColor = .white
-        configuration.image = UIImage(systemName: "play.fill")
-        configuration.imagePadding = 12
-        return configuration
-    }
-
-    private static func playColor(from colors: [UIColor], isRightToLeft: Bool) -> UIColor {
-        let backdrop = HeroBackdropRenderer.headerColor(
-            glowColors: colors,
-            background: UIColor(named: "Background") ?? .black,
-            isRightToLeft: isRightToLeft,
-        )
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
-        backdrop.getRed(&red, green: &green, blue: &blue, alpha: nil)
-        let fill = PlayButtonTone.fill(over: PlayButtonTone.RGB(red: red, green: green, blue: blue))
-        return UIColor(red: fill.red, green: fill.green, blue: fill.blue, alpha: PlayButtonTone.opacity)
-    }
 
     var model: MediaDetailHeaderModel? {
         didSet { setNeedsUpdateProperties() }
     }
 
     private let viewModel: MediaDetailViewModel
-    private let hero = MediaDetailHeroView()
-    private let playButton = UIButton(configuration: MediaDetailHeaderController.playConfiguration)
+    private let hero = MediaHeroTextView()
+    private let playButton = UIButton(configuration: HeroButtonStyle.play)
     private let playFromStartButton = MediaDetailHeaderController.roundButton()
     private let copyPlayButton = MediaDetailHeaderController.copyPlayButton()
     private let watchButton = MediaDetailHeaderController.roundButton()
@@ -92,10 +70,9 @@ final class MediaDetailHeaderController: UIViewController {
     private lazy var pillRow = UIStackView(arrangedSubviews: [versionPill, audioPill, subtitlePill, editionsPill])
     private var seasonButtons: [(season: MediaItem, button: SeasonButton)] = []
     private var shownPlayProgress: Double?
-    private var playColor: UIColor?
-    private var playColorKey: String?
     private weak var focusBeforeLeavingPage: UIView?
     private var focusTarget: UIView?
+    private let playColors = PlayButtonColorLoader()
 
     init(viewModel: MediaDetailViewModel) {
         self.viewModel = viewModel
@@ -125,11 +102,7 @@ final class MediaDetailHeaderController: UIViewController {
     }
 
     private static func copyPlayButton() -> UIButton {
-        var configuration = UIButton.Configuration.bordered()
-        configuration.baseBackgroundColor = mutedFill
-        configuration.image = UIImage(systemName: "play.fill")
-        configuration.imagePadding = 12
-        let button = UIButton(configuration: configuration)
+        let button = UIButton(configuration: HeroButtonStyle.muted(symbol: "play.fill"))
         button.heightAnchor.constraint(equalToConstant: roundSize).isActive = true
         return button
     }
@@ -283,7 +256,7 @@ final class MediaDetailHeaderController: UIViewController {
         let interface = model.environment[SettingsManager.self]?.interface
         hero.onExpandSummary = model.onExpandSummary
         hero.show(
-            MediaDetailHeroContent(
+            MediaHeroTextContent(
                 media: media,
                 logoPath: media.preferredLogoPath ?? model.seriesLogoPath,
                 badges: model.heroBadges ?? media.playbackResolutionLabel.map { [$0] } ?? [],
@@ -310,9 +283,15 @@ final class MediaDetailHeaderController: UIViewController {
             shownPlayProgress = progress
             playButton.configuration?.image = Self.playImage(progress: progress)
         }
-        loadPlayColorIfNeeded()
-        if let playColor {
-            playButton.configuration?.baseBackgroundColor = playColor
+        playColors.load(
+            for: viewModel.media.mediaItem,
+            environment: model.environment,
+            isRightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
+        ) { [weak self] in
+            self?.setNeedsUpdateProperties()
+        }
+        if let color = playColors.color {
+            playButton.configuration?.baseBackgroundColor = color
         }
 
         playFromStartButton.isHidden = !viewModel.shouldShowPlayFromStartButton
@@ -344,33 +323,6 @@ final class MediaDetailHeaderController: UIViewController {
             || viewModel.isUpdatingWatchStatus
             || viewModel.isUpdatingWatchlistStatus
             || model.manage.isPerforming
-    }
-
-    private func loadPlayColorIfNeeded() {
-        guard let model else { return }
-        let media = viewModel.media.mediaItem
-        let settings = model.environment[SettingsManager.self]
-        let path = settings.flatMap {
-            MediaHeroBackgroundView.artworkPath(for: media, spoilerProtection: $0.interface.spoilerProtection)
-        }
-        let key = "\(media.id)-\(path ?? "")"
-        guard key != playColorKey else { return }
-        playColorKey = key
-        let isRightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let provided = MediaBackdropGradient.colors(for: .playable(media)).map { UIColor($0) }
-        playColor = Self.playColor(from: provided, isRightToLeft: isRightToLeft)
-        guard provided.count != 4 else { return }
-        let services = model.environment[ServerRegistry.self]?.services(
-            for: .playable(media), scoped: model.environment[MediaServices.self],
-        )
-        Task { [weak self] in
-            guard let path, let services,
-                  let resource = try? await services.artwork.artwork(path: path, width: 3840, height: 2160),
-                  let sampled = try? await ImageCornerColorSampler.colors(from: resource),
-                  let self, playColorKey == key else { return }
-            playColor = Self.playColor(from: sampled.map { UIColor($0) }, isRightToLeft: isRightToLeft)
-            setNeedsUpdateProperties()
-        }
     }
 
     private func updatePills() {

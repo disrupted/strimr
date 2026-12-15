@@ -1,6 +1,6 @@
 import UIKit
 
-struct MediaDetailHeroContent: Equatable {
+struct MediaHeroTextContent: Equatable {
     var media: MediaItem
     var logoPath: String?
     var badges: [String]
@@ -10,21 +10,41 @@ struct MediaDetailHeroContent: Equatable {
     var userRating: UserRating?
     var spoilerProtection: SpoilerProtectionLevel
     var showsTitleLogo: Bool
+    /// Small label right above the title, such as why the home features the item.
+    var eyebrow: String?
+    /// Watched share of the item, from 0 to 1, drawn as a bar below the text.
+    var resumeProgress: Double?
 }
 
-final class MediaDetailHeroView: UIView {
+final class MediaHeroTextView: UIView {
     private static let textPrimary = UIColor.white
     private static let textSecondary = UIColor(white: 1, alpha: 0.65)
     private static let factsFont = UIFont.systemFont(ofSize: 24)
+    private static let eyebrowFont = UIFont.systemFont(ofSize: 18, weight: .semibold)
+    private static let spacing: CGFloat = 12
+    private static let progressSpacing: CGFloat = 20
     private static let fadeOut: TimeInterval = 0.15
     private static let fadeIn: TimeInterval = 0.25
     private static let logoCacheLimit = 64
     private static var logoCache: [String: UIImage] = [:]
 
-    var onExpandSummary: ((MediaItem) -> Void)?
+    /// A cut-off summary takes focus and opens in full only where this is set.
+    var onExpandSummary: ((MediaItem) -> Void)? {
+        didSet { summary.allowsExpansion = onExpandSummary != nil }
+    }
+
+    /// Drops summary lines, down to none, when this height cannot hold the whole text block.
+    var maxHeight: CGFloat? {
+        didSet {
+            if maxHeight != oldValue {
+                fitSummary()
+            }
+        }
+    }
 
     private let stack = UIStackView()
     private let titleBox = UIView()
+    private let eyebrowLabel = UILabel()
     private let titleLabel = UILabel()
     private let logoView = UIImageView()
     private let secondaryLabel = UILabel()
@@ -33,14 +53,25 @@ final class MediaDetailHeroView: UIView {
     private let factsLabel = UILabel()
     private let ratingsRow = UIStackView()
     private let summary = HeroSummaryControl()
+    private let progressBar = HeroProgressBar()
+    private var hasSummary = false
+    private lazy var titleBoxHeight = titleBox.heightAnchor.constraint(
+        equalToConstant: LayoutMetrics.heroLogoMaxSize.height,
+    )
+    private lazy var eyebrowAboveLogo = eyebrowLabel.bottomAnchor.constraint(
+        equalTo: logoView.topAnchor, constant: -Self.spacing,
+    )
+    private lazy var eyebrowAboveTitle = eyebrowLabel.bottomAnchor.constraint(
+        equalTo: titleLabel.topAnchor, constant: -Self.spacing,
+    )
     private lazy var logoWidth = logoView.widthAnchor.constraint(equalToConstant: 0)
     private lazy var logoHeight = logoView.heightAnchor.constraint(equalToConstant: 0)
     private lazy var metaMinHeight = metaRow.heightAnchor.constraint(
         greaterThanOrEqualToConstant: max(Self.factsFont.lineHeight, HeroBadgeView.height),
     )
 
-    private var content: MediaDetailHeroContent?
-    private var pending: MediaDetailHeroContent?
+    private var content: MediaHeroTextContent?
+    private var pending: MediaHeroTextContent?
     private var services: MediaServices?
     private var isFadingOut = false
     private var logoKey: String?
@@ -61,7 +92,8 @@ final class MediaDetailHeroView: UIView {
         logoView.layer.shadowOffset = .zero
         titleBox.isAccessibilityElement = true
         titleBox.accessibilityTraits = .header
-        for view in [titleLabel, logoView] {
+        eyebrowLabel.isHidden = true
+        for view in [titleLabel, logoView, eyebrowLabel] {
             view.translatesAutoresizingMaskIntoConstraints = false
             titleBox.addSubview(view)
         }
@@ -88,9 +120,10 @@ final class MediaDetailHeroView: UIView {
 
         stack.axis = .vertical
         stack.alignment = .leading
-        stack.spacing = 12
+        stack.spacing = Self.spacing
         stack.translatesAutoresizingMaskIntoConstraints = false
-        for view in [titleBox, secondaryLabel, metaRow, summary] {
+        progressBar.isHidden = true
+        for view in [titleBox, secondaryLabel, metaRow, summary, progressBar] {
             stack.addArrangedSubview(view)
         }
         addSubview(stack)
@@ -101,12 +134,14 @@ final class MediaDetailHeroView: UIView {
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             // Fixed height so a tall logo or a two-line title never moves what follows.
-            titleBox.heightAnchor.constraint(equalToConstant: logoSize.height),
+            titleBoxHeight,
             titleBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             titleLabel.leadingAnchor.constraint(equalTo: titleBox.leadingAnchor),
             titleLabel.trailingAnchor.constraint(equalTo: titleBox.trailingAnchor),
             titleLabel.bottomAnchor.constraint(equalTo: titleBox.bottomAnchor),
-            titleLabel.heightAnchor.constraint(lessThanOrEqualTo: titleBox.heightAnchor),
+            titleLabel.heightAnchor.constraint(lessThanOrEqualToConstant: logoSize.height),
+            eyebrowLabel.leadingAnchor.constraint(equalTo: titleBox.leadingAnchor),
+            eyebrowLabel.trailingAnchor.constraint(lessThanOrEqualTo: titleBox.trailingAnchor),
             logoView.leadingAnchor.constraint(equalTo: titleBox.leadingAnchor),
             logoView.bottomAnchor.constraint(equalTo: titleBox.bottomAnchor),
             logoWidth,
@@ -126,10 +161,10 @@ final class MediaDetailHeroView: UIView {
     }
 
     /// Fades out and back in when the item changes, so the outgoing and incoming text never overlap.
-    func show(_ content: MediaDetailHeroContent, services: MediaServices?) {
+    func show(_ content: MediaHeroTextContent, services: MediaServices?, animated: Bool = true) {
         self.services = services
         guard content != self.content || pending != nil else { return }
-        guard let shown = self.content, shown.media.id != content.media.id, window != nil else {
+        guard animated, let shown = self.content, shown.media.id != content.media.id, window != nil else {
             if isFadingOut {
                 pending = content
             } else {
@@ -156,7 +191,7 @@ final class MediaDetailHeroView: UIView {
         }
     }
 
-    private func apply(_ content: MediaDetailHeroContent) {
+    private func apply(_ content: MediaHeroTextContent) {
         pending = nil
         self.content = content
         let media = content.media
@@ -177,20 +212,60 @@ final class MediaDetailHeroView: UIView {
 
         if media.shouldHideSpoilerSummary(at: content.spoilerProtection) {
             summary.setNotice(String(localized: "media.spoilerProtection.summaryHidden"), symbol: "eye.slash")
-            summary.isHidden = false
+            hasSummary = true
         } else if let text = media.summary, !text.isEmpty {
             summary.setText(text)
-            summary.isHidden = false
+            hasSummary = true
         } else {
             summary.setText(nil)
-            summary.isHidden = !content.reservesLines
+            hasSummary = content.reservesLines
+        }
+
+        progressBar.fraction = content.resumeProgress ?? 0
+        progressBar.isHidden = content.resumeProgress == nil
+        fitSummary()
+    }
+
+    private func fitSummary() {
+        var lines = HeroSummaryControl.maxLines
+        if let maxHeight, hasSummary {
+            summary.isHidden = true
+            let others = stack.systemLayoutSizeFitting(
+                CGSize(width: max(bounds.width, 1), height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel,
+            ).height
+            let room = maxHeight - others - Self.spacing
+            lines = min(lines, max(0, Int(room / HeroSummaryControl.lineHeight)))
+        }
+        summary.lineLimit = max(lines, 1)
+        summary.isHidden = !hasSummary || lines == 0
+        let last = [summary, metaRow, secondaryLabel, titleBox].first { !$0.isHidden }
+        for view in [titleBox, secondaryLabel, metaRow, summary] {
+            let isLast = view === last && !progressBar.isHidden
+            stack.setCustomSpacing(isLast ? Self.progressSpacing : UIStackView.spacingUseDefault, after: view)
         }
     }
 
-    private func applyTitle(_ content: MediaDetailHeroContent) {
+    private func applyEyebrow(_ eyebrow: String?) {
+        eyebrowLabel.isHidden = eyebrow == nil
+        eyebrowLabel.attributedText = eyebrow.map {
+            NSAttributedString(string: $0.uppercased(), attributes: [
+                .font: Self.eyebrowFont,
+                .kern: 1.2,
+                .foregroundColor: Self.textSecondary,
+            ])
+        }
+        let room = eyebrow == nil ? 0 : ceil(Self.eyebrowFont.lineHeight) + Self.spacing
+        titleBoxHeight.constant = LayoutMetrics.heroLogoMaxSize.height + room
+    }
+
+    private func applyTitle(_ content: MediaHeroTextContent) {
         let media = content.media
         titleLabel.text = media.primaryLabel
-        titleBox.accessibilityLabel = media.primaryLabel
+        titleBox.accessibilityLabel = [content.eyebrow, media.primaryLabel].compactMap(\.self)
+            .joined(separator: ", ")
+        applyEyebrow(content.eyebrow)
 
         let path = content.showsTitleLogo ? content.logoPath : nil
         let key = path.map { "\(media.serverIdentifier)|\($0)" }
@@ -221,6 +296,10 @@ final class MediaDetailHeroView: UIView {
         logoView.image = image
         logoView.isHidden = image == nil
         titleLabel.isHidden = image != nil
+        // The eyebrow sits right on the logo, however short the logo is.
+        eyebrowAboveTitle.isActive = false
+        eyebrowAboveLogo.isActive = false
+        (image == nil ? eyebrowAboveTitle : eyebrowAboveLogo).isActive = true
         guard let image, image.size.width > 0, image.size.height > 0 else { return }
         let box = LayoutMetrics.heroLogoMaxSize
         let scale = min(box.width / image.size.width, box.height / image.size.height)
@@ -228,7 +307,7 @@ final class MediaDetailHeroView: UIView {
         logoHeight.constant = image.size.height * scale
     }
 
-    private func applyFacts(_ content: MediaDetailHeroContent) {
+    private func applyFacts(_ content: MediaHeroTextContent) {
         let media = content.media
         let facts = MediaFactsFormatter.facts(for: media, namesStandardEdition: content.namesStandardEdition)
 
@@ -351,12 +430,73 @@ private final class HeroBadgeView: UIView {
     }
 }
 
+private final class HeroProgressBar: UIView {
+    private let fill = UIView()
+
+    var fraction: Double = 0 {
+        didSet { setNeedsLayout() }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(white: 1, alpha: 0.25)
+        fill.backgroundColor = .white
+        clipsToBounds = true
+        addSubview(fill)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 360),
+            heightAnchor.constraint(equalToConstant: 8),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.height / 2
+        fill.layer.cornerRadius = bounds.height / 2
+        let width = bounds.width * min(max(fraction, 0), 1)
+        let isRightToLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        fill.frame = CGRect(x: isRightToLeft ? bounds.width - width : 0, y: 0, width: width, height: bounds.height)
+    }
+}
+
 /// A summary that takes focus once it no longer fits its lines, with a "More" hint that opens it in full.
 private final class HeroSummaryControl: UIControl {
+    static let maxLines = 3
     private static let font = UIFont.systemFont(ofSize: 26)
     private static let textColor = UIColor(white: 1, alpha: 0.65)
-    private static let lineLimit = 3
     private static let platterInset: CGFloat = 16
+
+    static var lineHeight: CGFloat {
+        font.lineHeight
+    }
+
+    var allowsExpansion = false {
+        didSet {
+            guard allowsExpansion != oldValue else { return }
+            updateHintRoom()
+        }
+    }
+
+    var lineLimit = HeroSummaryControl.maxLines {
+        didSet {
+            guard lineLimit != oldValue else { return }
+            label.numberOfLines = lineLimit
+            minHeight.constant = ceil(Self.font.lineHeight * CGFloat(lineLimit))
+            setNeedsLayout()
+        }
+    }
+
+    private lazy var minHeight = heightAnchor.constraint(
+        greaterThanOrEqualToConstant: ceil(Self.font.lineHeight * CGFloat(Self.maxLines)),
+    )
+    // The hint keeps its room when hidden, so the text wraps the same whether or not it is cut off.
+    private lazy var hintRoom = moreLabel.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 16)
+    private lazy var fullWidth = label.trailingAnchor.constraint(equalTo: trailingAnchor)
 
     private let label = UILabel()
     private let moreLabel = UILabel()
@@ -375,7 +515,7 @@ private final class HeroSummaryControl: UIControl {
 
         label.font = Self.font
         label.textColor = Self.textColor
-        label.numberOfLines = Self.lineLimit
+        label.numberOfLines = lineLimit
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         moreLabel.attributedText = NSAttributedString(
             string: String(localized: "media.detail.summary.more").uppercased(),
@@ -399,17 +539,22 @@ private final class HeroSummaryControl: UIControl {
         hugsLabel.priority = .fittingSizeLevel
         NSLayoutConstraint.activate([
             hugsLabel,
-            heightAnchor.constraint(
-                greaterThanOrEqualToConstant: ceil(Self.font.lineHeight * CGFloat(Self.lineLimit)),
-            ),
+            minHeight,
             label.leadingAnchor.constraint(equalTo: leadingAnchor),
             label.topAnchor.constraint(equalTo: topAnchor),
             label.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
-            // The hint keeps its room when hidden, so the text wraps the same whether or not it is cut off.
-            moreLabel.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 16),
             moreLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
             moreLabel.lastBaselineAnchor.constraint(equalTo: label.lastBaselineAnchor),
         ])
+        updateHintRoom()
+    }
+
+    private func updateHintRoom() {
+        moreLabel.isHidden = !allowsExpansion
+        hintRoom.isActive = false
+        fullWidth.isActive = false
+        (allowsExpansion ? hintRoom : fullWidth).isActive = true
+        setNeedsLayout()
     }
 
     @available(*, unavailable)
@@ -418,7 +563,7 @@ private final class HeroSummaryControl: UIControl {
     }
 
     override var canBecomeFocused: Bool {
-        isExpandable && isTruncated
+        allowsExpansion && isExpandable && isTruncated
     }
 
     func setText(_ text: String?) {
@@ -450,7 +595,8 @@ private final class HeroSummaryControl: UIControl {
                 context: nil,
             ).height
         } ?? 0
-        let truncated = isExpandable && label.bounds.width > 0 && fullHeight > label.bounds.height + 1
+        let truncated = allowsExpansion && isExpandable && label.bounds.width > 0 && fullHeight > label.bounds
+            .height + 1
         guard truncated != isTruncated else { return }
         isTruncated = truncated
         moreLabel.alpha = truncated ? 1 : 0
