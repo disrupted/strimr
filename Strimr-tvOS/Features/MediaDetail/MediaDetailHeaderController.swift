@@ -23,6 +23,41 @@ struct MediaDetailHeaderModel {
 final class MediaDetailHeaderController: UIViewController {
     private static let heroWidth: CGFloat = 0.6
     private static let roundSize: CGFloat = 60
+    private static let mutedFill = UIColor(white: 1, alpha: 0.07)
+    private static let mutedLabel = UIColor(white: 1, alpha: 0.7)
+    private static let playFallbackColor = UIColor(white: 0, alpha: 0.55)
+
+    /// No glass at rest: on tvOS a button turns into Liquid Glass when it takes focus.
+    private static var playConfiguration: UIButton.Configuration {
+        var configuration = UIButton.Configuration.borderedProminent()
+        configuration.baseBackgroundColor = playFallbackColor
+        configuration.baseForegroundColor = .white
+        configuration.image = UIImage(systemName: "play.fill")
+        configuration.imagePadding = 12
+        return configuration
+    }
+
+    /// A dark tone of the backdrop's leading edge, which the header sits on.
+    private static func playColor(from colors: [UIColor]) -> UIColor? {
+        guard colors.count == 4 else { return nil }
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        for color in [colors[0], colors[3]] {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            color.getRed(&r, green: &g, blue: &b, alpha: &a)
+            red += r / 2
+            green += g / 2
+            blue += b / 2
+        }
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(red: red, green: green, blue: blue, alpha: 1)
+            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        return UIColor(
+            hue: hue,
+            saturation: min(max(saturation * 1.3, 0.35), 0.75),
+            brightness: min(max(brightness * 0.65, 0.2), 0.38),
+            alpha: 0.85,
+        )
+    }
 
     var model: MediaDetailHeaderModel? {
         didSet { setNeedsUpdateProperties() }
@@ -30,7 +65,7 @@ final class MediaDetailHeaderController: UIViewController {
 
     private let viewModel: MediaDetailViewModel
     private let hero = UIHostingController(rootView: AnyView(EmptyView()))
-    private let playButton = UIButton(configuration: .glass())
+    private let playButton = UIButton(configuration: MediaDetailHeaderController.playConfiguration)
     private let playFromStartButton = MediaDetailHeaderController.roundButton()
     private let watchButton = MediaDetailHeaderController.roundButton()
     private let favoriteButton = MediaDetailHeaderController.roundButton()
@@ -48,6 +83,8 @@ final class MediaDetailHeaderController: UIViewController {
     ])
     private lazy var pillRow = UIStackView(arrangedSubviews: [versionPill, audioPill, subtitlePill])
     private var seasonButtons: [(season: MediaItem, button: UIButton)] = []
+    private var playColor: UIColor?
+    private var playColorKey: String?
 
     init(viewModel: MediaDetailViewModel) {
         self.viewModel = viewModel
@@ -64,7 +101,8 @@ final class MediaDetailHeaderController: UIViewController {
     }
 
     private static func roundButton() -> UIButton {
-        var configuration = UIButton.Configuration.glass()
+        var configuration = UIButton.Configuration.plain()
+        configuration.baseForegroundColor = mutedLabel
         configuration.cornerStyle = .capsule
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
             pointSize: 22, weight: .semibold,
@@ -76,11 +114,14 @@ final class MediaDetailHeaderController: UIViewController {
     }
 
     private static func pill(symbol: String) -> UIButton {
-        var configuration = UIButton.Configuration.glass()
+        var configuration = UIButton.Configuration.bordered()
+        configuration.baseBackgroundColor = mutedFill
+        configuration.buttonSize = .mini
         configuration.cornerStyle = .capsule
-        configuration.buttonSize = .small
         configuration.image = UIImage(systemName: symbol)
-        configuration.imagePadding = 10
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
+        configuration.imagePadding = 8
+        configuration.indicator = .popup
         let button = UIButton(configuration: configuration)
         button.showsMenuAsPrimaryAction = true
         return button
@@ -206,8 +247,8 @@ final class MediaDetailHeaderController: UIViewController {
             title += " · \(remaining)"
         }
         playButton.configuration?.title = title
-        playButton.configuration?.image = UIImage(systemName: "play.fill")
-        playButton.configuration?.imagePadding = 12
+        loadPlayColorIfNeeded()
+        playButton.configuration?.baseBackgroundColor = playColor ?? Self.playFallbackColor
 
         playFromStartButton.isHidden = !viewModel.shouldShowPlayFromStartButton
 
@@ -229,6 +270,34 @@ final class MediaDetailHeaderController: UIViewController {
         rateButton.configuration?.image = UIImage(systemName: viewModel.userRating == nil ? "star" : "star.fill")
         rateButton.isEnabled = !viewModel.isLoading
         rateButton.accessibilityValue = UserRating.accessibilityValue(viewModel.userRating?.value ?? 0)
+    }
+
+    private func loadPlayColorIfNeeded() {
+        guard let model else { return }
+        let media = viewModel.media.mediaItem
+        let settings = model.environment[SettingsManager.self]
+        let path = settings.flatMap {
+            MediaHeroBackgroundView.artworkPath(for: media, spoilerProtection: $0.interface.spoilerProtection)
+        }
+        let key = "\(media.id)-\(path ?? "")"
+        guard key != playColorKey else { return }
+        playColorKey = key
+        let provided = MediaBackdropGradient.colors(for: .playable(media)).map { UIColor($0) }
+        if let color = Self.playColor(from: provided) {
+            playColor = color
+            return
+        }
+        let services = model.environment[ServerRegistry.self]?.services(
+            for: .playable(media), scoped: model.environment[MediaServices.self],
+        )
+        Task { [weak self] in
+            guard let path, let services,
+                  let resource = try? await services.artwork.artwork(path: path, width: 3840, height: 2160),
+                  let sampled = try? await ImageCornerColorSampler.colors(from: resource),
+                  let self, playColorKey == key else { return }
+            playColor = Self.playColor(from: sampled.map { UIColor($0) })
+            setNeedsUpdateProperties()
+        }
     }
 
     private func updatePills() {
@@ -277,12 +346,16 @@ final class MediaDetailHeaderController: UIViewController {
         for (index, season) in seasons.enumerated() {
             let button = seasonButtons[index].button
             seasonButtons[index].season = season
-            var configuration = UIButton.Configuration.glass()
+            var configuration = UIButton.Configuration.bordered()
             configuration.cornerStyle = .capsule
             configuration.buttonSize = .small
             configuration.title = season.title
+            let isSelected = season.id == viewModel.selectedSeasonId
+            if !isSelected {
+                configuration.baseBackgroundColor = Self.mutedFill
+                configuration.baseForegroundColor = Self.mutedLabel
+            }
             button.configuration = configuration
-            button.isSelected = season.id == viewModel.selectedSeasonId
             button.accessibilityTraits = season.id == viewModel.selectedSeasonId ? [.button, .selected] : .button
         }
     }
