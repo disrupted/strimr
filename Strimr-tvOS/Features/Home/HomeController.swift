@@ -62,7 +62,8 @@ final class HomeController: UIViewController {
     private var autoAdvanceTask: Task<Void, Never>?
     private var autoAdvanceStartedAt: Date?
     private var autoAdvanceRestart = 0
-    private var lastPagedAt = Date.distantPast
+    private var lastPageRequestAt = Date.distantPast
+    private var buttonFocusedAt = Date.distantPast
     private var prefetchedSlide: MediaIdentity?
 
     init(hero: HomeHeroState) {
@@ -401,11 +402,14 @@ final class HomeController: UIViewController {
         guard let offset = pageOffset(for: context) else {
             return super.shouldUpdateFocus(in: context)
         }
-        // One swipe can ask for several moves.
-        if Date().timeIntervalSince(lastPagedAt) > Self.pagingPause {
-            lastPagedAt = Date()
+        // A swipe sends a stream of moves: it pages once, and not at all when it began by moving between buttons.
+        let now = Date()
+        if now.timeIntervalSince(lastPageRequestAt) > Self.pagingPause,
+           now.timeIntervalSince(buttonFocusedAt) > Self.pagingPause
+        {
             showSlide(by: offset)
         }
+        lastPageRequestAt = now
         return false
     }
 
@@ -436,6 +440,9 @@ final class HomeController: UIViewController {
             setMode(.showcase)
         } else if context.nextFocusedView?.isDescendant(of: rails.view) == true {
             setMode(.browsing)
+        }
+        if isInActions {
+            buttonFocusedAt = Date()
         }
         if isInActions || wasInActions {
             autoAdvanceRestart += 1
