@@ -136,6 +136,7 @@ private nonisolated enum CardRailSection: Hashable {
     case header
     case rail(String)
     case placeholder(Int)
+    case gridDivider
     case gridHeader
     case grid
 }
@@ -144,6 +145,7 @@ private nonisolated enum CardRailRow: Hashable {
     case header
     case cards(CardRailSection)
     case message(rail: String)
+    case gridDivider
     case gridHeader
     case gridEntry(String)
     case gridPlaceholder(Int)
@@ -206,6 +208,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     var onFocusRegionChange: ((CardRailsFocusRegion) -> Void)?
+    /// Height the rows have while they are browsed; the grid header starts below it, leaving only the divider in view.
+    var browsingHeight: CGFloat? {
+        didSet {
+            if browsingHeight != oldValue {
+                view.setNeedsLayout()
+            }
+        }
+    }
 
     private var railsByID: [String: CardRail] = [:]
     private var mediaByRail: [String: [String: MediaDisplayItem]] = [:]
@@ -227,6 +237,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var gridStyle = MediaCardCell.Style(cardWidth: 200)
     private var gridColumnCount = 1
     private var gridHeaderController: UIViewController?
+    private var gridHeaderGap: CGFloat = 24
     private var gridPrefetches: [String: Task<Void, Never>] = [:]
     private var focusRegion = CardRailsFocusRegion.outside
     private var focusedGridIndex: Int?
@@ -271,6 +282,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "header")
         collectionView.register(CardRailMessageCell.self, forCellWithReuseIdentifier: "message")
         collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: "card")
+        collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "divider")
         collectionView.register(
             CardRailTitleView.self,
             forSupplementaryViewOfKind: Self.titleKind,
@@ -285,6 +297,25 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         // Room below the last row, so it can scroll up to the top too.
         collectionView.contentInset.bottom = snapsToRows && grid == nil ? view.bounds.height : 0
         updateTopFade()
+        updateGridHeaderGap()
+    }
+
+    private func updateGridHeaderGap() {
+        let minimum: CGFloat = 24
+        var gap = minimum
+        let sections = dataSource.snapshot().sectionIdentifiers
+        if let browsingHeight,
+           let dividerIndex = sections.firstIndex(of: .gridDivider),
+           dividerIndex > 0, case .rail = sections[dividerIndex - 1],
+           let divider = collectionView.layoutAttributesForItem(at: IndexPath(item: 0, section: dividerIndex)),
+           let railTop = offset(for: sections[dividerIndex - 1])
+        {
+            let dividerBottom = divider.frame.maxY - (railTop + collectionView.adjustedContentInset.top)
+            gap = max(minimum, browsingHeight - dividerBottom)
+        }
+        guard abs(gap - gridHeaderGap) > 0.5 else { return }
+        gridHeaderGap = gap
+        collectionView.collectionViewLayout.invalidateLayout()
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -475,6 +506,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             }
         }
         gridEntries = entries
+        if !snapshot.sectionIdentifiers.isEmpty {
+            snapshot.appendSections([.gridDivider])
+            snapshot.appendItems([.gridDivider])
+        }
         if gridHeaderController != nil {
             snapshot.appendSections([.gridHeader])
             snapshot.appendItems([.gridHeader])
@@ -489,7 +524,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private func reconfigureRows() {
         guard isViewLoaded else { return }
         var snapshot = dataSource.snapshot()
-        snapshot.reconfigureItems(snapshot.itemIdentifiers.filter { $0 != .header && $0 != .gridHeader })
+        snapshot.reconfigureItems(snapshot.itemIdentifiers.filter {
+            $0 != .header && $0 != .gridHeader && $0 != .gridDivider
+        })
         dataSource.apply(snapshot, animatingDifferences: false)
     }
 
@@ -535,10 +572,15 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             switch section {
             case .header:
                 return fullWidthSection(height: .estimated(700))
+            case .gridDivider:
+                let section = fullWidthSection(height: .absolute(1))
+                section.contentInsetsReference = .none
+                section.contentInsets = gridInsets(top: 0, bottom: 0)
+                return section
             case .gridHeader:
                 let section = fullWidthSection(height: .estimated(120))
                 section.contentInsetsReference = .none
-                section.contentInsets = gridInsets(top: 0, bottom: 0)
+                section.contentInsets = gridInsets(top: gridHeaderGap, bottom: 0)
                 return section
             case .grid:
                 return gridSection(width: layoutEnvironment.container.contentSize.width)
@@ -605,7 +647,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     }
 
     private func gridSection(width: CGFloat) -> NSCollectionLayoutSection {
-        let insets = gridInsets(top: 24, bottom: 60)
+        let insets = gridInsets(top: 16, bottom: 60)
         let layout = PosterGridLayout(
             availableWidth: width - insets.leading - insets.trailing,
             targetWidth: grid?.targetCardWidth ?? 200,
@@ -660,6 +702,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                         header.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
                     ])
                 }
+                return cell
+            case .gridDivider:
+                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "divider", for: indexPath)
+                cell.contentView.backgroundColor = CardRailTitleView.dividerColor
                 return cell
             case .gridEntry, .gridPlaceholder:
                 let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
@@ -1037,7 +1083,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
               let attributes = collectionView.layoutAttributesForItem(at: IndexPath(item: 0, section: index))
         else { return nil }
         let top = -collectionView.adjustedContentInset.top
-        return max(top, attributes.frame.minY + top - (section == .grid ? 24 : 0))
+        return max(top, attributes.frame.minY + top - (section == .grid ? 16 : 0))
     }
 
     private func offset(for section: Section) -> CGFloat? {
@@ -1239,6 +1285,7 @@ private final class CardRailTitleView: UICollectionReusableView {
     private static let subtitleSpacing: CGFloat = 2
 
     private static let dividerRoom: CGFloat = 13
+    static let dividerColor = UIColor(white: 1, alpha: 0.15)
 
     static func height(hasTitle: Bool = true, hasSubtitle: Bool, hasDivider: Bool = false) -> CGFloat {
         let title = font.lineHeight.rounded(.up)
@@ -1269,7 +1316,7 @@ private final class CardRailTitleView: UICollectionReusableView {
         stack.alignment = .leading
         stack.spacing = Self.subtitleSpacing
         stack.translatesAutoresizingMaskIntoConstraints = false
-        divider.backgroundColor = UIColor(white: 1, alpha: 0.15)
+        divider.backgroundColor = Self.dividerColor
         divider.isHidden = true
         addSubview(divider)
         addSubview(stack)

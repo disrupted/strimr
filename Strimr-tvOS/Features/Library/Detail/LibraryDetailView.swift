@@ -45,6 +45,7 @@ private struct LibraryPage: View {
     @State private var menu = MediaCardMenuController()
     @State private var manageController = LibraryManageController()
     @State private var isFiltersPresented = false
+    @State private var loadedSources: Set<LibraryDetailTab> = []
 
     private static let landscapeHubIdentifiers = ["inprogress", "nextup"]
 
@@ -95,15 +96,14 @@ private struct LibraryPage: View {
             guard showsRecommended else { return }
             await recommended.load()
         }
-        .task {
-            await browse.load()
-        }
         .task(id: gridSource) {
-            switch gridSource {
+            let source = gridSource
+            switch source {
             case .collections: await collections.load()
             case .playlists: await playlists.load()
-            default: break
+            default: await browse.load()
             }
+            loadedSources.insert(source)
         }
         .onChange(of: mediaServices.deletedMediaIDs) {
             browse.removeDeletedItems(ids: mediaServices.deletedMediaIDs)
@@ -202,7 +202,7 @@ private struct LibraryPage: View {
             return CardRailsGrid(
                 entries: (0 ..< collections.totalItemCount)
                     .map { collections.itemsByIndex[$0].map(LibraryBrowseItem.media) },
-                isLoading: collections.isLoading,
+                isLoading: collections.isLoading || !loadedSources.contains(.collections),
                 targetCardWidth: width,
                 onIndexAppeared: { index in
                     Task { await collections.loadPagesAround(index: index) }
@@ -211,7 +211,7 @@ private struct LibraryPage: View {
         case .playlists:
             return CardRailsGrid(
                 entries: playlists.items.map(LibraryBrowseItem.media),
-                isLoading: playlists.isLoading,
+                isLoading: playlists.isLoading || !loadedSources.contains(.playlists),
                 targetCardWidth: width,
                 onIndexAppeared: { index in
                     guard index >= playlists.items.count - 6 else { return }
@@ -221,7 +221,7 @@ private struct LibraryPage: View {
         default:
             return CardRailsGrid(
                 entries: (0 ..< browse.totalItemCount).map { browse.itemsByIndex[$0] },
-                isLoading: browse.isLoading,
+                isLoading: browse.isLoading || !loadedSources.contains(.browse),
                 targetCardWidth: width,
                 resetID: browse.scrollResetID,
                 onSelectFolder: browse.enterFolder,

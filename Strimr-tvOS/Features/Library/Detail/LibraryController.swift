@@ -122,6 +122,7 @@ final class LibraryController: UIViewController {
 
     private func updateMetrics() {
         railsTop.constant = showsGrid == true ? 0 : rowsTop
+        rails.browsingHeight = view.bounds.height - view.safeAreaInsets.top - rowsTop
         heroText.maxHeight = rowsTop - LayoutMetrics.heroRowsGap
     }
 
@@ -243,24 +244,23 @@ final class LibraryGridHeaderController: UIViewController {
         titleLabel.font = .systemFont(ofSize: 36, weight: .semibold)
         titleLabel.textColor = .white
         titleLabel.accessibilityTraits = .header
-        let row = UIStackView(arrangedSubviews: [
-            backButton, titleLabel, typeButton, filtersButton, sortButton, manageButton, spacer, viewButton,
-        ])
-        row.spacing = 16
-        row.alignment = .center
         summaryLabel.font = .preferredFont(forTextStyle: .caption1)
         summaryLabel.numberOfLines = 1
-        let stack = UIStackView(arrangedSubviews: [row, summaryLabel])
-        stack.axis = .vertical
-        stack.alignment = .fill
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [
+            backButton, titleLabel, typeButton, filtersButton, sortButton, manageButton, summaryLabel, spacer,
+            viewButton,
+        ])
+        row.spacing = 16
+        row.setCustomSpacing(24, after: manageButton)
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(row)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            row.topAnchor.constraint(equalTo: view.topAnchor),
+            row.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
 
         backButton.accessibilityLabel = String(localized: "library.browse.folders.back")
