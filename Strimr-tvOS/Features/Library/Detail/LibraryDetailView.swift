@@ -96,12 +96,16 @@ private struct LibraryPage: View {
             guard showsRecommended else { return }
             await recommended.load()
         }
+        .task {
+            await browse.load()
+            loadedSources.insert(.browse)
+        }
         .task(id: gridSource) {
             let source = gridSource
             switch source {
             case .collections: await collections.load()
             case .playlists: await playlists.load()
-            default: await browse.load()
+            default: return
             }
             loadedSources.insert(source)
         }

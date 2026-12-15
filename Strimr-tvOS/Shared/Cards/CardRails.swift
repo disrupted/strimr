@@ -294,10 +294,24 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // Room below the last row, so it can scroll up to the top too.
-        collectionView.contentInset.bottom = snapsToRows && grid == nil ? view.bounds.height : 0
         updateTopFade()
         updateGridHeaderGap()
+        updateBottomInset()
+    }
+
+    /// Room below the last row, or below a short grid, so either can still scroll up to the top.
+    private func updateBottomInset() {
+        var bottom: CGFloat = 0
+        if grid == nil {
+            bottom = snapsToRows ? view.bounds.height : 0
+        } else if let top = gridHeaderOffset() {
+            let content = collectionView.collectionViewLayout.collectionViewContentSize.height
+            let extra = collectionView.adjustedContentInset.bottom - collectionView.contentInset.bottom
+            bottom = max(0, top + collectionView.bounds.height - content - extra)
+        }
+        if abs(collectionView.contentInset.bottom - bottom) > 0.5 {
+            collectionView.contentInset.bottom = bottom
+        }
     }
 
     private func updateGridHeaderGap() {
@@ -375,6 +389,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         grid: CardRailsGrid? = nil,
     ) {
         loadViewIfNeeded()
+        let previousOffset = collectionView.contentOffset
         let restyled = showsLabels != self.showsLabels || posterScale != self.posterScale
         self.showsLabels = showsLabels
         self.posterScale = posterScale
@@ -472,6 +487,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             guard let cell = rowCell(for: section) else { continue }
             cell.reveal(item)
             reveals[section] = nil
+        }
+        if grid != nil {
+            collectionView.layoutIfNeeded()
+            updateBottomInset()
+            // A grid that got shorter clamps the offset before the room below it grows.
+            if collectionView.contentOffset != previousOffset {
+                collectionView.contentOffset = previousOffset
+            }
         }
         if resetsGrid, let top = gridHeaderOffset(), collectionView.contentOffset.y > top {
             collectionView.setContentOffset(CGPoint(x: 0, y: top), animated: false)
