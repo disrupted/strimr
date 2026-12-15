@@ -375,9 +375,13 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
             pageControl.progress = timer
             return
         }
-        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+        // The control swaps its indicators without an animation of its own.
+        UIView.transition(
+            with: pageControl,
+            duration: 0.25,
+            options: [.transitionCrossDissolve, .allowAnimatedContent],
+        ) {
             self.pageControl.progress = timer
-            self.pageControl.layoutIfNeeded()
         }
     }
 
