@@ -191,6 +191,34 @@ final class MediaHeroTextView: UIView {
         }
     }
 
+    func show(eyebrow: String?, title: String, facts: String?, summary text: String?) {
+        content = nil
+        pending = nil
+        titleLabel.text = title
+        titleBox.accessibilityLabel = [eyebrow, title].compactMap(\.self).joined(separator: ", ")
+        applyEyebrow(eyebrow)
+        logoKey = nil
+        logoTask?.cancel()
+        logoTask = nil
+        setLogo(nil)
+        secondaryLabel.isHidden = true
+        factsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        ratingsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if let facts {
+            factsLabel.text = facts
+            factsRow.addArrangedSubview(factsLabel)
+        }
+        factsRow.isHidden = facts == nil
+        ratingsRow.isHidden = true
+        metaMinHeight.isActive = false
+        metaRow.isHidden = facts == nil
+        let text = text.flatMap { $0.isEmpty ? nil : $0 }
+        summary.setText(text)
+        hasSummary = text != nil
+        progressBar.isHidden = true
+        fitSummary()
+    }
+
     private func apply(_ content: MediaHeroTextContent) {
         pending = nil
         self.content = content

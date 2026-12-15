@@ -83,10 +83,25 @@ final class PlayButtonColorLoader {
         isRightToLeft: Bool,
         onChange: @escaping () -> Void,
     ) {
-        let path = environment[SettingsManager.self].flatMap {
-            MediaHeroBackgroundView.artworkPath(for: media, spoilerProtection: $0.interface.spoilerProtection)
-        }
-        let key = "\(media.id)-\(path ?? "")-\(isRightToLeft)"
+        load(
+            for: HeroArtwork(
+                media: media,
+                spoilerProtection: environment[SettingsManager.self]?.interface.spoilerProtection ?? .off,
+            ),
+            environment: environment,
+            isRightToLeft: isRightToLeft,
+            onChange: onChange,
+        )
+    }
+
+    func load(
+        for artwork: HeroArtwork,
+        environment: EnvironmentValues,
+        isRightToLeft: Bool,
+        onChange: @escaping () -> Void,
+    ) {
+        let path = artwork.path
+        let key = "\(artwork.key)-\(isRightToLeft)"
         guard key != self.key else { return }
         self.key = key
         task?.cancel()
@@ -95,11 +110,11 @@ final class PlayButtonColorLoader {
             color = cached
             return
         }
-        let provided = MediaBackdropGradient.colors(for: .playable(media)).map { UIColor($0) }
+        let provided = MediaBackdropGradient.colors(for: artwork.owner).map { UIColor($0) }
         color = HeroButtonStyle.playColor(from: provided, isRightToLeft: isRightToLeft)
         guard provided.count != 4 else { return }
-        let services = environment[ServerRegistry.self]?.services(
-            for: .playable(media), scoped: environment[MediaServices.self],
+        let services = artwork.services(
+            registry: environment[ServerRegistry.self], scoped: environment[MediaServices.self],
         )
         task = Task { [weak self] in
             guard let path, let services,

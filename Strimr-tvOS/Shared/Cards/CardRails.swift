@@ -93,6 +93,7 @@ struct CardRails: View {
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     var header: CardRailsHeader?
+    var grid: CardRailsGrid?
     let onSelect: (MediaDisplayItem) -> Void
 
     @State private var menu = MediaCardMenuController()
@@ -128,6 +129,7 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
             isLoading: rails.isLoading,
             showsLabels: interface?.showsCardLabels ?? true,
             posterScale: interface?.posterSize.scale ?? 1,
+            grid: rails.grid,
         )
     }
 }
@@ -304,7 +306,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         var bottom: CGFloat = 0
         if grid == nil {
             bottom = snapsToRows ? view.bounds.height : 0
-        } else if let top = gridHeaderOffset() {
+        } else if gridHeaderController != nil, let top = gridHeaderOffset() {
             let content = collectionView.collectionViewLayout.collectionViewContentSize.height
             let extra = collectionView.adjustedContentInset.bottom - collectionView.contentInset.bottom
             bottom = max(0, top + collectionView.bounds.height - content - extra)
@@ -529,7 +531,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             }
         }
         gridEntries = entries
-        if !snapshot.sectionIdentifiers.isEmpty {
+        if snapshot.sectionIdentifiers.contains(where: { $0 != .header }) {
             snapshot.appendSections([.gridDivider])
             snapshot.appendItems([.gridDivider])
         }
@@ -1086,6 +1088,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         targetContentOffset: UnsafeMutablePointer<CGPoint>,
     ) {
         if isFocusInHeader {
+            targetContentOffset.pointee.y = -scrollView.adjustedContentInset.top
+            return
+        }
+        if gridHeaderController == nil, headerController != nil, (focusedGridIndex ?? .max) < gridColumnCount {
             targetContentOffset.pointee.y = -scrollView.adjustedContentInset.top
             return
         }

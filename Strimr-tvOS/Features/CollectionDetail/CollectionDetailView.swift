@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 struct CollectionDetailView: View {
-    @Environment(MediaServices.self) private var mediaServices
+    @Environment(SettingsManager.self) private var settingsManager
     @Environment(\.scenePhase) private var scenePhase
     @State var viewModel: CollectionDetailViewModel
     let onSelectMedia: (MediaDisplayItem) -> Void
@@ -22,27 +22,38 @@ struct CollectionDetailView: View {
     }
 
     var body: some View {
-        @Bindable var bindableViewModel = viewModel
+        ZStack(alignment: .topLeading) {
+            if let artwork {
+                MediaHeroBackgroundView(artwork: artwork)
+            }
 
-        CardGrid(
-            items: bindableViewModel.items,
-            isLoading: bindableViewModel.isLoading,
-            topInset: 32,
-            onSelect: onSelectMedia,
-        ) {
-            headerSection
+            CardRails(
+                rails: [],
+                header: CardRailsHeader(
+                    make: { MediaSetHeaderController() },
+                    update: { controller, context in
+                        (controller as? MediaSetHeaderController)?.model = headerModel(context)
+                    },
+                ),
+                grid: CardRailsGrid(
+                    entries: viewModel.items.map(LibraryBrowseItem.media),
+                    isLoading: viewModel.isLoading,
+                    targetCardWidth: settingsManager.interface.posterSize.gridCardWidth,
+                ),
+                onSelect: onSelectMedia,
+            )
         }
         .overlay {
-            if bindableViewModel.isLoading {
+            if viewModel.isLoading {
                 EmptyView()
-            } else if let errorMessage = bindableViewModel.errorMessage, bindableViewModel.items.isEmpty {
+            } else if let errorMessage = viewModel.errorMessage, viewModel.items.isEmpty {
                 ContentUnavailableView(
                     errorMessage,
                     systemImage: "exclamationmark.triangle.fill",
                     description: Text("common.errors.tryAgainLater"),
                 )
                 .symbolRenderingMode(.multicolor)
-            } else if bindableViewModel.items.isEmpty {
+            } else if viewModel.items.isEmpty {
                 ContentUnavailableView(
                     "library.browse.empty.title",
                     systemImage: "square.grid.2x2.fill",
@@ -52,72 +63,40 @@ struct CollectionDetailView: View {
         }
         .toolbar(.hidden, for: .tabBar)
         .task {
-            await bindableViewModel.load()
+            await viewModel.load()
         }
         .onAppear {
-            Task { await bindableViewModel.refreshIfNeeded() }
+            Task { await viewModel.refreshIfNeeded() }
         }
         .onChange(of: scenePhase) { _, newValue in
             guard newValue == .active else { return }
-            Task { await bindableViewModel.refreshIfNeeded() }
+            Task { await viewModel.refreshIfNeeded() }
         }
     }
 
-    private var headerSection: some View {
-        HStack(alignment: .top, spacing: 32) {
-            MediaImageView(
-                viewModel: MediaImageViewModel(
-                    services: mediaServices,
-                    artworkKind: .thumb,
-                    media: viewModel.collectionDisplayItem,
-                ),
-            )
-            .frame(width: 280, height: 420)
-            .mediaArtworkStyle(.largeDetail, borderColor: .white.opacity(0.08))
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text(viewModel.collection.title)
-                    .font(.tileTitle)
-                    .foregroundStyle(.textPrimary)
-
-                if let elementsCountText = viewModel.elementsCountText {
-                    Text(elementsCountText)
-                        .font(.facts)
-                        .foregroundStyle(.textSecondary)
-                }
-
-                if let yearsText = viewModel.yearsText {
-                    Text(yearsText)
-                        .font(.facts)
-                        .foregroundStyle(.textSecondary)
-                }
-
-                playButtonsRow
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var artwork: HeroArtwork? {
+        let collection = viewModel.collection
+        if let path = collection.artPath {
+            return HeroArtwork(path: path, owner: .collection(collection))
         }
-        .focusSection()
+        return viewModel.items.lazy.compactMap(\.playableItem).first.map {
+            HeroArtwork(media: $0, spoilerProtection: settingsManager.interface.spoilerProtection)
+        }
     }
 
-    private var playButtonsRow: some View {
-        HStack(spacing: 16) {
-            Button {
-                onPlay(viewModel.collection.id)
-            } label: {
-                Label("common.actions.play", systemImage: "play.fill")
-                    .font(.facts.weight(.semibold))
-                    .padding(.horizontal, 12)
-            }
-            .actionButtonStyle(.hero)
-
-            Button {
-                onShuffle(viewModel.collection.id)
-            } label: {
-                Label("common.actions.shuffle", systemImage: "shuffle")
-                    .font(.facts.weight(.semibold))
-                    .padding(.horizontal, 12)
-            }
-            .actionButtonStyle(.secondary)
-        }
+    private func headerModel(_ context: CardRailsHeaderContext) -> MediaSetHeaderModel {
+        let collection = viewModel.collection
+        let facts = [viewModel.elementsCountText, viewModel.yearsText].compactMap(\.self)
+        return MediaSetHeaderModel(
+            eyebrow: String(localized: "search.badge.collection"),
+            title: collection.title,
+            facts: facts.isEmpty ? nil : facts.joined(separator: " · "),
+            summary: collection.summary,
+            artwork: artwork,
+            canPlay: viewModel.isLoading || !viewModel.items.isEmpty,
+            environment: context.environment,
+            onPlay: { onPlay(collection.id) },
+            onShuffle: { onShuffle(collection.id) },
+        )
     }
 }

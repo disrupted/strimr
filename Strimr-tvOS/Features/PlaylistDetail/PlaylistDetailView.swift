@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 struct PlaylistDetailView: View {
-    @Environment(MediaServices.self) private var mediaServices
+    @Environment(SettingsManager.self) private var settingsManager
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State var viewModel: PlaylistDetailViewModel
@@ -30,28 +30,13 @@ struct PlaylistDetailView: View {
     var body: some View {
         @Bindable var bindableViewModel = viewModel
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 48) {
-                headerSection
-
-                if viewModel.entries.isEmpty {
-                    PlaylistEntriesPlaceholder(viewModel: viewModel)
-                        .focusSection()
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(viewModel.entries.enumerated()), id: \.element.id) { index, entry in
-                            PlaylistEntryRow(entry: entry, position: index + 1, lastPosition: viewModel.entries.count) {
-                                onPlayEntry(entry)
-                            }
-                            .contextMenu { entryMenu(entry) }
-                        }
-                    }
-                    .focusSection()
-                }
+        ZStack(alignment: .topLeading) {
+            if let artwork = viewModel.heroArtwork(spoilerProtection: settingsManager.interface.spoilerProtection) {
+                MediaHeroBackgroundView(artwork: artwork)
             }
-            .padding(.trailing, LayoutMetrics.pageMargin)
-            .padding(.top, 32)
-            .padding(.bottom, 48)
+
+            PlaylistScreen(viewModel: viewModel, makeActions: actions)
+                .ignoresSafeArea()
         }
         .toolbar(.hidden, for: .tabBar)
         .playlistNamePrompt(
@@ -82,88 +67,29 @@ struct PlaylistDetailView: View {
         }
     }
 
-    private var headerSection: some View {
-        HStack(alignment: .top, spacing: 32) {
-            MediaImageView(
-                viewModel: MediaImageViewModel(
-                    services: mediaServices,
-                    artworkKind: .thumb,
-                    media: viewModel.playlistDisplayItem,
-                ),
-            )
-            .frame(width: 280, height: 420)
-            .mediaArtworkStyle(.largeDetail, borderColor: .white.opacity(0.08))
+    private func actions(_ environment: EnvironmentValues) -> PlaylistScreenActions {
+        let id = viewModel.playlist.id
+        return PlaylistScreenActions(
+            environment: environment,
+            onPlay: { onPlay(id) },
+            onShuffle: { onShuffle(id) },
+            onPlayEntry: onPlayEntry,
+            onSelectMedia: onSelectMedia,
+            onRename: { isRenaming = true },
+            onDelete: { isConfirmingDeletion = true },
+        )
+    }
+}
 
-            VStack(alignment: .leading, spacing: 32) {
-                PlaylistHeaderDetails(viewModel: viewModel)
+private struct PlaylistScreen: UIViewControllerRepresentable {
+    let viewModel: PlaylistDetailViewModel
+    let makeActions: (EnvironmentValues) -> PlaylistScreenActions
 
-                playButtonsRow
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .focusSection()
+    func makeUIViewController(context _: Context) -> PlaylistController {
+        PlaylistController(viewModel: viewModel)
     }
 
-    private var playButtonsRow: some View {
-        HStack(spacing: 16) {
-            Button {
-                onPlay(viewModel.playlist.id)
-            } label: {
-                Label("common.actions.play", systemImage: "play.fill")
-                    .font(.facts.weight(.semibold))
-                    .padding(.horizontal, 12)
-            }
-            .actionButtonStyle(.hero)
-            .disabled(viewModel.entries.isEmpty)
-
-            Button {
-                onShuffle(viewModel.playlist.id)
-            } label: {
-                Label("common.actions.shuffle", systemImage: "shuffle")
-                    .font(.facts.weight(.semibold))
-                    .padding(.horizontal, 12)
-            }
-            .actionButtonStyle(.secondary)
-            .disabled(viewModel.entries.isEmpty)
-
-            if viewModel.canEdit {
-                Menu {
-                    PlaylistManagementMenuItems(
-                        isDisabled: !viewModel.canMutate,
-                        onRename: { isRenaming = true },
-                        onDelete: { isConfirmingDeletion = true },
-                    )
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.facts.weight(.semibold))
-                }
-                .actionButtonStyle(.secondary)
-                .accessibilityLabel(Text("common.actions.more"))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func entryMenu(_ entry: PlaylistEntry) -> some View {
-        Button("playlist.actions.playFromHere", systemImage: "play.fill") {
-            onPlayEntry(entry)
-        }
-        Button("playlist.actions.showDetails", systemImage: "info.circle") {
-            onSelectMedia(entry.media)
-        }
-        if viewModel.canEdit {
-            Button("playlist.actions.moveUp", systemImage: "arrow.up") {
-                Task { await viewModel.move(entry, by: -1) }
-            }
-            .disabled(!viewModel.canMove(entry, by: -1))
-            Button("playlist.actions.moveDown", systemImage: "arrow.down") {
-                Task { await viewModel.move(entry, by: 1) }
-            }
-            .disabled(!viewModel.canMove(entry, by: 1))
-            Button("playlist.actions.remove", systemImage: "minus.circle", role: .destructive) {
-                Task { await viewModel.remove(entry) }
-            }
-            .disabled(!viewModel.canMutate)
-        }
+    func updateUIViewController(_ controller: PlaylistController, context: Context) {
+        controller.actions = makeActions(context.environment)
     }
 }
