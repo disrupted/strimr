@@ -75,9 +75,6 @@ struct CardRails: View {
     var topFade: CGFloat = 0
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-    /// Room above the rows for a header drawn over them, which follows the scrolling through `scroll`.
-    var headerHeight: CGFloat = 0
-    var scroll: CardScroll?
     var header: CardRailsHeader?
     let onSelect: (MediaDisplayItem) -> Void
 
@@ -108,10 +105,8 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
         controller.topFade = rails.topFade
         controller.rowSpacing = rails.rowSpacing
         controller.insets = rails.insets
-        controller.scroll = rails.scroll
         controller.setHeader(rails.header)
         controller.update(
-            headerHeight: rails.headerHeight,
             rails: rails.rails,
             isLoading: rails.isLoading,
             showsLabels: interface?.showsCardLabels ?? true,
@@ -184,7 +179,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
 
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-    var scroll: CardScroll?
 
     private var railsByID: [String: CardRail] = [:]
     private var mediaByRail: [String: [String: MediaDisplayItem]] = [:]
@@ -192,7 +186,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
     private var revealed: [String: String] = [:]
     private var items: [Section: [Item]] = [:]
     private var revisions: [Section: Int] = [:]
-    private var headerHeight: CGFloat = 0
     private var showsLabels = true
     private var posterScale: CGFloat = 1
     private var lastFocused: [Section: Item] = [:]
@@ -297,15 +290,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         }
     }
 
-    func update(headerHeight: CGFloat, rails: [CardRail], isLoading: Bool, showsLabels: Bool, posterScale: CGFloat) {
+    func update(rails: [CardRail], isLoading: Bool, showsLabels: Bool, posterScale: CGFloat) {
         loadViewIfNeeded()
-        updateHeader(height: headerHeight)
         let restyled = showsLabels != self.showsLabels || posterScale != self.posterScale
         self.showsLabels = showsLabels
         self.posterScale = posterScale
 
         var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
-        if self.headerHeight > 0 || headerController != nil {
+        if headerController != nil {
             snapshot.appendSections([.header])
             snapshot.appendItems([.header])
         }
@@ -405,19 +397,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         dataSource.apply(snapshot, animatingDifferences: false)
     }
 
-    // MARK: Header
-
-    private func updateHeader(height: CGFloat) {
-        let height = height.rounded(.up)
-        guard height != headerHeight else { return }
-        headerHeight = height
-        collectionView.collectionViewLayout.invalidateLayout()
-    }
-
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        scroll?.update(from: scrollView)
-    }
-
     // MARK: Layout
 
     private func rail(in section: Section?) -> CardRail? {
@@ -458,9 +437,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
             guard let self else { return nil }
             let section = dataSource.sectionIdentifier(for: index)
             if section == .header {
-                return fullWidthSection(
-                    height: headerController == nil ? .absolute(max(1, headerHeight)) : .estimated(700),
-                )
+                return fullWidthSection(height: .estimated(700))
             }
             return railSection(for: section, isFirst: index == 0)
         }
@@ -767,14 +744,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         select(item)
     }
 
-    func collectionView(
-        _ collectionView: UICollectionView,
-        shouldUpdateFocusIn context: UICollectionViewFocusUpdateContext,
-    ) -> Bool {
-        guard headerHeight > 0, rowCell(containing: context.previouslyFocusedView) == nil else { return true }
-        return !CardScroll.isSidewaysMoveFromHeader(context, into: collectionView)
-    }
-
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         focusedSection = rowCell(containing: context.nextFocusedView)?.section
@@ -782,11 +751,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, Car
         let isInRows = focusedSection != nil
         if hidesTabBar, let tabBarController, tabBarController.isTabBarHidden != isInRows {
             tabBarController.setTabBarHidden(isInRows, animated: true)
-        }
-        if !isInRows, headerHeight > 0, context.focusHeading.contains(.up),
-           rowCell(containing: context.previouslyFocusedView) != nil
-        {
-            CardScroll.revealTop(of: collectionView)
         }
     }
 

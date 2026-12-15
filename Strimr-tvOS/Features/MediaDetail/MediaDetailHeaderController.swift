@@ -92,6 +92,7 @@ final class MediaDetailHeaderController: UIViewController {
     private lazy var pillRow = UIStackView(arrangedSubviews: [versionPill, audioPill, subtitlePill, editionsPill])
     private var seasonButtons: [(season: MediaItem, button: SeasonButton)] = []
     private var shownPlayProgress: Double?
+    private let summaryGuide = UIFocusGuide()
     private var playColor: UIColor?
     private var playColorKey: String?
 
@@ -189,7 +190,13 @@ final class MediaDetailHeaderController: UIViewController {
         stack.spacing = 32
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
+        view.addLayoutGuide(summaryGuide)
+        summaryGuide.preferredFocusEnvironments = [hero]
         NSLayoutConstraint.activate([
+            summaryGuide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            summaryGuide.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            summaryGuide.topAnchor.constraint(equalTo: hero.bottomAnchor),
+            summaryGuide.bottomAnchor.constraint(equalTo: actionRow.topAnchor),
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
@@ -545,6 +552,9 @@ final class MediaDetailHeaderController: UIViewController {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        // The nearest button below the summary is not Play; the way back up still reaches the summary.
+        let isInHero = context.nextFocusedView?.isDescendant(of: hero) ?? false
+        summaryGuide.preferredFocusEnvironments = isInHero ? [playButton] : [hero]
         let next = seasonButtons.first { $0.button === context.nextFocusedView }
         let previous = seasonButtons.first { $0.button === context.previouslyFocusedView }
         if let next {

@@ -121,6 +121,10 @@ final class MediaDetailHeroView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        [summary]
+    }
+
     /// Fades out and back in when the item changes, so the outgoing and incoming text never overlap.
     func show(_ content: MediaDetailHeroContent, services: MediaServices?) {
         self.services = services
