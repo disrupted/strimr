@@ -157,7 +157,7 @@ final class HomeController: UIViewController {
             returnGuide.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             returnGuide.topAnchor.constraint(equalTo: actions.bottomAnchor),
             returnGuide.bottomAnchor.constraint(equalTo: rails.view.topAnchor),
-            pageBackGuide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            pageBackGuide.widthAnchor.constraint(equalToConstant: 16),
             pageBackGuide.trailingAnchor.constraint(equalTo: actions.leadingAnchor),
             pageBackGuide.topAnchor.constraint(equalTo: actions.topAnchor),
             pageBackGuide.bottomAnchor.constraint(equalTo: actions.bottomAnchor),
@@ -280,7 +280,8 @@ final class HomeController: UIViewController {
         setShowcase(showcased != nil, animated: wasShowcase != nil && view.window != nil)
 
         let pages = hero.slides.count > 1
-        pageBackGuide.isEnabled = pages && showcased != nil
+        // A refused move opens the sidebar, so beside a sidebar the move back is left to it.
+        pageBackGuide.isEnabled = pages && showcased != nil && interface?.tabBarPlacement != .sidebar
         pageForwardGuide.isEnabled = pages && showcased != nil
         updateAutoAdvance(isOn: pages && showcased != nil && model.autoAdvances)
         pageIndicator.isHidden = !pages
