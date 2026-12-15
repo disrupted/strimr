@@ -15,7 +15,7 @@ struct HomeScreenModel {
 }
 
 /// The home screen: a hero that showcases featured titles, or follows the focused card, pinned above the rows.
-final class HomeController: UIViewController {
+final class HomeController: UIViewController, UIPageControlTimerProgressDelegate {
     private static let autoAdvanceInterval: TimeInterval = 8
     private static let showcaseRowsTop: CGFloat = 0.85
     private static let actionsHeight: CGFloat = 150
@@ -24,11 +24,6 @@ final class HomeController: UIViewController {
     private static let modeDuration: TimeInterval = 0.45
     private static let pagingPause: TimeInterval = 0.3
     private static let topFade: CGFloat = 48
-
-    private struct AutoAdvanceKey: Equatable {
-        var slide: MediaIdentity?
-        var isOn: Bool
-    }
 
     var model: HomeScreenModel? {
         didSet {
@@ -45,7 +40,7 @@ final class HomeController: UIViewController {
     private let detailsButton = UIButton(configuration: HeroButtonStyle.muted(symbol: "info.circle"))
     private lazy var actions = UIStackView(arrangedSubviews: [playButton, detailsButton])
     private let actionsMask = UIView()
-    private let pageIndicator = HeroPageIndicatorView()
+    private let pageControl = UIPageControl()
     private let messageLabel = UILabel()
     private let entryGuide = UIFocusGuide()
     private let returnGuide = UIFocusGuide()
@@ -57,9 +52,6 @@ final class HomeController: UIViewController {
 
     private var playables: [MediaItem] = []
     private var isShowcase: Bool?
-    private var autoAdvanceKey: AutoAdvanceKey?
-    private var autoAdvanceTask: Task<Void, Never>?
-    private var autoAdvanceStartedAt: Date?
     private var isFocusInActions = false
     private var lastPageRequestAt = Date.distantPast
     private var buttonFocusedAt = Date.distantPast
@@ -107,7 +99,10 @@ final class HomeController: UIViewController {
         actionsMask.backgroundColor = .black
         actions.mask = actionsMask
         messageLabel.font = .systemFont(ofSize: 24)
-        for view in [actions, pageIndicator, messageLabel] {
+        pageControl.hidesForSinglePage = true
+        // Shows the page only; paging is a move on the hero buttons.
+        pageControl.isUserInteractionEnabled = false
+        for view in [actions, pageControl, messageLabel] {
             view.translatesAutoresizingMaskIntoConstraints = false
             self.view.addSubview(view)
         }
@@ -134,8 +129,8 @@ final class HomeController: UIViewController {
             actions.topAnchor.constraint(equalTo: rails.view.topAnchor, constant: -Self.actionsHeight),
             playButton.heightAnchor.constraint(equalToConstant: HeroButtonStyle.height),
             detailsButton.heightAnchor.constraint(equalToConstant: HeroButtonStyle.height),
-            pageIndicator.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
-            pageIndicator.topAnchor.constraint(equalTo: actions.bottomAnchor, constant: 24),
+            pageControl.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
+            pageControl.topAnchor.constraint(equalTo: actions.bottomAnchor, constant: 24),
 
             showcaseText.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
             showcaseText.widthAnchor.constraint(equalTo: safeArea.widthAnchor, multiplier: Self.textWidth),
@@ -283,15 +278,18 @@ final class HomeController: UIViewController {
         // A refused move opens the sidebar, so beside a sidebar the move back is left to it.
         pageBackGuide.isEnabled = pages && showcased != nil && interface?.tabBarPlacement != .sidebar
         pageForwardGuide.isEnabled = pages && showcased != nil
+        // Setting either restarts the timer of the current page, even to the same value.
+        if pageControl.numberOfPages != hero.slides.count {
+            pageControl.numberOfPages = hero.slides.count
+        }
+        if pageControl.currentPage != hero.currentIndex {
+            pageControl.currentPage = hero.currentIndex
+        }
         // Paused while a button has focus, so the title does not change while someone reads it.
-        updateAutoAdvance(isOn: pages && showcased != nil && model.autoAdvances && !isFocusInActions)
-        pageIndicator.isHidden = !pages
-        pageIndicator.show(
-            index: hero.currentIndex,
-            count: hero.slides.count,
-            autoAdvanceStartedAt: autoAdvanceStartedAt,
-            interval: Self.autoAdvanceInterval,
-        )
+        setAutoAdvances(pages && showcased != nil && model.autoAdvances && !isFocusInActions)
+        if let timer = pageControl.progress as? UIPageControlTimerProgress, !timer.isRunning {
+            timer.resumeTimer()
+        }
         prefetchNextBackdrop()
     }
 
@@ -333,7 +331,7 @@ final class HomeController: UIViewController {
             self.showcaseText.transform = isShowcase ? .identity : CGAffineTransform(translationX: 0, y: -40)
             self.browsingText.alpha = isShowcase ? 0 : 1
             self.actionsMask.alpha = isShowcase ? 1 : 0
-            self.pageIndicator.alpha = isShowcase ? 1 : 0
+            self.pageControl.alpha = isShowcase ? 1 : 0
             self.view.layoutIfNeeded()
         }
         guard animated, !UIAccessibility.isReduceMotionEnabled else {
@@ -363,19 +361,23 @@ final class HomeController: UIViewController {
         }
     }
 
-    private func updateAutoAdvance(isOn: Bool) {
-        let key = AutoAdvanceKey(slide: hero.currentSlide?.id, isOn: isOn)
-        guard key != autoAdvanceKey else { return }
-        autoAdvanceKey = key
-        autoAdvanceTask?.cancel()
-        autoAdvanceTask = nil
-        autoAdvanceStartedAt = isOn ? Date() : nil
-        guard isOn else { return }
-        autoAdvanceTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.autoAdvanceInterval))
-            guard !Task.isCancelled else { return }
-            self?.showSlide(by: 1)
+    /// Without a timer the page control shows plain dots, so a paused hero does not look about to advance.
+    private func setAutoAdvances(_ isOn: Bool) {
+        guard isOn != (pageControl.progress != nil) else { return }
+        guard isOn else {
+            pageControl.progress = nil
+            return
         }
+        let timer = UIPageControlTimerProgress(preferredDuration: Self.autoAdvanceInterval)
+        timer.resetsToInitialPageAfterEnd = true
+        timer.delegate = self
+        pageControl.progress = timer
+    }
+
+    /// Refusing stops the timer; the next update resumes it on the page the hero state picked.
+    func pageControlTimerProgress(_: UIPageControlTimerProgress, shouldAdvanceToPage _: Int) -> Bool {
+        showSlide(by: 1)
+        return false
     }
 
     private func prefetchNextBackdrop() {
