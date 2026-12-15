@@ -61,7 +61,6 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         self.hero = hero
         super.init(nibName: nil, bundle: nil)
         rails.snapsToRows = true
-        rails.hidesTabBar = true
         rails.topFade = Self.topFade
         rails.insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: LayoutMetrics.pageMargin)
     }
@@ -267,7 +266,11 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
                 playButton.configuration?.baseBackgroundColor = color
             }
         }
-        actions.isHidden = slide == nil
+        // A hidden stack view still lets its buttons take focus.
+        for button in [playButton, detailsButton] {
+            button.isHidden = slide == nil
+        }
+        updateEntryGuides()
 
         messageLabel.text = model.message?.text
         messageLabel.textColor = model.message?.isError == true ? .systemRed : UIColor(white: 1, alpha: 0.65)
@@ -275,6 +278,8 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
 
         setShowcase(showcased != nil, animated: wasShowcase != nil && view.window != nil)
 
+        // Without a hero nothing above the rows takes focus, so the tab bar has to stay reachable.
+        rails.hidesTabBar = slide != nil
         let pages = hero.slides.count > 1
         // A refused move opens the sidebar, so beside a sidebar the move back is left to it.
         pageBackGuide.isEnabled = pages && showcased != nil && interface?.tabBarPlacement != .sidebar
@@ -441,21 +446,26 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         return nil
     }
 
+    /// Both lead to Play, which would trap focus on the buttons while they have it.
+    private func updateEntryGuides() {
+        let isEnabled = hero.currentSlide != nil && !isFocusInActions
+        entryGuide.isEnabled = isEnabled
+        returnGuide.isEnabled = isEnabled
+    }
+
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         let isInActions = context.nextFocusedView?.isDescendant(of: actions) ?? false
-        // Both lead to Play, which would trap focus on the buttons.
-        entryGuide.isEnabled = !isInActions
-        returnGuide.isEnabled = !isInActions
+        if isInActions != isFocusInActions {
+            isFocusInActions = isInActions
+            updateEntryGuides()
+            setNeedsUpdateProperties()
+        }
         if isInActions {
             buttonFocusedAt = Date()
             setMode(.showcase)
         } else if context.nextFocusedView?.isDescendant(of: rails.view) == true {
             setMode(.browsing)
-        }
-        if isInActions != isFocusInActions {
-            isFocusInActions = isInActions
-            setNeedsUpdateProperties()
         }
     }
 }
