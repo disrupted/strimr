@@ -27,7 +27,6 @@ final class HomeController: UIViewController {
 
     private struct AutoAdvanceKey: Equatable {
         var slide: MediaIdentity?
-        var restart: Int
         var isOn: Bool
     }
 
@@ -61,7 +60,7 @@ final class HomeController: UIViewController {
     private var autoAdvanceKey: AutoAdvanceKey?
     private var autoAdvanceTask: Task<Void, Never>?
     private var autoAdvanceStartedAt: Date?
-    private var autoAdvanceRestart = 0
+    private var isFocusInActions = false
     private var lastPageRequestAt = Date.distantPast
     private var buttonFocusedAt = Date.distantPast
     private var prefetchedSlide: MediaIdentity?
@@ -284,7 +283,8 @@ final class HomeController: UIViewController {
         // A refused move opens the sidebar, so beside a sidebar the move back is left to it.
         pageBackGuide.isEnabled = pages && showcased != nil && interface?.tabBarPlacement != .sidebar
         pageForwardGuide.isEnabled = pages && showcased != nil
-        updateAutoAdvance(isOn: pages && showcased != nil && model.autoAdvances)
+        // Paused while a button has focus, so the title does not change while someone reads it.
+        updateAutoAdvance(isOn: pages && showcased != nil && model.autoAdvances && !isFocusInActions)
         pageIndicator.isHidden = !pages
         pageIndicator.show(
             index: hero.currentIndex,
@@ -354,7 +354,6 @@ final class HomeController: UIViewController {
         withAnimation(Motion.animation(Motion.crossfade, reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
             hero.showSlide(at: hero.currentIndex + offset)
         }
-        autoAdvanceRestart += 1
         setNeedsUpdateProperties()
     }
 
@@ -365,7 +364,7 @@ final class HomeController: UIViewController {
     }
 
     private func updateAutoAdvance(isOn: Bool) {
-        let key = AutoAdvanceKey(slide: hero.currentSlide?.id, restart: autoAdvanceRestart, isOn: isOn)
+        let key = AutoAdvanceKey(slide: hero.currentSlide?.id, isOn: isOn)
         guard key != autoAdvanceKey else { return }
         autoAdvanceKey = key
         autoAdvanceTask?.cancel()
@@ -432,20 +431,17 @@ final class HomeController: UIViewController {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         let isInActions = context.nextFocusedView?.isDescendant(of: actions) ?? false
-        let wasInActions = context.previouslyFocusedView?.isDescendant(of: actions) ?? false
         // Both lead to Play, which would trap focus on the buttons.
         entryGuide.isEnabled = !isInActions
         returnGuide.isEnabled = !isInActions
         if isInActions {
+            buttonFocusedAt = Date()
             setMode(.showcase)
         } else if context.nextFocusedView?.isDescendant(of: rails.view) == true {
             setMode(.browsing)
         }
-        if isInActions {
-            buttonFocusedAt = Date()
-        }
-        if isInActions || wasInActions {
-            autoAdvanceRestart += 1
+        if isInActions != isFocusInActions {
+            isFocusInActions = isInActions
             setNeedsUpdateProperties()
         }
     }
