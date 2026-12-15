@@ -56,6 +56,27 @@ nonisolated enum HeroBackdropRenderer {
         }
     }
 
+    /// The cover's color at the leading edge about half way down, where a page header sits. Only the two leading
+    /// glows reach there.
+    static func headerColor(glowColors: [UIColor], background: UIColor, isRightToLeft: Bool) -> UIColor {
+        guard glowColors.count == 4 else { return background }
+        let top = toned(glowColors[isRightToLeft ? 1 : 0])
+        let bottom = toned(glowColors[isRightToLeft ? 2 : 3])
+        return mix([(bottom, 0.6), (top, 0.25), (background, 0.15)])
+    }
+
+    private static func mix(_ parts: [(color: UIColor, share: CGFloat)]) -> UIColor {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        for part in parts {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            part.color.getRed(&r, green: &g, blue: &b, alpha: nil)
+            red += r * part.share
+            green += g * part.share
+            blue += b * part.share
+        }
+        return UIColor(red: red, green: green, blue: blue, alpha: 1)
+    }
+
     private static func brightness(of color: UIColor) -> CGFloat {
         var brightness: CGFloat = 0
         color.getHue(nil, saturation: nil, brightness: &brightness, alpha: nil)
