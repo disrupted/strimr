@@ -9,6 +9,7 @@ struct PlaylistScreenActions {
     var onSelectMedia: (MediaDisplayItem) -> Void
     var onRename: () -> Void
     var onDelete: () -> Void
+    var onHeaderScroll: (_ progress: CGFloat, _ duration: TimeInterval) -> Void
 }
 
 extension PlaylistDetailViewModel {
@@ -38,7 +39,6 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
     private let viewModel: PlaylistDetailViewModel
     private let header = MediaSetHeaderController()
     private var entriesByID: [String: PlaylistEntry] = [:]
-    private var positions: [String: Int] = [:]
     private var isFocusInHeader = false
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
     private lazy var dataSource = makeDataSource()
@@ -121,30 +121,19 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
                 changed.append(.entry(entry.id))
             }
         }
-        let newPositions = Dictionary(uniqueKeysWithValues: rows.enumerated().compactMap { index, row in
-            if case let .entry(id) = row {
-                (id, index + 1)
-            } else {
-                nil
-            }
-        })
-        for (id, position) in newPositions where positions[id] != nil && positions[id] != position {
-            changed.append(.entry(id))
-        }
         entriesByID = entries
-        positions = newPositions
         snapshot.appendItems(rows.isEmpty ? [.message] : rows, toSection: .entries)
         if rows.isEmpty, dataSource.snapshot().itemIdentifiers.contains(.message) {
             changed.append(.message)
         }
-        snapshot.reconfigureItems(Array(Set(changed)))
+        snapshot.reconfigureItems(changed)
         dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     // MARK: Layout
 
     private func makeLayout() -> UICollectionViewLayout {
-        UICollectionViewCompositionalLayout { [weak self] index, environment in
+        UICollectionViewCompositionalLayout { [weak self] index, _ in
             guard let self else { return nil }
             if dataSource.sectionIdentifier(for: index) == .header {
                 return Self.fullWidthSection(height: .estimated(600))
@@ -154,10 +143,9 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
                 section.contentInsets.top = 32
                 return section
             }
-            var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
-            configuration.backgroundColor = .clear
-            let section = NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
-            section.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 0, bottom: 60, trailing: 0)
+            let section = Self.fullWidthSection(height: .absolute(PlaylistEntryCell.artworkSize.height))
+            section.interGroupSpacing = 56
+            section.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 0, bottom: 80, trailing: 0)
             return section
         }
     }
@@ -187,12 +175,7 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
         }
         let entryCell = UICollectionView.CellRegistration<PlaylistEntryCell, Row> { [weak self] cell, _, row in
             guard let self, case let .entry(id) = row, let entry = entriesByID[id] else { return }
-            cell.configure(
-                entry: entry,
-                position: positions[id] ?? 0,
-                lastPosition: entriesByID.count,
-                context: context(for: entry.media),
-            )
+            cell.configure(entry: entry, context: context(for: entry.media))
         }
         let messageCell = UICollectionView.CellRegistration<UICollectionViewCell, Row> { [weak self] cell, _, _ in
             cell.contentConfiguration = self?.messageConfiguration()
@@ -327,6 +310,12 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
         }
     }
 
+    func scrollViewDidScroll(_: UIScrollView) {
+        actions?.onHeaderScroll(
+            CardScroll.headerScrollProgress(in: collectionView), UIView.inheritedAnimationDuration,
+        )
+    }
+
     func scrollViewWillEndDragging(
         _ scrollView: UIScrollView,
         withVelocity _: CGPoint,
@@ -334,24 +323,129 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
     ) {
         if isFocusInHeader {
             targetContentOffset.pointee.y = -scrollView.adjustedContentInset.top
+            return
+        }
+        let focused = UIFocusSystem.focusSystem(for: collectionView)?.focusedItem as? UICollectionViewCell
+        targetContentOffset.pointee.y = CardScroll.headerSnappedOffset(
+            targetContentOffset.pointee.y,
+            in: collectionView,
+            focusedFrame: focused?.frame,
+            headerBottomPadding: MediaSetHeaderController.bottomPadding,
+        )
+    }
+}
+
+private struct PlaylistEntryText {
+    var eyebrow: String?
+    var title: String
+    var detail: String?
+
+    init(media: MediaDisplayItem, spoilerProtection: SpoilerProtectionLevel) {
+        title = media.displayTitle(spoilerProtection: spoilerProtection)
+        let item = media.playableItem
+        let duration = item?.duration.flatMap { $0 >= 60 ? $0.mediaDurationText() : nil }
+        if item?.type == .episode {
+            eyebrow = item?.grandparentTitle
+            detail = [item?.tertiaryLabel, duration].compactMap(\.self).joined(separator: " · ")
+        } else {
+            detail = [item?.year.map(String.init), duration].compactMap(\.self).joined(separator: " · ")
+        }
+        if detail?.isEmpty == true {
+            detail = nil
         }
     }
 }
 
-private final class PlaylistEntryCell: UICollectionViewListCell {
-    static let artworkSize = CGSize(width: 240, height: 135)
+private enum PlaylistArtwork {
+    static let placeholderColor = UIColor(white: 0.12, alpha: 1)
 
-    private let positionLabel = UILabel()
+    static func images(
+        for media: MediaDisplayItem,
+        size: CGSize,
+        context: MediaCardCell.Context,
+    ) async -> CardArtworkRenderer.Images? {
+        guard let artwork = await MediaCardCell.image(for: media, context: context) else { return nil }
+        let showsBadges = context.settings?.interface.showsWatchStatusBadges ?? true
+        let status = CardArtworkStatus(
+            progress: media.viewProgressPercentage.map { min(max($0 / 100, 0), 1) },
+            remaining: CardArtworkStatus.remainingText(
+                duration: media.playableItem?.duration,
+                viewOffset: media.playableItem?.viewOffset,
+            ),
+            watched: showsBadges && media.isFullyWatched,
+        )
+        guard !status.isEmpty else { return CardArtworkRenderer.Images(resting: artwork, focused: artwork) }
+        return await Task.detached(priority: .userInitiated) {
+            CardArtworkRenderer.images(artwork, size: size, scale: context.scale, status: status)
+        }.value
+    }
+
+    static func key(for media: MediaDisplayItem) -> String {
+        "\(media.id)-\(media.viewProgressPercentage ?? -1)-\(media.isFullyWatched)"
+    }
+
+    static func placeholder(size: CGSize) -> UIImage {
+        UIGraphicsImageRenderer(size: size).image { context in
+            placeholderColor.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+}
+
+private final class PlaylistEntryCell: UICollectionViewCell {
+    static let artworkSize = MediaCardCell.Style.artSize(width: CardRailsController.episodeWidth, shape: .episode)
+    private static let placeholder = PlaylistArtwork.placeholder(size: artworkSize)
+
+    private static let eyebrowFont = UIFont.systemFont(ofSize: 24, weight: .medium)
+    private static let titleFont = UIFont.systemFont(ofSize: 38, weight: .semibold)
+    private static let detailFont = UIFont.systemFont(ofSize: 24, weight: .regular)
+
+    private let imageView = UIImageView()
+    private let eyebrowLabel = UILabel()
+    private let titleLabel = UILabel()
+    private let detailLabel = UILabel()
+    private let textStack = UIStackView()
+    private var images: CardArtworkRenderer.Images?
     private var loadTask: Task<Void, Never>?
     private var loadedKey: String?
-    private var image: UIImage?
-    private var title = ""
-    private var subtitle: String?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        positionLabel.font = .monospacedDigitSystemFont(ofSize: 24, weight: .regular)
-        positionLabel.textAlignment = .natural
+        clipsToBounds = false
+        contentView.clipsToBounds = false
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        imageView.adjustsImageWhenAncestorFocused = true
+        imageView.contentMode = .scaleAspectFill
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+
+        eyebrowLabel.font = Self.eyebrowFont
+        eyebrowLabel.textColor = UIColor(white: 1, alpha: 0.6)
+        titleLabel.font = Self.titleFont
+        titleLabel.numberOfLines = 2
+        detailLabel.font = Self.detailFont
+        detailLabel.textColor = UIColor(white: 1, alpha: 0.5)
+        for label in [eyebrowLabel, titleLabel, detailLabel] {
+            textStack.addArrangedSubview(label)
+        }
+        textStack.axis = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 8
+        textStack.setCustomSpacing(14, after: titleLabel)
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+
+        contentView.addSubview(imageView)
+        contentView.addSubview(textStack)
+        NSLayoutConstraint.activate([
+            imageView.widthAnchor.constraint(equalToConstant: Self.artworkSize.width),
+            imageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            imageView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            textStack.leadingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: 40),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor),
+            textStack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+        ])
+        setFocused(false)
     }
 
     @available(*, unavailable)
@@ -364,70 +458,53 @@ private final class PlaylistEntryCell: UICollectionViewListCell {
         loadTask?.cancel()
         loadTask = nil
         loadedKey = nil
-        image = nil
+        images = nil
     }
 
-    func configure(entry: PlaylistEntry, position: Int, lastPosition: Int, context: MediaCardCell.Context) {
+    func configure(entry: PlaylistEntry, context: MediaCardCell.Context) {
         let media = entry.media
-        let spoilerProtection = context.settings?.interface.spoilerProtection ?? .off
-        title = media.displayTitle(spoilerProtection: spoilerProtection)
-        subtitle = [media.listSubtitle, media.listMetadataLine].compactMap(\.self).joined(separator: "\n")
-        positionLabel.text = position.formatted()
-        let widest = lastPosition.formatted() as NSString
-        let width = ceil(widest.size(withAttributes: [.font: positionLabel.font as Any]).width)
-        accessories = [.customView(configuration: .init(
-            customView: positionLabel,
-            placement: .leading(),
-            reservedLayoutWidth: .custom(width),
-        ))]
-        accessibilityLabel = [position.formatted(), title, media.listSubtitle].compactMap(\.self)
-            .joined(separator: ", ")
-        load(media: media, context: context)
-        setNeedsUpdateConfiguration()
-    }
+        let text = PlaylistEntryText(
+            media: media,
+            spoilerProtection: context.settings?.interface.spoilerProtection ?? .off,
+        )
+        eyebrowLabel.text = text.eyebrow
+        eyebrowLabel.isHidden = text.eyebrow == nil
+        titleLabel.text = text.title
+        detailLabel.text = text.detail
+        detailLabel.isHidden = text.detail == nil
+        accessibilityLabel = [text.eyebrow, text.title, text.detail].compactMap(\.self).joined(separator: ", ")
 
-    private func load(media: MediaDisplayItem, context: MediaCardCell.Context) {
-        let key = "\(media.id)-\(media.viewProgressPercentage ?? -1)-\(media.isFullyWatched)"
+        let key = PlaylistArtwork.key(for: media)
         guard key != loadedKey else { return }
         loadedKey = key
         loadTask?.cancel()
-        image = nil
-        let showsBadges = context.settings?.interface.showsWatchStatusBadges ?? true
-        let status = CardArtworkStatus(
-            progress: media.viewProgressPercentage.map { min(max($0 / 100, 0), 1) },
-            watched: showsBadges && media.isFullyWatched,
-        )
-        let size = Self.artworkSize
+        images = nil
+        imageView.image = Self.placeholder
         loadTask = Task { [weak self] in
-            guard let artwork = await MediaCardCell.image(for: media, context: context) else { return }
-            let rendered = status.isEmpty ? artwork : await Task.detached(priority: .userInitiated) {
-                CardArtworkRenderer.images(artwork, size: size, scale: context.scale, status: status).resting
-            }.value
-            guard !Task.isCancelled, let self, loadedKey == key else { return }
-            image = rendered
-            setNeedsUpdateConfiguration()
+            let images = await PlaylistArtwork.images(for: media, size: Self.artworkSize, context: context)
+            guard !Task.isCancelled, let self, loadedKey == key, let images else { return }
+            self.images = images
+            imageView.image = isFocused ? images.focused : images.resting
         }
     }
 
-    override func updateConfiguration(using state: UICellConfigurationState) {
-        var content = UIListContentConfiguration.subtitleCell().updated(for: state)
-        content.text = title
-        content.textProperties.numberOfLines = 2
-        content.secondaryText = subtitle
-        content.secondaryTextProperties.numberOfLines = 2
-        content.image = image ?? Self.placeholder
-        content.imageProperties.reservedLayoutSize = Self.artworkSize
-        content.imageProperties.maximumSize = Self.artworkSize
-        content.imageProperties.cornerRadius = 12
-        content.imageToTextPadding = 32
-        content.directionalLayoutMargins.top = 16
-        content.directionalLayoutMargins.bottom = 16
-        contentConfiguration = content
-        positionLabel.textColor = content.secondaryTextProperties.resolvedColor()
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        let isFocused = isFocused
+        layer.zPosition = isFocused ? 1 : 0
+        if let images {
+            imageView.image = isFocused ? images.focused : images.resting
+        }
+        coordinator.addCoordinatedAnimations { [self] in
+            setFocused(isFocused)
+        }
     }
 
-    private static let placeholder = UIGraphicsImageRenderer(size: artworkSize).image { context in
-        UIColor(white: 0.12, alpha: 1).setFill()
-        context.fill(CGRect(origin: .zero, size: artworkSize))
+    private func setFocused(_ isFocused: Bool) {
+        let lift = (imageView.focusedFrameGuide.layoutFrame.width - imageView.bounds.width) / 2
+        let shift = isFocused ? max(lift, imageView.bounds.width * 0.05) : 0
+        let direction: CGFloat = effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1
+        textStack.transform = CGAffineTransform(translationX: shift * direction, y: 0)
+        titleLabel.textColor = UIColor(white: 1, alpha: isFocused ? 1 : 0.85)
     }
 }

@@ -6,6 +6,7 @@ struct PlaylistDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State var viewModel: PlaylistDetailViewModel
+    @State private var backdropFade = HeaderScrollFade()
     @State private var isRenaming = false
     @State private var isConfirmingDeletion = false
     let onSelectMedia: (MediaDisplayItem) -> Void
@@ -32,7 +33,7 @@ struct PlaylistDetailView: View {
 
         ZStack(alignment: .topLeading) {
             if let artwork = viewModel.heroArtwork(spoilerProtection: settingsManager.interface.spoilerProtection) {
-                MediaHeroBackgroundView(artwork: artwork)
+                MediaHeroBackgroundView(artwork: artwork, scrollFade: backdropFade)
             }
 
             PlaylistScreen(viewModel: viewModel, makeActions: actions)
@@ -77,6 +78,7 @@ struct PlaylistDetailView: View {
             onSelectMedia: onSelectMedia,
             onRename: { isRenaming = true },
             onDelete: { isConfirmingDeletion = true },
+            onHeaderScroll: backdropFade.update,
         )
     }
 }

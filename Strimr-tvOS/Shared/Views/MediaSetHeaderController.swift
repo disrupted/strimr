@@ -16,6 +16,7 @@ struct MediaSetHeaderModel {
 }
 
 final class MediaSetHeaderController: UIViewController {
+    static let bottomPadding: CGFloat = 28
     private static let heroWidth: CGFloat = 0.6
 
     var model: MediaSetHeaderModel? {
@@ -59,7 +60,7 @@ final class MediaSetHeaderController: UIViewController {
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28),
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -Self.bottomPadding),
             hero.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
             playButton.heightAnchor.constraint(equalToConstant: HeroButtonStyle.height),
         ])

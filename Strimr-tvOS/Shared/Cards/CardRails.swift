@@ -94,6 +94,7 @@ struct CardRails: View {
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     var header: CardRailsHeader?
     var grid: CardRailsGrid?
+    var onHeaderScroll: ((_ progress: CGFloat, _ duration: TimeInterval) -> Void)?
     let onSelect: (MediaDisplayItem) -> Void
 
     @State private var menu = MediaCardMenuController()
@@ -123,6 +124,7 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
         controller.topFade = rails.topFade
         controller.rowSpacing = rails.rowSpacing
         controller.insets = rails.insets
+        controller.onHeaderScroll = rails.onHeaderScroll
         controller.setHeader(rails.header)
         controller.update(
             rails: rails.rails,
@@ -210,6 +212,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     var onFocusRegionChange: ((CardRailsFocusRegion) -> Void)?
+    var onHeaderScroll: ((_ progress: CGFloat, _ duration: TimeInterval) -> Void)?
     /// Height the rows have while they are browsed; the grid header starts below it, leaving only the divider in view.
     var browsingHeight: CGFloat? {
         didSet {
@@ -569,7 +572,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
     }
 
-    private static let episodeWidth: CGFloat = 460
+    static let episodeWidth: CGFloat = 460
     private static let episodeSpacing: CGFloat = 36
 
     private func style(for shape: MediaCardCell.Shape) -> MediaCardCell.Style {
@@ -1078,6 +1081,11 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
     }
 
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === collectionView, headerController != nil, let onHeaderScroll else { return }
+        onHeaderScroll(CardScroll.headerScrollProgress(in: collectionView), UIView.inheritedAnimationDuration)
+    }
+
     // MARK: Row snapping
 
     /// Focus scrolling asks for its target here on tvOS: every move lands on the top of the focused row, title
@@ -1093,6 +1101,15 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
         if gridHeaderController == nil, headerController != nil, (focusedGridIndex ?? .max) < gridColumnCount {
             targetContentOffset.pointee.y = -scrollView.adjustedContentInset.top
+            return
+        }
+        if gridHeaderController == nil, headerController != nil, focusRegion == .grid {
+            targetContentOffset.pointee.y = CardScroll.headerSnappedOffset(
+                targetContentOffset.pointee.y,
+                in: collectionView,
+                focusedFrame: nil,
+                headerBottomPadding: MediaSetHeaderController.bottomPadding,
+            )
             return
         }
         // The controls stay in view above the first line of cards; further down the grid scrolls on its own.

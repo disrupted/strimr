@@ -7,6 +7,7 @@ struct HeroBackdrop {
 
 struct HeroBackdropView<Key: Equatable>: View {
     let key: Key
+    var artworkOpacity: Double = 1
     let load: () async -> HeroBackdrop
 
     @Environment(\.layoutDirection) private var layoutDirection
@@ -63,6 +64,7 @@ struct HeroBackdropView<Key: Equatable>: View {
                 height: screenSize.height * HeroBackdropRenderer.artworkShare,
             )
             .clipped()
+            .opacity(artworkOpacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .ignoresSafeArea()
 

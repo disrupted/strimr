@@ -51,20 +51,23 @@ struct MediaHeroBackgroundView: View {
 
     private let media: MediaItem?
     private let fixedArtwork: HeroArtwork?
+    private var scrollFade: HeaderScrollFade?
 
     init(media: MediaItem) {
         self.media = media
         fixedArtwork = nil
     }
 
-    init(artwork: HeroArtwork) {
+    init(artwork: HeroArtwork, scrollFade: HeaderScrollFade? = nil) {
         media = nil
         fixedArtwork = artwork
+        self.scrollFade = scrollFade
     }
 
     var body: some View {
         HeroBackdropView(
             key: "\(artwork?.key ?? "none")-\(settingsManager.interface.spoilerProtection.rawValue)",
+            artworkOpacity: scrollFade?.artworkOpacity ?? 1,
             load: loadBackdrop,
         )
     }

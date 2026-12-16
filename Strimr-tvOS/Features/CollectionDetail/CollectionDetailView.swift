@@ -5,6 +5,7 @@ struct CollectionDetailView: View {
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(\.scenePhase) private var scenePhase
     @State var viewModel: CollectionDetailViewModel
+    @State private var backdropFade = HeaderScrollFade()
     let onSelectMedia: (MediaDisplayItem) -> Void
     let onPlay: (String) -> Void
     let onShuffle: (String) -> Void
@@ -24,7 +25,7 @@ struct CollectionDetailView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let artwork {
-                MediaHeroBackgroundView(artwork: artwork)
+                MediaHeroBackgroundView(artwork: artwork, scrollFade: backdropFade)
             }
 
             CardRails(
@@ -40,6 +41,7 @@ struct CollectionDetailView: View {
                     isLoading: viewModel.isLoading,
                     targetCardWidth: settingsManager.interface.posterSize.gridCardWidth,
                 ),
+                onHeaderScroll: backdropFade.update,
                 onSelect: onSelectMedia,
             )
         }
