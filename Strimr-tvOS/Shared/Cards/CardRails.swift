@@ -251,6 +251,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     )
     private lazy var dataSource = makeDataSource()
 
+    var scrollView: UIScrollView {
+        collectionView
+    }
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         headerController.map { [$0, collectionView] } ?? [collectionView]
     }

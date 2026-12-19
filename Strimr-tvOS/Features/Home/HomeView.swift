@@ -43,8 +43,13 @@ struct HomeView: View {
             }
         }
         .mediaCardMenuPresentation(menu)
-        .taskPresentation(item: $copyChoice, style: .contextual) { choice in
-            MediaSourceSelectionView(title: "media.copySelection.title", sources: choice.sources) { source in
+        .uiKitPresentation(item: $copyChoice) { [mediaCardActions] choice, environment in
+            MediaSourcePanel.make(
+                title: String(localized: "media.copySelection.title"),
+                sources: choice.sources,
+                registry: environment[ServerRegistry.self],
+                libraryStore: environment[LibraryStore.self],
+            ) { source in
                 if let item = source.media.playableItem {
                     mediaCardActions?.play(item, false)
                 }

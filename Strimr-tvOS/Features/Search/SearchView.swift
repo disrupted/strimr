@@ -4,7 +4,8 @@ import SwiftUI
 struct SearchView: View {
     @State var viewModel: SearchViewModel
     let onSelectMedia: (SearchResultSource) -> Void
-    @State private var selectedResult: MergedSearchResult?
+    @State private var menu = MediaCardMenuController()
+    @State private var request: SearchRequestToken?
     @Environment(DeepLinkRouter.self) private var deepLinkRouter: DeepLinkRouter?
 
     init(
@@ -16,112 +17,34 @@ struct SearchView: View {
     }
 
     var body: some View {
-        @Bindable var bindableViewModel = viewModel
-
         ZStack {
             Color("Background").ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    filterPills()
-                    resultsContent()
-                    SearchUnavailableServersNote(names: viewModel.unavailableServerNames)
-                }
-            }
+            SearchScreen(viewModel: viewModel, menu: menu, request: request, onSelect: onSelectMedia)
+                .ignoresSafeArea()
         }
-        .searchable(text: $bindableViewModel.query, prompt: "search.prompt")
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .onChange(of: bindableViewModel.query) { _, _ in
-            viewModel.queryDidChange()
-        }
-        .onSubmit(of: .search) {
-            viewModel.submitSearch()
-        }
-        .onChange(of: deepLinkRouter?.searchRequest, initial: true) { _, request in
-            guard let request else { return }
+        .mediaCardMenuPresentation(menu)
+        .onChange(of: deepLinkRouter?.searchRequest, initial: true) { _, searchRequest in
+            guard let searchRequest else { return }
             deepLinkRouter?.searchRequest = nil
-            viewModel.query = request.query
-            viewModel.submitSearch()
-        }
-        .taskPresentation(item: $selectedResult, style: .contextual) { result in
-            MediaSourceSelectionView(
-                title: "search.serverSelection.title",
-                sources: result.sourcesByQuality,
-                onSelect: onSelectMedia,
-            )
+            request = SearchRequestToken(query: searchRequest.query)
         }
     }
+}
 
-    @ViewBuilder
-    private func resultsContent() -> some View {
-        if !viewModel.hasQuery {
-            ContentUnavailableView(
-                "search.empty.title",
-                systemImage: "magnifyingglass",
-                description: Text("search.empty.description"),
-            )
-            .frame(maxWidth: .infinity)
-        } else if viewModel.isLoading {
-            ProgressView("search.loading")
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
-        } else if let error = viewModel.errorMessage {
-            Label(error, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 4)
-        } else if viewModel.filteredItems.isEmpty {
-            ContentUnavailableView(
-                "search.noResults.title",
-                systemImage: "film.stack.fill",
-                description: Text("search.noResults.description"),
-            )
-            .frame(maxWidth: .infinity)
-        } else {
-            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 48) {
-                ForEach(viewModel.filteredItems) { result in
-                    card(for: result)
-                }
-            }
-        }
+private struct SearchScreen: UIViewControllerRepresentable {
+    let viewModel: SearchViewModel
+    let menu: MediaCardMenuController
+    let request: SearchRequestToken?
+    let onSelect: (SearchResultSource) -> Void
+
+    func makeUIViewController(context _: Context) -> SearchController {
+        SearchController(viewModel: viewModel)
     }
 
-    private func card(for result: MergedSearchResult) -> some View {
-        SearchResultCard(result: result) {
-            select(result)
-        }
-    }
-
-    private func select(_ result: MergedSearchResult) {
-        if result.sources.count == 1 {
-            onSelectMedia(result.primarySource)
-        } else {
-            selectedResult = result
-        }
-    }
-
-    private func filterPills() -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: LayoutMetrics.chipSpacing) {
-                ForEach(SearchFilter.allCases) { filter in
-                    FilterChip(
-                        title: filter.title,
-                        systemImage: filter.systemImageName,
-                        isSelected: viewModel.activeFilters.contains(filter),
-                    ) {
-                        viewModel.toggleFilter(filter)
-                    }
-                }
-            }
-            .padding(.vertical, 32)
-        }
-    }
-
-    private var gridColumns: [GridItem] {
-        [
-            GridItem(.flexible(minimum: 320), spacing: 48),
-            GridItem(.flexible(minimum: 320), spacing: 48),
-        ]
+    func updateUIViewController(_ controller: SearchController, context: Context) {
+        controller.environment = context.environment
+        controller.menu = menu
+        controller.onSelect = onSelect
+        controller.apply(request)
     }
 }
