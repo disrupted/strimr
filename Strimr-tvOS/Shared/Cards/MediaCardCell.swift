@@ -321,6 +321,54 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         }
     }
 
+    func configure(explore item: ExploreItem, context: Context) {
+        media = nil
+        let style = context.style
+        setShape(style.shape)
+        caption.isHidden = !style.showsLabels
+        overlay.isHidden = false
+        let year = item.year.map(String.init)
+        caption.configure(layout: .media, title: item.title, secondary: year, tertiary: nil)
+        caption.setFocused(isFocused, lift: focusedLift)
+        let status = CardArtworkStatus(label: item.seerrStatus.flatMap {
+            Self.label(for: $0, isDownloading: item.seerrMedia?.mediaInfo?.isDownloading ?? false)
+        })
+        accessibilityLabel = [item.title, year, status.label].compactMap(\.self).joined(separator: ", ")
+        accessibilityValue = nil
+        let url = Self.artworkURL(of: item, shape: style.shape)
+        load(
+            key: "explore-\(item.id)-\(url?.absoluteString ?? "")-\(style.artSize.width)x\(style.artSize.height)",
+            status: status,
+            context: context,
+            missingArtwork: item.kind.mediaKind,
+        ) {
+            await Self.image(explore: item, context: context)
+        }
+    }
+
+    static func image(explore item: ExploreItem, context: Context) async -> UIImage? {
+        guard let url = artworkURL(of: item, shape: context.style.shape),
+              let pixelSize = ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
+        else { return nil }
+        return await ArtworkResourceView.uiImage(for: .url(url), pixelSize: pixelSize)
+    }
+
+    private static func artworkURL(of item: ExploreItem, shape: Shape) -> URL? {
+        shape == .portrait ? item.posterURL : item.backdropURL ?? item.posterURL
+    }
+
+    static func label(for status: SeerrMediaStatus, isDownloading: Bool) -> String? {
+        switch status {
+        case .available: String(localized: "seerr.media.availability.available")
+        case .partiallyAvailable: String(localized: "seerr.media.availability.partiallyAvailable")
+        case .processing where isDownloading: String(localized: "seerr.media.availability.processing")
+        case .processing: String(localized: "seerr.media.availability.requested")
+        case .pending: String(localized: "seerr.media.availability.pending")
+        case .blacklisted, .deleted: String(localized: "seerr.media.availability.unavailable")
+        case .unknown: nil
+        }
+    }
+
     private static func progress(of media: MediaDisplayItem) -> Double? {
         media.viewProgressPercentage.map { min(max($0 / 100, 0), 1) }
     }
