@@ -147,7 +147,7 @@ struct PlayerSegmentedTimelineRail: View {
         .accessibilityHidden(true)
     }
 
-    private var effectiveDuration: Double {
+    var effectiveDuration: Double {
         if let duration, duration.isFinite, duration > 0 {
             return duration
         }
@@ -158,7 +158,7 @@ struct PlayerSegmentedTimelineRail: View {
         return max(knownExtent, 1)
     }
 
-    private func segmentRects(width: CGFloat, duration: Double) -> [CGRect] {
+    func segmentRects(width: CGFloat, duration: Double) -> [CGRect] {
         let usableWidth = max(width - horizontalInset * 2, 0)
         guard usableWidth > 0 else { return [] }
 
@@ -222,7 +222,7 @@ struct PlayerSegmentedTimelineRail: View {
         }
     }
 
-    private func skipSegmentSpans(width: CGFloat) -> [ClosedRange<CGFloat>] {
+    func skipSegmentSpans(width: CGFloat) -> [ClosedRange<CGFloat>] {
         guard let knownDuration = duration, knownDuration.isFinite, knownDuration > 0, !skipSegments.isEmpty else {
             return []
         }
@@ -234,7 +234,7 @@ struct PlayerSegmentedTimelineRail: View {
             }
     }
 
-    private func timelineX(for time: Double, width: CGFloat, duration: Double) -> CGFloat {
+    func timelineX(for time: Double, width: CGFloat, duration: Double) -> CGFloat {
         let usableWidth = max(width - horizontalInset * 2, 0)
         let safeTime = time.isFinite ? time : 0
         let progress = CGFloat(min(max(safeTime / duration, 0), 1))

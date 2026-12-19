@@ -32,7 +32,7 @@ enum PlayerSessionAlert: Equatable {
 
 @MainActor
 @Observable
-final class PlayerSession {
+final class PlayerSession: ChangeObserving {
     private(set) var viewModel: PlayerViewModel
     let playerController = PlayerController()
     let sleepTimer = SleepTimer()
@@ -202,19 +202,7 @@ final class PlayerSession {
         _ value: @escaping @MainActor (PlayerSession) -> Value,
         onChange: @escaping @MainActor (PlayerSession, Value) -> Void,
     ) {
-        let values = Observations { @MainActor [weak self] in self.map(value) }
-        observers.append(Task { [weak self] in
-            var previous: Value?
-            var isFirst = true
-            for await current in values {
-                guard let self, let current else { return }
-                if isFirst ? initial : previous != current {
-                    onChange(self, current)
-                }
-                previous = current
-                isFirst = false
-            }
-        })
+        observers.append(observeChanges(initial: initial, of: value, perform: onChange))
     }
 
     private func startPlaybackIfNeeded(url: URL?) {
@@ -424,6 +412,8 @@ final class PlayerSession {
         activePlaybackURL = nil
         viewModel = next
         await viewModel.load()
+        // The observer misses a URL equal to the previous item's.
+        startPlaybackIfNeeded(url: viewModel.playbackURL)
     }
 
     private func startPlayback(for activity: StrimrWatchActivity) async {

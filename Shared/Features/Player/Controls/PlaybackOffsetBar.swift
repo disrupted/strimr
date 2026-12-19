@@ -338,6 +338,7 @@ struct PlaybackOffsetStepper: View {
             }
         }
         #if os(tvOS)
+        .defaultFocus($focusedControl, prefersInitialFocus ? .fineIncrease : nil)
         .onAppear {
             guard prefersInitialFocus else { return }
             DispatchQueue.main.async { focusedControl = .fineIncrease }

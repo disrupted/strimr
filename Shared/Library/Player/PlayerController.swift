@@ -1450,6 +1450,18 @@ struct ExternalSubtitleRegistrationError: LocalizedError {
     }
 }
 
+#if os(tvOS)
+    extension PlayerController {
+        func bind(view: AetherPlayerView) {
+            engine.bind(view: view)
+        }
+
+        func unbind(view: AetherPlayerView) {
+            engine.unbind(view: view)
+        }
+    }
+#endif
+
 struct PlayerSurfaceView: View {
     let controller: PlayerController
     var zoomScale = 1.0

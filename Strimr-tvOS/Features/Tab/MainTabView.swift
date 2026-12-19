@@ -282,11 +282,7 @@ struct MainTabView: View {
         .handlesDeepLinks(navigator: coordinator)
         .publishesAppEntryPoints(homeViewModel: homeViewModel)
         .uiKitPresentation(item: playerPresentation) { presentation, environment in
-            PlayerHostController(
-                rootView: player(for: presentation),
-                environment: environment,
-                onUnhandledBack: { closePlayer(presentation) },
-            )
+            player(for: presentation, environment: environment)
         }
     }
 
@@ -306,7 +302,7 @@ struct MainTabView: View {
         }
     }
 
-    private func player(for presentation: PlayerPresentation) -> some View {
+    private func player(for presentation: PlayerPresentation, environment: EnvironmentValues) -> PlayerViewController {
         let viewModel = switch presentation.content {
         case let .queue(queue):
             PlayerViewModel(
@@ -325,8 +321,11 @@ struct MainTabView: View {
             sessionManager: sessionManager,
             onClose: { closePlayer(presentation) },
         )
-        return PlayerWrapper(session: session)
-            .environment(presentation.services)
+        return PlayerViewController(
+            chrome: PlayerChrome(session: session, settingsManager: settingsManager),
+            services: presentation.services,
+            environment: environment,
+        )
     }
 
     /// Only the server of the item that was played is reloaded, to update Reprendre and Next Up.

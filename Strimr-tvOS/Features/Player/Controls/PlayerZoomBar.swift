@@ -41,6 +41,7 @@ struct PlayerZoomBar: View {
         .padding(.vertical, 24)
         .videoOverlayGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .environment(\.colorScheme, .dark)
+        .defaultFocus($focusedControl, .fineIncrease)
         .onAppear {
             DispatchQueue.main.async { focusedControl = .fineIncrease }
         }
