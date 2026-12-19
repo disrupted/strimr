@@ -55,41 +55,8 @@ struct ExploreDetailView: View {
     }
 
     #if os(tvOS)
-        /// Laid out like the Seerr page: the backdrop fills the screen and the sections scroll over it.
         private var catalogPage: some View {
-            GeometryReader { proxy in
-                ZStack {
-                    ExploreHeroBackgroundView(item: viewModel.item)
-
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 32) {
-                            ExploreHeroContentView(item: viewModel.item)
-                                .frame(maxWidth: proxy.size.width * 0.60, alignment: .leading)
-
-                            HStack(spacing: 16) {
-                                ExploreWatchlistButton(viewModel: viewModel)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .focusSection()
-
-                            ExploreLibrarySection(viewModel: viewModel, onSelectCopy: onSelectCopy)
-                                .padding(.trailing, LayoutMetrics.pageMargin)
-
-                            if !viewModel.related.isEmpty {
-                                MediaHubSection(title: String(localized: "explore.detail.related")) {
-                                    ExploreCarousel(
-                                        items: viewModel.related,
-                                        showsLabels: settingsManager.interface.showsCardLabels,
-                                        onSelect: onSelectItem,
-                                    )
-                                }
-                            }
-                        }
-                        .padding(.bottom, 32)
-                    }
-                }
-            }
-            .toolbar(.hidden, for: .tabBar)
+            ExploreCatalogView(viewModel: viewModel, onSelectItem: onSelectItem, onSelectCopy: onSelectCopy)
         }
     #else
         private var catalogPage: some View {
