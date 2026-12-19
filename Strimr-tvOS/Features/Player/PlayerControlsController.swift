@@ -47,13 +47,13 @@ final class PlayerControlsController: UIViewController {
     private let tabsRow = UIStackView()
     private var tabButtons: [PlayerInfoTab: UIButton] = [:]
     private let tabContainer = UIView()
-    private var tabContent: UIHostingController<AnyView>?
+    private var tabContent: UIViewController?
     private var shownTab: PlayerInfoTab?
 
     private(set) var selectedTab = PlayerInfoTab.info
     private var lastFocusedButton: UIView?
     private var handledButtonFocusRequest = 0
-    private var focusTarget: UIView?
+    private var focusTarget: (any UIFocusEnvironment)?
     private var focusFailureObserver: NSObjectProtocol?
     private let buttonsGuide = UIFocusGuide()
     private let belowButtonsGuide = UIFocusGuide()
@@ -389,22 +389,22 @@ final class PlayerControlsController: UIViewController {
         guard shownTab != tab || tabContent == nil else { return }
         removeTabContent()
         shownTab = tab
-        let host = UIHostingController(rootView: AnyView(
-            PlayerTabContentView(chrome: chrome, tab: tab).environment(\.self, environment),
-        ))
-        host.view.backgroundColor = .clear
-        host.sizingOptions = []
-        addChild(host)
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        tabContainer.addSubview(host.view)
+        let content: UIViewController = switch tab {
+        case .info: PlayerInfoTabController(chrome: chrome, environment: environment)
+        case .chapters: PlayerCardRowController(chrome: chrome, environment: environment, kind: .chapters)
+        case .queue: PlayerCardRowController(chrome: chrome, environment: environment, kind: .queue)
+        }
+        addChild(content)
+        content.view.translatesAutoresizingMaskIntoConstraints = false
+        tabContainer.addSubview(content.view)
         NSLayoutConstraint.activate([
-            host.view.leadingAnchor.constraint(equalTo: tabContainer.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: tabContainer.trailingAnchor),
-            host.view.topAnchor.constraint(equalTo: tabContainer.topAnchor),
-            host.view.bottomAnchor.constraint(equalTo: tabContainer.bottomAnchor),
+            content.view.leadingAnchor.constraint(equalTo: tabContainer.leadingAnchor),
+            content.view.trailingAnchor.constraint(equalTo: tabContainer.trailingAnchor),
+            content.view.topAnchor.constraint(equalTo: tabContainer.topAnchor),
+            content.view.bottomAnchor.constraint(equalTo: tabContainer.bottomAnchor),
         ])
-        host.didMove(toParent: self)
-        tabContent = host
+        content.didMove(toParent: self)
+        tabContent = content
     }
 
     private func removeTabContent() {
@@ -451,7 +451,7 @@ final class PlayerControlsController: UIViewController {
         return false
     }
 
-    private func moveFocus(to target: UIView) {
+    private func moveFocus(to target: any UIFocusEnvironment) {
         focusTarget = target
         setNeedsFocusUpdate()
         updateFocusIfNeeded()
@@ -466,10 +466,20 @@ final class PlayerControlsController: UIViewController {
         return tabButtons.values.contains { $0 === previous }
     }
 
-    /// Nothing above the open tabs can take the focus, so going up closes them.
+    /// Nothing above the open tabs can take the focus, so going up closes them. Below, the content may sit off to
+    /// the side, such as the info tab's button.
     private func focusMovementDidFail(_ context: UIFocusUpdateContext) {
         if isLeavingTabsUpward(context) {
             chrome.setTabsPresented(false)
+        } else if chrome.isShowingTabs, context.focusHeading.contains(.down), let content = tabContent,
+                  let previous = context.previouslyFocusedView, tabButtons.values.contains(where: { $0 === previous })
+        {
+            moveFocus(to: content)
+        } else if chrome.isShowingTabs, context.focusHeading.contains(.up), let content = tabContent,
+                  let previous = context.previouslyFocusedView, previous.isDescendant(of: content.view),
+                  let tab = tabButtons[selectedTab]
+        {
+            moveFocus(to: tab)
         }
     }
 
@@ -478,12 +488,12 @@ final class PlayerControlsController: UIViewController {
             chrome.setTabsPresented(false)
             return false
         }
-        // Entering the tab content through its host lets SwiftUI apply its default focus, such as the current chapter.
-        if let host = tabContent?.view, context.focusHeading.contains(.down),
-           let previous = context.previouslyFocusedView, !previous.isDescendant(of: host),
-           context.nextFocusedView?.isDescendant(of: host) == true
+        // Entering the tab content through its controller lands on its preferred card, such as the current chapter.
+        if let content = tabContent, context.focusHeading.contains(.down),
+           let previous = context.previouslyFocusedView, !previous.isDescendant(of: content.view),
+           context.nextFocusedView?.isDescendant(of: content.view) == true
         {
-            DispatchQueue.main.async { [weak self] in self?.moveFocus(to: host) }
+            DispatchQueue.main.async { [weak self] in self?.moveFocus(to: content) }
             return false
         }
         return super.shouldUpdateFocus(in: context)

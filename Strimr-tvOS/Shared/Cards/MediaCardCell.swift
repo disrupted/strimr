@@ -53,6 +53,15 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         var badge: String?
     }
 
+    /// A card for a moment of the playing item, such as a chapter.
+    struct Still: Hashable {
+        let id: String
+        var title: String
+        var detail: String?
+        var artworkPath: String?
+        var badge: String?
+    }
+
     struct Style: Equatable {
         var shape = Shape.portrait
         var cardWidth: CGFloat
@@ -193,7 +202,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     }
 
     /// A nil `media` shows the placeholder of an item that is still loading.
-    func configure(media: MediaDisplayItem?, context: Context) {
+    func configure(media: MediaDisplayItem?, context: Context, badge: String? = nil) {
         self.media = media
         let style = context.style
         setShape(style.shape)
@@ -222,12 +231,14 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
             )
         } ?? false
         let showsBadges = interface?.showsWatchStatusBadges ?? true
+        let progress = badge == nil ? Self.progress(of: media) : nil
         let status = CardArtworkStatus(
-            progress: Self.progress(of: media),
+            progress: progress,
             remaining: CardArtworkStatus.remainingText(
                 duration: media.playableItem?.duration,
                 viewOffset: media.playableItem?.viewOffset,
             ),
+            label: badge,
             watched: showsBadges && media.isFullyWatched,
             unwatchedCount: showsBadges ? media.remainingUnwatchedLeaves : nil,
             hidesSpoiler: hidesSpoiler,
@@ -343,6 +354,25 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
             missingArtwork: item.kind.mediaKind,
         ) {
             await Self.image(explore: item, context: context)
+        }
+    }
+
+    func configure(still: Still, context: Context) {
+        media = nil
+        setShape(context.style.shape)
+        caption.isHidden = false
+        overlay.isHidden = false
+        caption.configure(layout: .media, title: still.title, secondary: still.detail, tertiary: nil)
+        caption.setFocused(isFocused, lift: focusedLift)
+        accessibilityValue = nil
+        let path = still.artworkPath
+        load(
+            key: "still-\(still.id)-\(path ?? "")-\(context.style.artSize.width)",
+            status: CardArtworkStatus(label: still.badge),
+            context: context,
+            missingArtwork: .episode,
+        ) {
+            await Self.image(path: path, context: context)
         }
     }
 
