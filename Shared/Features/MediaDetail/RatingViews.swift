@@ -165,103 +165,6 @@ struct RatingStarsView: View {
     }
 #endif
 
-#if os(tvOS)
-    /// Side panel where left and right change the rating by half a star; Select or Menu closes it.
-    struct RatingPanelView: View {
-        @Environment(\.dismiss) private var dismiss
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        let editor: RatingEditor
-
-        private enum Field: Hashable {
-            case stars
-            case clear
-        }
-
-        @FocusState private var focus: Field?
-        @State private var isShown = false
-
-        var body: some View {
-            ZStack {
-                Color.overlayScrim
-                    .ignoresSafeArea()
-                    .opacity(isShown ? 1 : 0)
-                TVContextPanelView {
-                    VStack(alignment: .leading, spacing: 32) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("media.rating.title")
-                                .font(.sectionTitle)
-                                .foregroundStyle(.textPrimary)
-                            Text(editor.item.title)
-                                .font(.facts)
-                                .foregroundStyle(.textSecondary)
-                                .lineLimit(2)
-                        }
-
-                        stars
-
-                        Text(verbatim: UserRating.accessibilityValue(editor.value))
-                            .font(.facts)
-                            .foregroundStyle(.textSecondary)
-
-                        Button {
-                            editor.clear()
-                            focus = .stars
-                        } label: {
-                            Text("media.rating.clear")
-                        }
-                        .actionButtonStyle(.secondary)
-                        .focused($focus, equals: .clear)
-                        .disabled(editor.value == 0)
-                        .focusSection()
-
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .offset(x: isShown ? 0 : 160)
-                .opacity(isShown ? 1 : 0)
-            }
-            .presentationBackground(.clear)
-            .defaultFocus($focus, .stars)
-            .onExitCommand { dismiss() }
-            .onAppear {
-                withAnimation(Motion.animation(Motion.panel, reduceMotion: reduceMotion)) {
-                    isShown = true
-                }
-            }
-            .onDisappear { editor.finish() }
-        }
-
-        private var stars: some View {
-            RatingStarsView(value: editor.value, starSize: 64, spacing: 20)
-                .padding(24)
-                .cardFocusStyle(isFocused: focus == .stars)
-                .focusable()
-                .focused($focus, equals: .stars)
-                .focusEffectDisabled()
-                .onMoveCommand { direction in
-                    switch direction {
-                    case .left: editor.decrement()
-                    case .right: editor.increment()
-                    default: break
-                    }
-                }
-                .onTapGesture { dismiss() }
-                .accessibilityElement()
-                .accessibilityLabel(Text("media.rating.title"))
-                .accessibilityValue(Text(verbatim: UserRating.accessibilityValue(editor.value)))
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: editor.increment()
-                    case .decrement: editor.decrement()
-                    @unknown default: break
-                    }
-                }
-                .focusSection()
-        }
-    }
-#endif
-
 extension View {
     /// Shows the rating control for `editor`: a compact sheet on iOS, a popover on macOS, a side panel on tvOS.
     func ratingPresentation(_ editor: Binding<RatingEditor?>) -> some View {
@@ -270,7 +173,7 @@ extension View {
         #elseif os(macOS)
             popover(item: editor, arrowEdge: .bottom) { RatingEditorView(editor: $0) }
         #else
-            fullScreenCover(item: editor) { RatingPanelView(editor: $0) }
+            uiKitPresentation(item: editor) { editor, _ in RatingPanelController.panel(for: editor) }
         #endif
     }
 }

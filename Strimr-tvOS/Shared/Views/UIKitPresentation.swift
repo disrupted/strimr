@@ -48,6 +48,11 @@ private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable
             binding.wrappedValue = nil
         }
         coordinator.presented = (id, controller)
-        presenter.present(controller, animated: true)
+        // A custom presentation restores focus only within its presenter, which must hold the focused view.
+        var source = presenter.view.window?.rootViewController ?? presenter
+        while let presented = source.presentedViewController, !presented.isBeingDismissed {
+            source = presented
+        }
+        source.present(controller, animated: true)
     }
 }
