@@ -111,10 +111,9 @@ struct MainTabView: View {
 
             Tab("tabs.libraries", systemImage: "rectangle.stack.fill", value: MainCoordinator.Tab.library) {
                 NavigationStack(path: coordinator.pathBinding(for: .library)) {
-                    LibraryView(
-                        viewModel: libraryViewModel,
-                        onSelectMedia: coordinator.showMediaDetail,
-                    )
+                    LibraryView(viewModel: libraryViewModel) { library in
+                        coordinator.libraryPath.append(library)
+                    }
                     .navigationDestination(for: Library.self) { library in
                         ServerScopedView(server: library.server) { _ in
                             LibraryDetailView(

@@ -1,0 +1,515 @@
+import SwiftUI
+import UIKit
+
+final class LibrariesController: UIViewController, UICollectionViewDelegate {
+    private nonisolated enum Section: Hashable {
+        case visible
+        case hiddenHeader
+        case hidden
+    }
+
+    private nonisolated enum Item: Hashable {
+        case library(String)
+        case hiddenHeader
+    }
+
+    fileprivate struct TileContent: Equatable {
+        var title: String
+        var symbol: String
+        var caption: String?
+        var artworkKeys: [String]
+        var isHidden: Bool
+    }
+
+    private static let spacing = LayoutMetrics.libraryTileSpacing
+    private static let columns = 3
+
+    var manageController: LibraryManageController?
+    var onSelect: ((Library) -> Void)?
+
+    private let viewModel: LibraryViewModel
+    private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
+    private lazy var dataSource = makeDataSource()
+    private var libraries: [String: Library] = [:]
+    private var contents: [String: TileContent] = [:]
+    private var isHiddenExpanded = false
+    private var previewRequests: Set<String> = []
+
+    init(viewModel: LibraryViewModel) {
+        self.viewModel = viewModel
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        [collectionView]
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        collectionView.backgroundColor = .clear
+        collectionView.clipsToBounds = false
+        collectionView.remembersLastFocusedIndexPath = true
+        collectionView.delegate = self
+        collectionView.frame = view.bounds
+        collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(collectionView)
+        Task { [viewModel] in await viewModel.load() }
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        var controller: UIViewController? = self
+        while let current = controller, !(current is UITabBarController) {
+            current.setContentScrollView(collectionView)
+            controller = current.parent
+        }
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let visible = viewModel.visibleLibraries
+        let hidden = viewModel.hiddenLibraries
+        var newLibraries: [String: Library] = [:]
+        var newContents: [String: TileContent] = [:]
+        var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
+        func append(_ libraries: [Library], to section: Section) {
+            snapshot.appendSections([section])
+            for library in libraries {
+                let id = library.identity.stableKey
+                guard newLibraries.updateValue(library, forKey: id) == nil else { continue }
+                newContents[id] = TileContent(
+                    title: library.title,
+                    symbol: library.iconName,
+                    caption: viewModel.caption(for: library),
+                    artworkKeys: viewModel.artworks(for: library).map(Self.key),
+                    isHidden: section == .hidden,
+                )
+                snapshot.appendItems([.library(id)], toSection: section)
+            }
+        }
+        append(visible, to: .visible)
+        if !hidden.isEmpty {
+            snapshot.appendSections([.hiddenHeader])
+            snapshot.appendItems([.hiddenHeader])
+            if isHiddenExpanded {
+                append(hidden, to: .hidden)
+            }
+        }
+        var changed = newContents.keys.filter { contents[$0] != nil && contents[$0] != newContents[$0] }
+            .map(Item.library)
+        if !hidden.isEmpty {
+            changed.append(.hiddenHeader)
+            collectionView.collectionViewLayout.invalidateLayout()
+        }
+        libraries = newLibraries
+        contents = newContents
+        snapshot.reconfigureItems(changed.filter { snapshot.indexOfItem($0) != nil })
+        dataSource.apply(snapshot, animatingDifferences: false)
+        contentUnavailableConfiguration = message(isEmpty: viewModel.libraries.isEmpty)
+    }
+
+    private static func key(_ artwork: ArtworkResource) -> String {
+        switch artwork {
+        case let .url(url): url.absoluteString
+        case let .data(data): "data-\(data.count)-\(data.hashValue)"
+        }
+    }
+
+    private func message(isEmpty: Bool) -> UIContentUnavailableConfiguration? {
+        guard isEmpty else { return nil }
+        if viewModel.isLoading {
+            var configuration = UIContentUnavailableConfiguration.loading()
+            configuration.text = String(localized: "library.loading")
+            return configuration
+        }
+        var configuration = UIContentUnavailableConfiguration.empty()
+        if let error = viewModel.errorMessage {
+            configuration.image = UIImage(systemName: "exclamationmark.triangle.fill")
+            configuration.text = error
+            configuration.secondaryText = String(localized: "library.error.description")
+        } else {
+            configuration.image = UIImage(systemName: "rectangle.stack.fill")
+            configuration.text = String(localized: "library.empty.title")
+            configuration.secondaryText = String(localized: "library.empty.description")
+        }
+        return configuration
+    }
+
+    // MARK: Layout
+
+    private func makeLayout() -> UICollectionViewLayout {
+        UICollectionViewCompositionalLayout { [weak self] index, environment in
+            guard let self else { return nil }
+            return dataSource.sectionIdentifier(for: index) == .hiddenHeader
+                ? headerSection()
+                : gridSection(width: environment.container.effectiveContentSize.width)
+        }
+    }
+
+    private func gridSection(width: CGFloat) -> NSCollectionLayoutSection {
+        let columns = CGFloat(Self.columns)
+        let tileWidth = ((width - Self.spacing * (columns - 1)) / columns).rounded(.down)
+        let height = (tileWidth * 9 / 16).rounded()
+        let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(
+            widthDimension: .absolute(tileWidth),
+            heightDimension: .absolute(height),
+        ))
+        let group = NSCollectionLayoutGroup.horizontal(
+            layoutSize: NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1),
+                heightDimension: .absolute(height),
+            ),
+            repeatingSubitem: item,
+            count: Self.columns,
+        )
+        group.interItemSpacing = .fixed(Self.spacing)
+        let section = NSCollectionLayoutSection(group: group)
+        section.interGroupSpacing = Self.spacing
+        section.contentInsets = NSDirectionalEdgeInsets(
+            top: LayoutMetrics.railVerticalInset, leading: 0, bottom: LayoutMetrics.railVerticalInset, trailing: 0,
+        )
+        return section
+    }
+
+    private func headerSection() -> NSCollectionLayoutSection {
+        let padding = HiddenLibrariesHeaderCell.padding
+        let attributes: [NSAttributedString.Key: Any] = [.font: HiddenLibrariesHeaderCell.font]
+        let title = (String(localized: "library.hidden.title") as NSString).size(withAttributes: attributes)
+        let count = (hiddenCount as NSString).size(withAttributes: attributes)
+        let width = title.width + HiddenLibrariesHeaderCell.spacing + count.width + padding.leading + padding.trailing
+        let size = NSCollectionLayoutSize(
+            widthDimension: .absolute(width.rounded(.up) + 4),
+            heightDimension: .absolute((title.height + padding.top + padding.bottom).rounded(.up)),
+        )
+        let section = NSCollectionLayoutSection(group: .horizontal(
+            layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)],
+        ))
+        section.contentInsets = NSDirectionalEdgeInsets(top: 32, leading: -padding.leading, bottom: 0, trailing: 0)
+        return section
+    }
+
+    private var hiddenCount: String {
+        viewModel.hiddenLibraries.count.formatted()
+    }
+
+    // MARK: Cells
+
+    private func makeDataSource() -> UICollectionViewDiffableDataSource<Section, Item> {
+        let tile = UICollectionView.CellRegistration<LibraryTileCell, String> { [weak self] cell, _, id in
+            guard let self, let library = libraries[id], let content = contents[id] else { return }
+            cell.configure(
+                content: content,
+                artworks: viewModel.artworks(for: library),
+                scale: traitCollection.displayScale,
+                reduceMotion: UIAccessibility.isReduceMotionEnabled,
+            )
+        }
+        let header = UICollectionView.CellRegistration<HiddenLibrariesHeaderCell, Item> { [weak self] cell, _, _ in
+            guard let self else { return }
+            cell.configure(title: String(localized: "library.hidden.title"), count: hiddenCount)
+        }
+        return UICollectionViewDiffableDataSource(collectionView: collectionView) { collectionView, indexPath, item in
+            switch item {
+            case let .library(id):
+                collectionView.dequeueConfiguredReusableCell(using: tile, for: indexPath, item: id)
+            case .hiddenHeader:
+                collectionView.dequeueConfiguredReusableCell(using: header, for: indexPath, item: item)
+            }
+        }
+    }
+
+    private func toggleHidden() {
+        isHiddenExpanded.toggle()
+        setNeedsUpdateProperties()
+    }
+
+    private func library(at indexPath: IndexPath) -> Library? {
+        guard case let .library(id) = dataSource.itemIdentifier(for: indexPath) else { return nil }
+        return libraries[id]
+    }
+
+    // MARK: Delegate
+
+    func collectionView(_: UICollectionView, willDisplay _: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard let library = library(at: indexPath),
+              previewRequests.insert(library.identity.stableKey).inserted
+        else { return }
+        Task { [viewModel] in await viewModel.ensurePreview(for: library) }
+    }
+
+    func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        if dataSource.itemIdentifier(for: indexPath) == .hiddenHeader {
+            collectionView.deselectItem(at: indexPath, animated: false)
+            toggleHidden()
+        } else if let library = library(at: indexPath) {
+            onSelect?(library)
+        }
+    }
+
+    func collectionView(
+        _: UICollectionView,
+        contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+        point _: CGPoint,
+    ) -> UIContextMenuConfiguration? {
+        guard indexPaths.count == 1, let library = library(at: indexPaths[0]) else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            self?.menu(for: library)
+        })
+    }
+
+    private func menu(for library: Library) -> UIMenu {
+        let viewModel = viewModel
+        let pin = viewModel.isPinned(library)
+            ? UIAction(title: String(localized: "library.menu.unpin"), image: UIImage(systemName: "pin.slash")) { _ in
+                viewModel.setPinned(library, pinned: false)
+            }
+            : UIAction(title: String(localized: "library.menu.pin"), image: UIImage(systemName: "pin")) { _ in
+                viewModel.setPinned(library, pinned: true)
+            }
+        let hide = viewModel.isHidden(library)
+            ? UIAction(title: String(localized: "library.menu.show"), image: UIImage(systemName: "eye")) { _ in
+                viewModel.setHidden(library, hidden: false)
+            }
+            : UIAction(title: String(localized: "library.menu.hide"), image: UIImage(systemName: "eye.slash")) { _ in
+                viewModel.setHidden(library, hidden: true)
+            }
+        var children: [UIMenuElement] = [pin, hide]
+        if let manage = manageMenu(for: library) {
+            children.append(UIMenu(options: .displayInline, children: [manage]))
+        }
+        return UIMenu(children: children)
+    }
+
+    private func manageMenu(for library: Library) -> UIMenu? {
+        guard let controller = manageController,
+              let actions = viewModel.manageActions(for: library)?.actions(for: library), !actions.isEmpty
+        else { return nil }
+        return UIMenu(
+            title: MediaQuickAction.manage.title,
+            image: UIImage(systemName: MediaQuickAction.manage.systemImage),
+            children: actions.map { action in
+                UIAction(
+                    title: action.title,
+                    image: UIImage(systemName: action.systemImage),
+                    attributes: controller.isPerforming ? .disabled : [],
+                ) { _ in controller.request(action, on: library) }
+            },
+        )
+    }
+}
+
+private final class LibraryTileCell: UICollectionViewCell {
+    private static let rotationInterval: Duration = .seconds(8)
+    private static let labelInset: CGFloat = 28
+
+    private let imageView = UIImageView()
+    private let gradient = CAGradientLayer()
+    private let symbolView = UIImageView()
+    private let titleLabel = UILabel()
+    private let captionLabel = UILabel()
+    private var content: LibrariesController.TileContent?
+    private var artworks: [ArtworkResource] = []
+    private var artworkIndex = 0
+    private var scale: CGFloat = 2
+    private var loadTask: Task<Void, Never>?
+    private var rotationTask: Task<Void, Never>?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        imageView.adjustsImageWhenAncestorFocused = true
+        imageView.contentMode = .scaleAspectFill
+        imageView.frame = contentView.bounds
+        imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        contentView.addSubview(imageView)
+
+        let overlay = imageView.overlayContentView
+        gradient.colors = [
+            UIColor.black.withAlphaComponent(0.8).cgColor,
+            UIColor.black.withAlphaComponent(0.35).cgColor,
+            UIColor.clear.cgColor,
+        ]
+        gradient.locations = [0, 0.45, 0.75]
+        gradient.startPoint = CGPoint(x: 0.5, y: 1)
+        gradient.endPoint = CGPoint(x: 0.5, y: 0)
+        overlay.layer.addSublayer(gradient)
+
+        symbolView.tintColor = UIColor(Color.textSecondary)
+        symbolView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
+        symbolView.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.font = .systemFont(ofSize: 38, weight: .bold)
+        titleLabel.textColor = UIColor(Color.textPrimary)
+        captionLabel.font = .systemFont(ofSize: 24)
+        captionLabel.textColor = UIColor(Color.textSecondary)
+
+        let titleRow = UIStackView(arrangedSubviews: [symbolView, titleLabel])
+        titleRow.spacing = 14
+        titleRow.alignment = .firstBaseline
+        let labels = UIStackView(arrangedSubviews: [titleRow, captionLabel])
+        labels.axis = .vertical
+        labels.spacing = 4
+        labels.alignment = .leading
+        labels.layer.shadowColor = UIColor.black.cgColor
+        labels.layer.shadowOpacity = 0.4
+        labels.layer.shadowRadius = 8
+        labels.layer.shadowOffset = .zero
+        labels.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(labels)
+        NSLayoutConstraint.activate([
+            labels.leadingAnchor.constraint(equalTo: overlay.leadingAnchor, constant: Self.labelInset),
+            labels.trailingAnchor.constraint(lessThanOrEqualTo: overlay.trailingAnchor, constant: -Self.labelInset),
+            labels.bottomAnchor.constraint(equalTo: overlay.bottomAnchor, constant: -Self.labelInset),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradient.frame = imageView.overlayContentView.bounds
+        CATransaction.commit()
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        loadTask?.cancel()
+        rotationTask?.cancel()
+        content = nil
+        artworks = []
+    }
+
+    func configure(
+        content: LibrariesController.TileContent,
+        artworks: [ArtworkResource],
+        scale: CGFloat,
+        reduceMotion: Bool,
+    ) {
+        let artworkChanged = content.artworkKeys != self.content?.artworkKeys
+        self.content = content
+        self.scale = scale
+        symbolView.image = UIImage(systemName: content.symbol)
+        titleLabel.text = content.title
+        captionLabel.text = content.caption ?? " "
+        captionLabel.alpha = content.caption == nil ? 0 : 1
+        contentView.alpha = content.isHidden ? 0.6 : 1
+        accessibilityLabel = [content.title, content.caption].compactMap(\.self).joined(separator: ", ")
+        guard artworkChanged else { return }
+        self.artworks = artworks
+        artworkIndex = 0
+        loadTask?.cancel()
+        rotationTask?.cancel()
+        imageView.image = placeholder(symbol: content.symbol)
+        guard let first = artworks.first else { return }
+        loadTask = Task { [weak self] in
+            guard let image = await self?.image(for: first), !Task.isCancelled else { return }
+            self?.show(image, animated: true)
+        }
+        if artworks.count > 1, !reduceMotion {
+            rotationTask = Task { [weak self] in await self?.rotate() }
+        }
+    }
+
+    private var pixelSize: ArtworkPixelSize? {
+        ArtworkPixelSize(displaySize: bounds.size, scale: scale)
+    }
+
+    private func image(for artwork: ArtworkResource) async -> UIImage? {
+        guard let pixelSize else { return nil }
+        return await ArtworkResourceView.uiImage(for: artwork, pixelSize: pixelSize)
+    }
+
+    private func show(_ image: UIImage, animated: Bool) {
+        UIView.transition(
+            with: imageView,
+            duration: animated ? 0.8 : 0,
+            options: [.transitionCrossDissolve, .allowUserInteraction],
+        ) { [imageView] in
+            imageView.image = image
+        }
+    }
+
+    private func rotate() async {
+        // Tiles start at different times so they never all change together.
+        try? await Task.sleep(for: .milliseconds(Int.random(in: 0 ... 4000)))
+        while !Task.isCancelled {
+            try? await Task.sleep(for: Self.rotationInterval)
+            guard !Task.isCancelled, !isFocused, !artworks.isEmpty else { continue }
+            let next = (artworkIndex + 1) % artworks.count
+            guard let image = await image(for: artworks[next]), !Task.isCancelled else { continue }
+            artworkIndex = next
+            show(image, animated: true)
+        }
+    }
+
+    private func placeholder(symbol: String) -> UIImage {
+        let size = bounds.size == .zero ? CGSize(width: 540, height: 304) : bounds.size
+        let icon = UIImage(
+            systemName: symbol,
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 44, weight: .medium),
+        )?.withTintColor(UIColor(Color.textTertiary), renderingMode: .alwaysOriginal)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            UIColor(Color.surfaceSubtle).setFill()
+            UIRectFill(CGRect(origin: .zero, size: size))
+            if let icon {
+                icon.draw(at: CGPoint(x: (size.width - icon.size.width) / 2, y: (size.height - icon.size.height) / 2))
+            }
+        }
+    }
+}
+
+private final class HiddenLibrariesHeaderCell: UICollectionViewCell {
+    static let padding = NSDirectionalEdgeInsets(top: 12, leading: 24, bottom: 12, trailing: 24)
+    static let font = UIFont.systemFont(ofSize: 36, weight: .semibold)
+    static let spacing: CGFloat = 16
+
+    private let titleLabel = UILabel()
+    private let countLabel = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        titleLabel.font = Self.font
+        countLabel.font = Self.font
+        let stack = UIStackView(arrangedSubviews: [titleLabel, countLabel])
+        stack.spacing = Self.spacing
+        stack.alignment = .firstBaseline
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(stack)
+        let padding = Self.padding
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: padding.leading),
+            stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(title: String, count: String) {
+        titleLabel.text = title
+        countLabel.text = count
+        accessibilityLabel = "\(title), \(count)"
+    }
+
+    override func updateConfiguration(using state: UICellConfigurationState) {
+        var background = UIBackgroundConfiguration.listCell().updated(for: state)
+        background.cornerRadius = bounds.height / 2
+        backgroundConfiguration = background
+        titleLabel.textColor = state.isFocused ? .black : .white
+        countLabel.textColor = .systemGray
+    }
+}
