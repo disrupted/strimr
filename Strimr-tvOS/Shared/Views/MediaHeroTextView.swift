@@ -16,6 +16,14 @@ struct MediaHeroTextContent: Equatable {
     var resumeProgress: Double?
 }
 
+struct CatalogHeroTextContent: Equatable {
+    var title: String
+    var facts: MediaFacts
+    var ratings: [MediaRating]
+    var status: StatusBadge?
+    var summary: String?
+}
+
 final class MediaHeroTextView: UIView {
     private static let textPrimary = UIColor.white
     private static let textSecondary = UIColor(white: 1, alpha: 0.65)
@@ -30,7 +38,11 @@ final class MediaHeroTextView: UIView {
 
     /// A cut-off summary takes focus and opens in full only where this is set.
     var onExpandSummary: ((MediaItem) -> Void)? {
-        didSet { summary.allowsExpansion = onExpandSummary != nil }
+        didSet { updateExpansion() }
+    }
+
+    var onExpandCatalogSummary: (() -> Void)? {
+        didSet { updateExpansion() }
     }
 
     var hidesSummary = false {
@@ -75,6 +87,7 @@ final class MediaHeroTextView: UIView {
     )
 
     private var content: MediaHeroTextContent?
+    private var shownCatalog: CatalogHeroTextContent?
     private var pending: MediaHeroTextContent?
     private var services: MediaServices?
     private var isFadingOut = false
@@ -118,8 +131,12 @@ final class MediaHeroTextView: UIView {
         metaRow.addArrangedSubview(ratingsRow)
 
         summary.addAction(UIAction { [weak self] _ in
-            guard let self, let media = content?.media else { return }
-            onExpandSummary?(media)
+            guard let self else { return }
+            if let media = content?.media {
+                onExpandSummary?(media)
+            } else {
+                onExpandCatalogSummary?()
+            }
         }, for: .primaryActionTriggered)
 
         stack.axis = .vertical
@@ -196,6 +213,7 @@ final class MediaHeroTextView: UIView {
     }
 
     func show(eyebrow: String?, title: String, facts: String?, summary text: String?) {
+        shownCatalog = nil
         content = nil
         pending = nil
         titleLabel.text = title
@@ -223,7 +241,51 @@ final class MediaHeroTextView: UIView {
         fitSummary()
     }
 
+    func show(catalog: CatalogHeroTextContent) {
+        guard catalog != shownCatalog else { return }
+        shownCatalog = catalog
+        content = nil
+        pending = nil
+        titleLabel.text = catalog.title
+        titleBox.accessibilityLabel = catalog.title
+        applyEyebrow(nil)
+        logoKey = nil
+        logoTask?.cancel()
+        logoTask = nil
+        setLogo(nil)
+        secondaryLabel.isHidden = true
+        factsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if !catalog.facts.tokens.isEmpty {
+            factsLabel.text = catalog.facts.tokens.joined(separator: " · ")
+            factsRow.addArrangedSubview(factsLabel)
+        }
+        if let contentRating = catalog.facts.contentRating {
+            factsRow.addArrangedSubview(HeroBadgeView(text: contentRating))
+        }
+        factsRow.isHidden = factsRow.arrangedSubviews.isEmpty
+        ratingsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for rating in catalog.ratings {
+            ratingsRow.addArrangedSubview(Self.ratingView(rating))
+        }
+        if let status = catalog.status {
+            ratingsRow.addArrangedSubview(StatusBadgeView(status))
+        }
+        ratingsRow.isHidden = ratingsRow.arrangedSubviews.isEmpty
+        metaMinHeight.isActive = true
+        metaRow.isHidden = false
+        let text = catalog.summary.flatMap { $0.isEmpty ? nil : $0 }
+        summary.setText(text)
+        hasSummary = true
+        progressBar.isHidden = true
+        fitSummary()
+    }
+
+    private func updateExpansion() {
+        summary.allowsExpansion = onExpandSummary != nil || onExpandCatalogSummary != nil
+    }
+
     private func apply(_ content: MediaHeroTextContent) {
+        shownCatalog = nil
         pending = nil
         self.content = content
         let media = content.media

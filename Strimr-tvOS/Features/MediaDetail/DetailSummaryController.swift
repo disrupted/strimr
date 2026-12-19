@@ -8,16 +8,47 @@ final class DetailSummaryController: UIViewController, DismissReporting {
 
     var onDismiss: (() -> Void)?
 
-    private let media: MediaItem
-    private let logoPath: String?
-    private let environment: EnvironmentValues
+    private let summary: String
+    private let backdrop: UIViewController
+    private let showHero: (MediaHeroTextView) -> Void
     private let hero = MediaHeroTextView()
     private let text = SummaryScrollView()
 
-    init(media: MediaItem, logoPath: String?, environment: EnvironmentValues) {
-        self.media = media
-        self.logoPath = logoPath
-        self.environment = environment
+    convenience init(media: MediaItem, logoPath: String?, environment: EnvironmentValues) {
+        let interface = environment[SettingsManager.self]?.interface
+        self.init(
+            summary: media.summary ?? "",
+            backdrop: MediaHeroBackgroundView(media: media).environment(\.self, environment),
+        ) { hero in
+            hero.show(
+                MediaHeroTextContent(
+                    media: media,
+                    logoPath: logoPath,
+                    badges: [],
+                    reservesLines: false,
+                    namesStandardEdition: false,
+                    userRating: nil,
+                    spoilerProtection: interface?.spoilerProtection ?? .off,
+                    showsTitleLogo: interface?.showsTitleLogo ?? true,
+                ),
+                services: environment[ServerRegistry.self]?.services(
+                    for: .playable(media), scoped: environment[MediaServices.self],
+                ),
+                animated: false,
+            )
+        }
+    }
+
+    convenience init(catalog: CatalogHeroTextContent, backdrop: some View, environment: EnvironmentValues) {
+        self.init(summary: catalog.summary ?? "", backdrop: backdrop.environment(\.self, environment)) { hero in
+            hero.show(catalog: catalog)
+        }
+    }
+
+    private init(summary: String, backdrop: some View, showHero: @escaping (MediaHeroTextView) -> Void) {
+        self.summary = summary
+        self.backdrop = UIHostingController(rootView: backdrop)
+        self.showHero = showHero
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
         modalTransitionStyle = .crossDissolve
@@ -44,10 +75,6 @@ final class DetailSummaryController: UIViewController, DismissReporting {
         super.viewDidLoad()
         view.backgroundColor = UIColor(resource: .background)
 
-        let backdrop = UIHostingController(rootView: MediaHeroBackgroundView(media: media).environment(
-            \.self,
-            environment,
-        ))
         backdrop.view.backgroundColor = .clear
         addChild(backdrop)
         backdrop.view.frame = view.bounds
@@ -61,7 +88,7 @@ final class DetailSummaryController: UIViewController, DismissReporting {
         view.addSubview(dim)
 
         hero.hidesSummary = true
-        text.setText(media.summary ?? "")
+        text.setText(summary)
         let column = UIStackView(arrangedSubviews: [hero, text])
         column.axis = .vertical
         column.alignment = .fill
@@ -83,23 +110,7 @@ final class DetailSummaryController: UIViewController, DismissReporting {
             column.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -Self.verticalInset),
         ])
 
-        let interface = environment[SettingsManager.self]?.interface
-        hero.show(
-            MediaHeroTextContent(
-                media: media,
-                logoPath: logoPath,
-                badges: [],
-                reservesLines: false,
-                namesStandardEdition: false,
-                userRating: nil,
-                spoilerProtection: interface?.spoilerProtection ?? .off,
-                showsTitleLogo: interface?.showsTitleLogo ?? true,
-            ),
-            services: environment[ServerRegistry.self]?.services(
-                for: .playable(media), scoped: environment[MediaServices.self],
-            ),
-            animated: false,
-        )
+        showHero(hero)
     }
 }
 

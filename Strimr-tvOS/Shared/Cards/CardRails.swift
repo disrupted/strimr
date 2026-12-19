@@ -1,6 +1,13 @@
 import SwiftUI
 import UIKit
 
+struct CardRailArtwork: Hashable, Identifiable {
+    let id: String
+    var title: String
+    var subtitle: String?
+    var imageURL: URL?
+}
+
 struct CardRailMessage: Equatable {
     var text: String
     var isError = false
@@ -28,6 +35,8 @@ struct CardRail: Identifiable {
     var exploreItems: [ExploreItem] = []
     var onSelectExplore: ((ExploreItem) -> Void)?
     var onFocusExplore: ((ExploreItem) -> Void)?
+    /// Cards that take focus to be browsed but have no action.
+    var artworks: [CardRailArtwork] = []
     var showsDivider = false
     var placeholders = 0
     var message: CardRailMessage?
@@ -38,7 +47,7 @@ struct CardRail: Identifiable {
     var menuElements: ((MediaDisplayItem) -> [UIMenuElement])?
 
     fileprivate var hasCards: Bool {
-        !items.isEmpty || !people.isEmpty || !exploreItems.isEmpty
+        !items.isEmpty || !people.isEmpty || !exploreItems.isEmpty || !artworks.isEmpty
     }
 
     fileprivate var showsMessage: Bool {
@@ -162,6 +171,7 @@ private nonisolated enum CardRailItem: Hashable {
     case media(rail: String, id: String)
     case person(rail: String, id: String)
     case explore(rail: String, id: String)
+    case artwork(rail: String, id: String)
     case viewAll(rail: String)
     case placeholder(Int)
 }
@@ -230,6 +240,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var mediaByRail: [String: [String: MediaDisplayItem]] = [:]
     private var peopleByRail: [String: [String: CastMember]] = [:]
     private var exploreByRail: [String: [String: ExploreItem]] = [:]
+    private var artworksByRail: [String: [String: CardRailArtwork]] = [:]
     private var revealed: [String: String] = [:]
     private var items: [Section: [Item]] = [:]
     private var revisions: [Section: Int] = [:]
@@ -417,6 +428,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         var newMediaByRail: [String: [String: MediaDisplayItem]] = [:]
         var newPeopleByRail: [String: [String: CastMember]] = [:]
         var newExploreByRail: [String: [String: ExploreItem]] = [:]
+        var newArtworksByRail: [String: [String: CardRailArtwork]] = [:]
         var newItems: [Section: [Item]] = [:]
         var changed: [Row] = []
         var relaidOut: [Section] = []
@@ -438,6 +450,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             for item in rail.exploreItems where explore.updateValue(item, forKey: item.id) == nil {
                 cards.append(.explore(rail: rail.id, id: item.id))
             }
+            var artworks: [String: CardRailArtwork] = [:]
+            for artwork in rail.artworks where artworks.updateValue(artwork, forKey: artwork.id) == nil {
+                cards.append(.artwork(rail: rail.id, id: artwork.id))
+            }
             if rail.hasCards {
                 if rail.onViewAll != nil {
                     cards.append(.viewAll(rail: rail.id))
@@ -457,12 +473,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             newMediaByRail[rail.id] = media
             newPeopleByRail[rail.id] = people
             newExploreByRail[rail.id] = explore
+            newArtworksByRail[rail.id] = artworks
             if let old {
                 let isRelaidOut = old.title != rail.title || old.subtitle != rail.subtitle
                     || old.systemImage != rail.systemImage || old.shape != rail.shape
                     || old.showsDivider != rail.showsDivider || old.showsMessage != rail.showsMessage
                 let hasNewCards = cards != items[section] || media != mediaByRail[rail.id]
                     || people != peopleByRail[rail.id] || explore != exploreByRail[rail.id]
+                    || artworks != artworksByRail[rail.id]
                     || old.episodeDetails != rail.episodeDetails
                 if isRelaidOut {
                     relaidOut.append(section)
@@ -494,6 +512,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         mediaByRail = newMediaByRail
         peopleByRail = newPeopleByRail
         exploreByRail = newExploreByRail
+        artworksByRail = newArtworksByRail
         items = newItems
         lastFocused = lastFocused.filter { newItems[$0.key] != nil }
         offsets = offsets.filter { newItems[$0.key] != nil }
@@ -584,7 +603,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     private func rail(for item: Item) -> CardRail? {
         switch item {
-        case let .media(id, _), let .person(id, _), let .explore(id, _), let .viewAll(id): railsByID[id]
+        case let .media(id, _), let .person(id, _), let .explore(id, _), let .artwork(id, _),
+             let .viewAll(id): railsByID[id]
         case .placeholder: nil
         }
     }
@@ -862,6 +882,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         case let .explore(railID, id):
             guard let item = exploreByRail[railID]?[id] else { return }
             cell.configure(explore: item, context: context(for: nil, shape: shape))
+        case let .artwork(railID, id):
+            guard let artwork = artworksByRail[railID]?[id] else { return }
+            cell.configure(artwork: artwork, context: context(for: nil, shape: shape))
         case .viewAll:
             cell.configure(
                 tile: MediaCardCell.Tile(
@@ -922,7 +945,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             railsByID[rail]?.onSelectExplore?(item)
         case let .viewAll(rail):
             railsByID[rail]?.onViewAll?()
-        case .placeholder:
+        case .artwork, .placeholder:
             break
         }
     }
@@ -1010,6 +1033,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                 }
                 continue
             }
+            if prefetches[item] == nil, case let .artwork(rail, id) = item, let artwork = artworksByRail[rail]?[id] {
+                let context = context(for: nil, shape: railsByID[rail]?.shape ?? .portrait)
+                prefetches[item] = Task { [weak self] in
+                    _ = await MediaCardCell.image(url: artwork.imageURL, context: context)
+                    self?.prefetches[item] = nil
+                }
+                continue
+            }
             guard prefetches[item] == nil, let media = media(for: item) else { continue }
             let rail = rail(for: item)
             let shape = rail?.shape ?? .portrait
@@ -1041,7 +1072,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     fileprivate func canFocus(_ item: Item) -> Bool {
         switch item {
-        case .media, .viewAll: true
+        case .media, .viewAll, .artwork: true
         case .person: person(for: item) != nil
         case let .explore(rail, _): railsByID[rail]?.onSelectExplore != nil
         case .placeholder: false

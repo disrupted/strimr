@@ -347,8 +347,42 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     }
 
     static func image(explore item: ExploreItem, context: Context) async -> UIImage? {
-        guard let url = artworkURL(of: item, shape: context.style.shape),
-              let pixelSize = ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
+        await image(url: artworkURL(of: item, shape: context.style.shape), context: context)
+    }
+
+    func configure(artwork: CardRailArtwork, context: Context) {
+        media = nil
+        let style = context.style
+        setShape(style.shape)
+        caption.isHidden = !style.showsLabels && !style.shape.alwaysShowsLabels
+        overlay.isHidden = style.shape == .round
+        caption.configure(
+            layout: style.shape.captionLayout, title: artwork.title, secondary: artwork.subtitle, tertiary: nil,
+        )
+        caption.setFocused(isFocused, lift: focusedLift)
+        accessibilityLabel = [artwork.title, artwork.subtitle].compactMap(\.self).joined(separator: ", ")
+        accessibilityValue = nil
+        let url = artwork.imageURL
+        let key = "artwork-\(artwork.id)-\(url?.absoluteString ?? "")-\(style.artSize.width)x\(style.artSize.height)"
+        guard style.shape == .round else {
+            load(
+                key: key,
+                status: CardArtworkStatus(),
+                context: context,
+                missingArtwork: style.shape == .episode ? .episode : .movie,
+            ) {
+                await Self.image(url: url, context: context)
+            }
+            return
+        }
+        let side = style.artSize.width
+        load(key: key, placeholder: Self.personPlaceholder(side: side), missingArtwork: nil) {
+            await Self.image(url: url, context: context).map { Self.circular($0, side: side) }
+        }
+    }
+
+    static func image(url: URL?, context: Context) async -> UIImage? {
+        guard let url, let pixelSize = ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
         else { return nil }
         return await ArtworkResourceView.uiImage(for: .url(url), pixelSize: pixelSize)
     }

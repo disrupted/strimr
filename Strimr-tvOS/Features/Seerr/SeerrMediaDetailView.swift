@@ -1,14 +1,13 @@
 import Observation
 import SwiftUI
-import UIKit
 
 struct SeerrMediaDetailView: View {
     @EnvironmentObject private var coordinator: MainCoordinator
-    @Environment(\.openURL) private var openURL
     @State var viewModel: SeerrMediaDetailViewModel
-    @State private var requestSheet: SeerrMediaRequestSheetState?
-    @State private var manageRequestsSheet: SeerrManageRequestsSheetState?
     @State private var explore: ExploreDetailViewModel?
+    @State private var requestPanel: SeerrPanelState<SeerrMediaRequestViewModel>?
+    @State private var managePanel: SeerrPanelState<SeerrManageRequestsViewModel>?
+    @State private var expandedSummary: SeerrPanelState<CatalogHeroTextContent>?
 
     init(viewModel: SeerrMediaDetailViewModel, explore: ExploreDetailViewModel? = nil) {
         _viewModel = State(initialValue: viewModel)
@@ -16,61 +15,21 @@ struct SeerrMediaDetailView: View {
     }
 
     var body: some View {
-        @Bindable var bindableViewModel = viewModel
+        ZStack(alignment: .topLeading) {
+            SeerrHeroBackgroundView(media: viewModel.media)
 
-        GeometryReader { proxy in
-            ZStack {
-                SeerrHeroBackgroundView(media: bindableViewModel.media)
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 32) {
-                        SeerrHeroContentView(
-                            media: bindableViewModel.media,
-                            ratings: bindableViewModel.ratings,
-                            isDownloading: bindableViewModel.isDownloading,
-                        )
-                        .frame(maxWidth: proxy.size.width * 0.60, alignment: .leading)
-
-                        actionButtons
-
-                        if let errorMessage = bindableViewModel.errorMessage {
-                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.red)
-                        } else if bindableViewModel.isLoading {
-                            ProgressView("media.detail.updating")
-                        }
-
-                        if let explore {
-                            ExploreLibrarySection(viewModel: explore, onSelectCopy: coordinator.showMediaDetail)
-                                .padding(.trailing, LayoutMetrics.pageMargin)
-                        }
-
-                        if bindableViewModel.media.mediaType == .tv {
-                            seasonsSection
-                        }
-
-                        SeerrCastSection(viewModel: bindableViewModel)
-
-                        SeerrCollectionSection(
-                            viewModel: bindableViewModel,
-                            onSelectMedia: coordinator.showSeerrMediaDetail,
-                        )
-
-                        SeerrRelatedSection(
-                            viewModel: bindableViewModel,
-                            section: .recommendations,
-                            onSelectMedia: coordinator.showSeerrMediaDetail,
-                        )
-
-                        SeerrRelatedSection(
-                            viewModel: bindableViewModel,
-                            section: .similar,
-                            onSelectMedia: coordinator.showSeerrMediaDetail,
-                        )
-                    }
-                    .padding(.bottom, 32)
-                }
-            }
+            CardRails(
+                rails: rails,
+                header: CardRailsHeader(
+                    make: { [viewModel, explore] in
+                        SeerrMediaDetailHeaderController(viewModel: viewModel, explore: explore)
+                    },
+                    update: { controller, _ in
+                        (controller as? SeerrMediaDetailHeaderController)?.model = headerModel
+                    },
+                ),
+                onSelect: { _ in },
+            )
         }
         .task {
             await viewModel.loadDetails()
@@ -83,15 +42,26 @@ struct SeerrMediaDetailView: View {
             _ = await exploreLoad
         }
         .toolbar(.hidden, for: .tabBar)
-        .taskPresentation(
-            item: $requestSheet,
-            style: viewModel.media.mediaType == .tv ? .modal : .compactModal,
-        ) { sheet in
-            SeerrMediaRequestView(viewModel: sheet.viewModel, onComplete: reloadAfterRequestChange)
+        .uiKitPresentation(item: $requestPanel) { state, _ in
+            SeerrMediaRequestPanel.make(viewModel: state.value, onComplete: reloadAfterRequestChange)
         }
-        .taskPresentation(item: $manageRequestsSheet) { sheet in
-            SeerrManageRequestsView(viewModel: sheet.viewModel, onComplete: reloadAfterRequestChange)
+        .uiKitPresentation(item: $managePanel) { state, _ in
+            SeerrManageRequestsPanel.make(viewModel: state.value, onComplete: reloadAfterRequestChange)
         }
+        .uiKitPresentation(item: $expandedSummary) { [media = viewModel.media] state, environment in
+            DetailSummaryController(
+                catalog: state.value, backdrop: SeerrHeroBackgroundView(media: media), environment: environment,
+            )
+        }
+    }
+
+    private var headerModel: SeerrMediaDetailHeaderModel {
+        SeerrMediaDetailHeaderModel(
+            onRequest: { requestPanel = SeerrPanelState(value: $0) },
+            onManageRequests: { managePanel = SeerrPanelState(value: $0) },
+            onExpandSummary: { expandedSummary = SeerrPanelState(value: $0) },
+            onSelectCopy: { coordinator.showMediaDetail($0) },
+        )
     }
 
     private func reloadAfterRequestChange() {
@@ -101,216 +71,134 @@ struct SeerrMediaDetailView: View {
         }
     }
 
-    private var actionButtons: some View {
-        HStack(spacing: 16) {
-            if !viewModel.isRequestButtonHidden,
-               let requestViewModel = viewModel.makeRequestViewModel()
-            {
-                Button {
-                    requestSheet = SeerrMediaRequestSheetState(viewModel: requestViewModel)
-                } label: {
-                    Label(LocalizedStringKey(viewModel.requestButtonTitleKey), systemImage: requestButtonIcon)
-                        .font(.facts.weight(.semibold))
-                        .padding(.horizontal, 12)
-                }
-                .actionButtonStyle(.primary)
-            }
-
-            if viewModel.shouldShowManageRequestsButton,
-               let manageViewModel = viewModel.makeManageRequestsViewModel()
-            {
-                Button {
-                    manageRequestsSheet = SeerrManageRequestsSheetState(viewModel: manageViewModel)
-                } label: {
-                    Label(
-                        String(localized: "seerr.manageRequests.short \(viewModel.pendingManageRequestsCount)"),
-                        systemImage: "checkmark.seal.fill",
-                    )
-                    .font(.facts.weight(.semibold))
-                    .padding(.horizontal, 12)
-                }
-                .actionButtonStyle(.secondary)
-            }
-
-            if let explore {
-                ExploreWatchlistButton(viewModel: explore)
-            }
-
-            if let trailerURL = viewModel.youtubeAppTrailerURL, UIApplication.shared.canOpenURL(trailerURL) {
-                Button {
-                    openURL(trailerURL)
-                } label: {
-                    Label("seerr.detail.watchTrailer", systemImage: "film")
-                        .font(.facts.weight(.semibold))
-                        .padding(.horizontal, 12)
-                }
-                .actionButtonStyle(.secondary)
-            }
+    private var rails: [CardRail] {
+        var rails: [CardRail] = []
+        if viewModel.media.mediaType == .tv {
+            rails.append(episodesRail)
         }
-        // Full width so moving up from the right side of a rail below still lands on an action.
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusSection()
-    }
-
-    private var requestButtonIcon: String {
-        viewModel.pendingRequest == nil ? "paperplane.fill" : "square.and.pencil"
-    }
-
-    private var seasonsSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            seasonSelector
-            episodesRow
-        }
-    }
-
-    @ViewBuilder
-    private var seasonSelector: some View {
-        if let error = viewModel.seasonsErrorMessage {
-            Label(error, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-        } else if viewModel.isLoadingSeasons || viewModel.isLoading, viewModel.seasons.isEmpty {
-            HStack(spacing: 8) {
-                ProgressView()
-                Text("media.detail.loadingSeasons")
-                    .foregroundStyle(.textSecondary)
+        if viewModel.isLoading || !viewModel.cast.isEmpty {
+            var cast = CardRail(id: "cast", title: String(localized: "media.detail.cast.title"), items: [])
+            cast.shape = .round
+            cast.artworks = viewModel.cast.map { member in
+                CardRailArtwork(
+                    id: String(member.id),
+                    title: member.name ?? "",
+                    subtitle: member.character,
+                    imageURL: viewModel.castImageURL(for: member, width: 300, height: 300),
+                )
             }
-        } else if viewModel.seasons.isEmpty {
-            Text("media.detail.noSeasons")
-                .foregroundStyle(.textSecondary)
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: LayoutMetrics.chipSpacing) {
-                    ForEach(viewModel.seasons, id: \.seasonNumber) { season in
-                        SeasonPillButton(
-                            title: season.displayTitle,
-                            isSelected: season.seasonNumber == viewModel.selectedSeasonNumber,
-                            onSelect: {
-                                guard let number = season.seasonNumber else { return }
-                                Task { await viewModel.selectSeason(number: number) }
-                            },
-                        )
-                    }
+            cast.placeholders = 8
+            cast.showsDivider = true
+            rails.append(cast)
+        }
+        if let collection = viewModel.collection, let parts = collection.parts, parts.count > 1 {
+            var rail = relatedRail(
+                id: "collection",
+                title: collection.name ?? String(localized: "seerr.detail.collection"),
+                items: parts,
+                kind: .movie,
+            )
+            rail.showsDivider = true
+            rails.append(rail)
+        }
+        let kind: ExploreItemKind = viewModel.media.mediaType == .tv ? .show : .movie
+        for section in [RelatedSection.recommendations, .similar] {
+            var rail = relatedRail(
+                id: "\(section)",
+                title: section.title,
+                items: section.items(in: viewModel),
+                kind: kind,
+            )
+            rail.showsDivider = true
+            if rail.exploreItems.isEmpty {
+                if let error = section.errorMessage(in: viewModel) {
+                    rail.message = CardRailMessage(text: error, isError: true)
+                } else if section.isLoading(in: viewModel) || viewModel.isLoading {
+                    rail.placeholders = 8
+                } else {
+                    rail.message = CardRailMessage(text: String(localized: "media.detail.noRelated"))
                 }
-                .padding(.vertical, 4)
             }
-            .scrollClipDisabled()
-            .focusSection()
+            rails.append(rail)
         }
+        return rails
     }
 
-    @ViewBuilder
-    private var episodesRow: some View {
+    private func relatedRail(id: String, title: String, items: [SeerrMedia], kind: ExploreItemKind) -> CardRail {
+        var rail = CardRail(id: id, title: title, items: [])
+        rail.exploreItems = items.compactMap { SeerrExploreSource.item(from: $0, kind: kind) }
+        rail.onSelectExplore = { item in
+            guard let media = item.seerrMedia else { return }
+            coordinator.showSeerrMediaDetail(media)
+        }
+        return rail
+    }
+
+    private var episodesRail: CardRail {
+        var rail = CardRail(id: "episodes", title: "", items: [])
+        rail.shape = .episode
         if let error = viewModel.episodesErrorMessage {
-            Label(error, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-        } else if viewModel.isLoadingEpisodes, viewModel.episodes.isEmpty {
-            HStack(alignment: .top, spacing: episodeSpacing) {
-                ForEach(0 ..< 4, id: \.self) { _ in
-                    EpisodeSkeletonCard(width: episodeWidth)
-                }
-            }
-            .padding(.vertical, 16)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("media.detail.loadingEpisodes"))
+            rail.message = CardRailMessage(text: error, isError: true)
         } else if viewModel.episodes.isEmpty {
-            Text("media.detail.noEpisodes")
-                .foregroundStyle(.textSecondary)
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: episodeSpacing) {
-                    ForEach(viewModel.episodes) { episode in
-                        SeerrEpisodeRailCard(
-                            episode: episode,
-                            imageURL: viewModel.episodeImageURL(for: episode, width: 640),
-                            label: viewModel.episodeLabel(for: episode),
-                            airDateText: viewModel.episodeAirDateText(for: episode),
-                            width: episodeWidth,
-                        )
-                    }
-                }
-                .padding(.vertical, 16)
+            if viewModel.isLoadingEpisodes || viewModel.isLoading {
+                rail.placeholders = 4
+            } else if !viewModel.seasons.isEmpty {
+                rail.message = CardRailMessage(text: String(localized: "media.detail.noEpisodes"))
             }
-            .scrollClipDisabled()
-            .focusSection()
         }
-    }
-
-    private let episodeWidth: CGFloat = 460
-    private let episodeSpacing: CGFloat = 36
-}
-
-/// Episode of a series that is not in the library yet: artwork and caption like the library episode rail, without
-/// any action.
-private struct SeerrEpisodeRailCard: View {
-    let episode: SeerrEpisode
-    let imageURL: URL?
-    let label: String?
-    let airDateText: String?
-    let width: CGFloat
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            artwork
-            caption
-        }
-        .frame(width: width, alignment: .leading)
-    }
-
-    private var height: CGFloat {
-        width * 9 / 16
-    }
-
-    private var artwork: some View {
-        AsyncImage(url: imageURL) { phase in
-            if let image = phase.image {
-                image
-                    .resizable()
-                    .scaledToFill()
+        rail.artworks = viewModel.episodes.map { episode in
+            let caption = [viewModel.episodeLabel(for: episode), viewModel.episodeAirDateText(for: episode)]
+                .compactMap(\.self).joined(separator: " · ")
+            let title = if let name = episode.name, !name.isEmpty {
+                name
             } else {
-                Color.surfaceSubtle
+                episode.episodeNumber.map { String(localized: "media.detail.episodeNumber \(String($0))") } ?? ""
             }
+            return CardRailArtwork(
+                id: String(episode.id),
+                title: title,
+                subtitle: caption,
+                imageURL: viewModel.episodeImageURL(for: episode, width: 780),
+            )
         }
-        .frame(width: width, height: height)
-        .mediaArtworkStyle()
-        .focusable()
-        .focused($isFocused)
-        .cardFocusStyle(isFocused: isFocused)
-    }
-
-    private var caption: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text([label, airDateText].compactMap(\.self).joined(separator: " · "))
-                .eyebrowStyle()
-                .foregroundStyle(.textTertiary)
-                .opacity(isFocused ? 1 : 0.32 / 0.45)
-                .lineLimit(1)
-            Text(title)
-                .font(.cardTitle)
-                .foregroundStyle(.textPrimary.opacity(isFocused ? 1 : 0.45))
-                .lineLimit(1)
-        }
-        // Follows the bottom edge of the focused artwork so the lifted card does not cover its caption.
-        .offset(y: isFocused && !reduceMotion ? height * (CardFocusStyle.focusedScale - 1) / 2 : 0)
-        .animation(Motion.animation(Motion.focusScale, reduceMotion: reduceMotion), value: isFocused)
-    }
-
-    private var title: String {
-        if let name = episode.name, !name.isEmpty {
-            return name
-        }
-        return episode.episodeNumber.map { String(localized: "media.detail.episodeNumber \(String($0))") } ?? ""
+        return rail
     }
 }
 
-private struct SeerrMediaRequestSheetState: Identifiable {
+private struct SeerrPanelState<Value>: Identifiable {
     let id = UUID()
-    let viewModel: SeerrMediaRequestViewModel
+    let value: Value
 }
 
-private struct SeerrManageRequestsSheetState: Identifiable {
-    let id = UUID()
-    let viewModel: SeerrManageRequestsViewModel
+private enum RelatedSection {
+    case recommendations
+    case similar
+
+    var title: String {
+        switch self {
+        case .recommendations: String(localized: "seerr.detail.recommendations")
+        case .similar: String(localized: "seerr.detail.similar")
+        }
+    }
+
+    func items(in viewModel: SeerrMediaDetailViewModel) -> [SeerrMedia] {
+        switch self {
+        case .recommendations: viewModel.recommendations
+        case .similar: viewModel.similar
+        }
+    }
+
+    func isLoading(in viewModel: SeerrMediaDetailViewModel) -> Bool {
+        switch self {
+        case .recommendations: viewModel.isLoadingRecommendations
+        case .similar: viewModel.isLoadingSimilar
+        }
+    }
+
+    func errorMessage(in viewModel: SeerrMediaDetailViewModel) -> String? {
+        switch self {
+        case .recommendations: viewModel.recommendationsErrorMessage
+        case .similar: viewModel.similarErrorMessage
+        }
+    }
 }

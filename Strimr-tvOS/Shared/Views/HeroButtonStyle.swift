@@ -25,17 +25,25 @@ enum HeroButtonStyle {
         return configuration
     }
 
-    static func round() -> UIButton {
+    static var roundConfiguration: UIButton.Configuration {
         var configuration = UIButton.Configuration.plain()
         configuration.baseForegroundColor = mutedLabel
         configuration.cornerStyle = .capsule
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
             pointSize: 22, weight: .semibold,
         )
-        let button = UIButton(configuration: configuration)
+        return configuration
+    }
+
+    static func round() -> UIButton {
+        let button = UIButton(configuration: roundConfiguration)
+        sizeRound(button)
+        return button
+    }
+
+    static func sizeRound(_ button: UIButton) {
         button.widthAnchor.constraint(equalToConstant: height).isActive = true
         button.heightAnchor.constraint(equalToConstant: height).isActive = true
-        return button
     }
 
     /// tvOS has no pop-up button style, so the indicator marks the choice.
