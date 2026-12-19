@@ -80,7 +80,7 @@ enum MediaQuickAction: Hashable {
         case .editArtwork: "photo.on.rectangle"
         case .delete: "trash"
         case .fixMatch, .identify: "magnifyingglass"
-        case .unmatch: "link.badge.minus"
+        case .unmatch: "xmark.circle"
         case .editMetadata: "pencil"
         case .advancedSettings: "slider.horizontal.3"
         }
