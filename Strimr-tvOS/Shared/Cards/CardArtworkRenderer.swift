@@ -6,6 +6,7 @@ nonisolated struct CardArtworkStatus: Hashable, Sendable {
     var progress: Double?
     var remaining: String?
     var label: String?
+    var labelSymbol: String? = "play.fill"
     var watched = false
     var unwatchedCount: Int?
     var hidesSpoiler = false
@@ -101,7 +102,7 @@ nonisolated enum CardArtworkRenderer {
         }
         if let label = status.label {
             let text = (label as NSString).size(withAttributes: attributes).width
-            return min(size.width - inset * 2, 15 + 8 + text)
+            return min(size.width - inset * 2, (status.labelSymbol == nil ? 0 : 15 + 8) + text)
         }
         return 22
     }
@@ -194,7 +195,7 @@ nonisolated enum CardArtworkRenderer {
                 drawText(remaining, x: x, midY: midY, color: color)
             }
         } else if let label = status.label {
-            if let symbol = symbol("play.fill", pointSize: 15, color: color) {
+            if let name = status.labelSymbol, let symbol = symbol(name, pointSize: 15, color: color) {
                 symbol.draw(at: CGPoint(x: x, y: midY - symbol.size.height / 2))
                 x += symbol.size.width + 8
             }

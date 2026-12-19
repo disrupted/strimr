@@ -526,7 +526,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     }
 
     /// The system only lifts an image view that has an image, so a card without artwork still needs one.
-    private static func placeholder(size: CGSize) -> UIImage {
+    static func placeholder(size: CGSize) -> UIImage {
         let key = "\(size.width)x\(size.height)"
         if let image = placeholders[key] {
             return image
@@ -615,7 +615,7 @@ private final class MediaCardOverlayView: UIView {
     }
 }
 
-private final class MediaCardCaptionView: UIView {
+final class MediaCardCaptionView: UIView {
     private static let titleFont = UIFont.systemFont(ofSize: 24, weight: .medium)
     private static let metadataFont = UIFont.systemFont(ofSize: 20, weight: .regular)
     private static let eyebrowFont = UIFont.systemFont(ofSize: 18, weight: .semibold)
