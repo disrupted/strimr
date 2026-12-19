@@ -167,11 +167,11 @@
         // MARK: - Detail
 
         var supportsRemoteSubtitleSearch: Bool {
-            false
+            DemoManagement.isEnabled
         }
 
         var supportsAdvancedSubtitleSearch: Bool {
-            false
+            DemoManagement.isEnabled
         }
 
         func mediaItem(id: String) async throws -> MediaItem {
@@ -183,16 +183,21 @@
         }
 
         func searchSubtitles(
-            itemID _: String,
-            language _: String,
-            hearingImpaired _: Bool,
-            forced _: Bool,
+            itemID: String,
+            language: String,
+            hearingImpaired: Bool,
+            forced: Bool,
             title _: String?,
         ) async throws -> [RemoteSubtitleResult] {
-            []
+            guard DemoManagement.isEnabled else { return [] }
+            return try await DemoManagement.subtitles(
+                for: item(id: itemID), language: language, hearingImpaired: hearingImpaired, forced: forced,
+            )
         }
 
-        func installSubtitle(itemID _: String, result _: RemoteSubtitleResult) async throws {}
+        func installSubtitle(itemID _: String, result _: RemoteSubtitleResult) async throws {
+            try await Task.sleep(for: .milliseconds(600))
+        }
 
         func details(for media: MediaItem) async throws -> MediaDetailContent {
             let media = try item(id: media.id)
@@ -583,7 +588,14 @@
         // MARK: - Authorization
 
         var authorization: MediaAuthorization {
-            .denied
+            guard DemoManagement.isEnabled else { return .denied }
+            return MediaAuthorization(
+                isAdministrator: true,
+                canManageSubtitles: true,
+                canManageServer: false,
+                canManageLibrary: true,
+                canDeleteMedia: true,
+            )
         }
     }
 
@@ -623,6 +635,9 @@
                 downloads: service,
                 authorization: service,
                 ratings: DemoRatingService(),
+                management: DemoManagement.isEnabled
+                    ? DemoManagement(catalog: catalog) { directory.appending(path: $0) }
+                    : nil,
             )
         }
     }
