@@ -281,38 +281,60 @@ struct MainTabView: View {
         }
         .handlesDeepLinks(navigator: coordinator)
         .publishesAppEntryPoints(homeViewModel: homeViewModel)
-        .overlay {
-            if coordinator.isPresentingPlayer,
-               let services = coordinator.selectedMediaServices
-            {
-                if let queue = coordinator.selectedMediaQueue {
-                    PlayerWrapper(
-                        viewModel: PlayerViewModel(
-                            queue: queue,
-                            services: services,
-                            shouldResumeFromOffset: coordinator.shouldResumeFromOffset,
-                            launchNotice: coordinator.playerNotice,
-                        ),
-                        onExit: playerDidClose,
-                    )
-                    .environment(services)
-                } else if let context = coordinator.selectedLiveTVContext {
-                    PlayerWrapper(
-                        viewModel: PlayerViewModel(live: context, services: services),
-                        onExit: coordinator.resetPlayer,
-                    )
-                    .environment(services)
-                }
+        .uiKitPresentation(item: playerPresentation) { presentation, environment in
+            PlayerHostController(
+                rootView: player(for: presentation),
+                environment: environment,
+                onUnhandledBack: { closePlayer(presentation) },
+            )
+        }
+    }
+
+    private var playerPresentation: Binding<PlayerPresentation?> {
+        Binding {
+            guard coordinator.isPresentingPlayer, let services = coordinator.selectedMediaServices else { return nil }
+            if let queue = coordinator.selectedMediaQueue {
+                return PlayerPresentation(content: .queue(queue), services: services)
             }
+            if let context = coordinator.selectedLiveTVContext {
+                return PlayerPresentation(content: .live(context), services: services)
+            }
+            return nil
+        } set: { presentation in
+            guard presentation == nil, let current = playerPresentation.wrappedValue else { return }
+            closePlayer(current)
+        }
+    }
+
+    @ViewBuilder
+    private func player(for presentation: PlayerPresentation) -> some View {
+        switch presentation.content {
+        case let .queue(queue):
+            PlayerWrapper(
+                viewModel: PlayerViewModel(
+                    queue: queue,
+                    services: presentation.services,
+                    shouldResumeFromOffset: coordinator.shouldResumeFromOffset,
+                    launchNotice: coordinator.playerNotice,
+                ),
+                onExit: { closePlayer(presentation) },
+            )
+            .environment(presentation.services)
+        case let .live(context):
+            PlayerWrapper(
+                viewModel: PlayerViewModel(live: context, services: presentation.services),
+                onExit: { closePlayer(presentation) },
+            )
+            .environment(presentation.services)
         }
     }
 
     /// Only the server of the item that was played is reloaded, to update Reprendre and Next Up.
-    private func playerDidClose() {
-        let server = coordinator.selectedMediaServices?.identity
+    private func closePlayer(_ presentation: PlayerPresentation) {
+        guard coordinator.isPresentingPlayer else { return }
         coordinator.resetPlayer()
-        if let server {
-            Task { await homeViewModel.refresh(server: server) }
+        if case .queue = presentation.content {
+            Task { await homeViewModel.refresh(server: presentation.services.identity) }
         }
     }
 
@@ -445,6 +467,28 @@ private struct TabBarPlacementStyle: ViewModifier {
             content.tabViewStyle(.automatic)
         case .sidebar:
             content.tabViewStyle(.sidebarAdaptable)
+        }
+    }
+}
+
+private struct PlayerPresentation: Identifiable {
+    enum Content {
+        case queue(PlaybackQueue)
+        case live(LiveTVLaunchContext)
+    }
+
+    enum Kind {
+        case queue
+        case live
+    }
+
+    let content: Content
+    let services: MediaServices
+
+    var id: Kind {
+        switch content {
+        case .queue: .queue
+        case .live: .live
         }
     }
 }
