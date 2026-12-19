@@ -51,7 +51,14 @@ struct MainTabView: View {
                             onSelectItem: coordinator.showExploreItem,
                             onSelectRail: coordinator.showExploreRail,
                             onShowRequests: coordinator.showSeerrRequests,
+                            onShowSearch: { coordinator.explorePath.append(ExploreSearchRoute()) },
                         )
+                        .navigationDestination(for: ExploreSearchRoute.self) { _ in
+                            ExploreSearchView(
+                                viewModel: ExploreSearchViewModel(registry: exploreRegistry),
+                                onSelectItem: coordinator.showExploreItem,
+                            )
+                        }
                         .navigationDestination(for: ExploreItem.self) { item in
                             ExploreDetailView(
                                 viewModel: ExploreDetailViewModel(
