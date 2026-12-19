@@ -9,14 +9,16 @@ protocol DismissReporting: UIViewController {
 extension View {
     func uiKitPresentation<Item: Identifiable>(
         item: Binding<Item?>,
+        onDismiss: ((Item) -> Void)? = nil,
         make: @escaping (Item, EnvironmentValues) -> any DismissReporting,
     ) -> some View {
-        background(UIKitPresenter(item: item, make: make).frame(width: 0, height: 0))
+        background(UIKitPresenter(item: item, onDismiss: onDismiss, make: make).frame(width: 0, height: 0))
     }
 }
 
 private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable {
     @Binding var item: Item?
+    let onDismiss: ((Item) -> Void)?
     let make: (Item, EnvironmentValues) -> any DismissReporting
 
     final class Coordinator {
@@ -42,10 +44,11 @@ private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable
         guard let item, coordinator.presented == nil else { return }
         let controller = make(item, context.environment)
         let id = item.id
-        controller.onDismiss = { [binding = $item] in
+        controller.onDismiss = { [binding = $item, onDismiss] in
             guard coordinator.presented?.id == id else { return }
             coordinator.presented = nil
             binding.wrappedValue = nil
+            onDismiss?(item)
         }
         coordinator.presented = (id, controller)
         // A custom presentation restores focus only within its presenter, which must hold the focused view.

@@ -215,6 +215,15 @@ private struct MediaManagePresentation: ViewModifier {
                 MetadataEditorView(viewModel: editor)
                     .onAppear { presentedEditor = editor }
             }
+        #else
+            .uiKitPresentation(item: $controller.itemSettings) { settings in
+                if settings.changeCount > 0 {
+                    hasEdited = true
+                }
+                noteDismissal()
+            } make: { settings, _ in
+                ItemSettingsPanel.make(viewModel: settings)
+            }
         #endif
             .taskPresentation(item: $controller.deletionItem, style: .dialog) { item in
                 MediaDeletionView(
