@@ -335,9 +335,9 @@ struct LiveTVGuideGridActions {
                 indexPath.item > 0
             }
 
+            /// Kept until focus arrives: a request from outside the grid can ask for it without moving focus.
             func indexPathForPreferredFocusedView(in _: UICollectionView) -> IndexPath? {
-                defer { preferredFocusIndexPath = nil }
-                return preferredFocusIndexPath ?? lastFocusedIndexPath
+                preferredFocusIndexPath ?? lastFocusedIndexPath
             }
 
             private var lastFocusedIndexPath: IndexPath? {
@@ -354,6 +354,7 @@ struct LiveTVGuideGridActions {
                 with _: UIFocusAnimationCoordinator,
             ) {
                 guard let model, let next = context.nextFocusedIndexPath, next.item > 0 else { return }
+                preferredFocusIndexPath = nil
                 let program = model.rows[next.section][next.item - 1]
                 let heading = context.focusHeading
                 if heading.contains(.up) || heading.contains(.down), let anchor = focusAnchorDate {
