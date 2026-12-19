@@ -7,8 +7,6 @@ struct PlaylistDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State var viewModel: PlaylistDetailViewModel
     @State private var backdropFade = HeaderScrollFade()
-    @State private var isRenaming = false
-    @State private var isConfirmingDeletion = false
     let onSelectMedia: (MediaDisplayItem) -> Void
     let onPlay: (String) -> Void
     let onShuffle: (String) -> Void
@@ -29,8 +27,6 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
-        @Bindable var bindableViewModel = viewModel
-
         ZStack(alignment: .topLeading) {
             if let artwork = viewModel.heroArtwork(spoilerProtection: settingsManager.interface.spoilerProtection) {
                 MediaHeroBackgroundView(artwork: artwork, scrollFade: backdropFade)
@@ -40,22 +36,6 @@ struct PlaylistDetailView: View {
                 .ignoresSafeArea()
         }
         .toolbar(.hidden, for: .tabBar)
-        .playlistNamePrompt(
-            isPresented: $isRenaming,
-            title: "playlist.rename.title",
-            confirmTitle: "playlist.rename.action",
-            initialName: viewModel.playlist.title,
-        ) { title in
-            Task { await viewModel.rename(to: title) }
-        }
-        .playlistDeleteConfirmation(isPresented: $isConfirmingDeletion, playlistTitle: viewModel.playlist.title) {
-            Task {
-                if await viewModel.delete() {
-                    dismiss()
-                }
-            }
-        }
-        .playlistActionFailureAlert($bindableViewModel.actionFailure)
         .task {
             await viewModel.load()
         }
@@ -76,8 +56,7 @@ struct PlaylistDetailView: View {
             onShuffle: { onShuffle(id) },
             onPlayEntry: onPlayEntry,
             onSelectMedia: onSelectMedia,
-            onRename: { isRenaming = true },
-            onDelete: { isConfirmingDeletion = true },
+            onDeleted: { dismiss() },
             onHeaderScroll: backdropFade.update,
         )
     }

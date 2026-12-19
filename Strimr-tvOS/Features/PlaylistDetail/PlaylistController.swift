@@ -7,8 +7,7 @@ struct PlaylistScreenActions {
     var onShuffle: () -> Void
     var onPlayEntry: (PlaylistEntry) -> Void
     var onSelectMedia: (MediaDisplayItem) -> Void
-    var onRename: () -> Void
-    var onDelete: () -> Void
+    var onDeleted: () -> Void
     var onHeaderScroll: (_ progress: CGFloat, _ duration: TimeInterval) -> Void
 }
 
@@ -90,6 +89,30 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
             onShuffle: actions.onShuffle,
         )
         applySnapshot()
+        if let failure = viewModel.actionFailure, presentedViewController == nil {
+            viewModel.actionFailure = nil
+            present(PlaylistAlerts.failure(failure), animated: true)
+        }
+    }
+
+    private func rename() {
+        present(PlaylistAlerts.name(
+            title: String(localized: "playlist.rename.title"),
+            confirmTitle: String(localized: "playlist.rename.action"),
+            initialName: viewModel.playlist.title,
+        ) { [viewModel] title in
+            Task { await viewModel.rename(to: title) }
+        }, animated: true)
+    }
+
+    private func confirmDeletion(onDeleted: @escaping () -> Void) {
+        present(PlaylistAlerts.deletion(playlistTitle: viewModel.playlist.title) { [viewModel] in
+            Task {
+                if await viewModel.delete() {
+                    onDeleted()
+                }
+            }
+        }, animated: true)
     }
 
     private func manageMenu(_ actions: PlaylistScreenActions) -> UIMenu {
@@ -99,12 +122,12 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
                 title: String(localized: "playlist.rename.menuTitle"),
                 image: UIImage(systemName: "pencil"),
                 attributes: attributes,
-            ) { _ in actions.onRename() },
+            ) { [weak self] _ in self?.rename() },
             UIAction(
                 title: String(localized: "playlist.delete.menuTitle"),
                 image: UIImage(systemName: "trash"),
                 attributes: attributes.union(.destructive),
-            ) { _ in actions.onDelete() },
+            ) { [weak self] _ in self?.confirmDeletion(onDeleted: actions.onDeleted) },
         ])
     }
 

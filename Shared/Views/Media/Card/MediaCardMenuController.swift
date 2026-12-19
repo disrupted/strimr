@@ -311,6 +311,16 @@ final class MediaCardMenuController {
 
     // MARK: Playlists
 
+    /// Makes the presentations and feedback of a shared controller follow this item, for actions run outside `perform`.
+    func present(_ item: MediaItem, services: MediaServices) {
+        presentedItem = item
+        presentedServices = services
+    }
+
+    func present(_ target: PlaylistTarget) {
+        presentedPlaylist = target
+    }
+
     func renamePlaylist(_ target: PlaylistTarget) {
         presentedPlaylist = target
         isRenamingPlaylist = true

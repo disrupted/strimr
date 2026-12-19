@@ -451,12 +451,10 @@ final class MediaDetailHeaderController: UIViewController {
                 image: UIImage(systemName: "doc.text.magnifyingglass"),
             ) { _ in model.onShowFileInfo() })
         }
-        if viewModel.canManageMedia {
-            management.append(UIAction(
-                title: MediaQuickAction.manage.title,
-                image: UIImage(systemName: MediaQuickAction.manage.systemImage),
-                attributes: model.manage.isPerforming ? .disabled : [],
-            ) { _ in model.manage.dialogMedia = viewModel.media.mediaItem })
+        if viewModel.canManageMedia,
+           let manage = model.manage.menu(for: viewModel.media.mediaItem, quickActions: viewModel.quickActions)
+        {
+            management.append(manage)
         }
         if !management.isEmpty {
             elements.append(UIMenu(options: .displayInline, children: management))
