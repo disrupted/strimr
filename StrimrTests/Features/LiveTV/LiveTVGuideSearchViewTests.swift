@@ -30,7 +30,7 @@ struct LiveTVGuideSearchViewTests {
     }
 
     private func titles(_ programs: [LiveTVProgram], query: String) -> [String] {
-        LiveTVGuideSearchView.matchingPrograms(programs, query: query, now: now).map(\.title)
+        LiveTVProgramSearch.matchingPrograms(programs, query: query, now: now).map(\.title)
     }
 
     @Test func `finds programs across the next 24 hours, soonest first`() {

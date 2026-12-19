@@ -37,30 +37,43 @@ struct LiveTVServersView: View {
 
     var body: some View {
         if let services {
+            liveTV(services)
+                .id(services.identity)
+                .environment(services)
+                .safeAreaInset(edge: .top) {
+                    if servers.count > 1 {
+                        Picker("livetv.server", selection: Binding(
+                            get: { services.identity },
+                            set: { selectedServer = $0 },
+                        )) {
+                            ForEach(servers, id: \.identity) { server in
+                                Text(server.serverName).tag(server.identity)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal)
+                    }
+                }
+        } else {
+            ContentUnavailableView("livetv.unavailable", systemImage: "tv")
+        }
+    }
+
+    private func liveTV(_ services: MediaServices) -> some View {
+        #if os(tvOS)
+            LiveTVScreenView(
+                store: services.liveTVStore,
+                onPlayLive: { onPlayLive($0, services) },
+                onPlayRecording: { onPlayRecording($0, services) },
+                onOpenLibrary: { onOpenLibrary(LibraryIdentity(server: services.identity, libraryID: $0)) },
+            )
+        #else
             LiveTVView(
                 store: services.liveTVStore,
                 onPlayLive: { onPlayLive($0, services) },
                 onPlayRecording: { onPlayRecording($0, services) },
                 onOpenLibrary: { onOpenLibrary(LibraryIdentity(server: services.identity, libraryID: $0)) },
             )
-            .id(services.identity)
-            .environment(services)
-            .safeAreaInset(edge: .top) {
-                if servers.count > 1 {
-                    Picker("livetv.server", selection: Binding(
-                        get: { services.identity },
-                        set: { selectedServer = $0 },
-                    )) {
-                        ForEach(servers, id: \.identity) { server in
-                            Text(server.serverName).tag(server.identity)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                }
-            }
-        } else {
-            ContentUnavailableView("livetv.unavailable", systemImage: "tv")
-        }
+        #endif
     }
 }
