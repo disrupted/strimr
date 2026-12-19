@@ -8,7 +8,6 @@ struct StrimrApp: App {
     @State private var mediaFocusModel: MediaFocusModel
     @State private var seerrStore: SeerrStore
     @State private var exploreRegistry: ExploreSourceRegistry
-    @State private var seerrFocusModel: SeerrFocusModel
     @State private var sharePlayCoordinator: SharePlayCoordinator
     @State private var externalPlaybackCallbackRouter = ExternalPlaybackCallbackRouter()
 
@@ -59,7 +58,6 @@ struct StrimrApp: App {
             settingsManager: settingsManager,
             seerrStore: seerrStore,
         ))
-        _seerrFocusModel = State(initialValue: SeerrFocusModel())
         _sharePlayCoordinator = State(initialValue: SharePlayCoordinator(
             sessionManager: sessionManager,
         ))
@@ -75,7 +73,6 @@ struct StrimrApp: App {
                 .environment(mediaFocusModel)
                 .environment(seerrStore)
                 .environment(exploreRegistry)
-                .environment(seerrFocusModel)
                 .environment(sharePlayCoordinator)
                 .environment(DeepLinkRouter.shared)
                 .environment(externalPlaybackCallbackRouter)

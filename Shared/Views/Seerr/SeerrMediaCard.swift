@@ -9,11 +9,7 @@ struct SeerrMediaCard: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(SettingsManager.self) private var settingsManager
-    #if os(tvOS)
-        @Environment(SeerrFocusModel.self) private var focusModel
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @FocusState private var isFocused: Bool
-    #elseif os(macOS)
+    #if os(macOS)
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var isFocused = false
     #endif
@@ -44,7 +40,7 @@ struct SeerrMediaCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: LayoutMetrics.cardLabelSpacing) {
             SeerrMediaArtworkView(media: media, width: size.width, height: size.height)
-            #if os(tvOS) || os(macOS)
+            #if os(macOS)
                 .cardFocusStyle(isFocused: isFocused)
             #endif
 
@@ -53,16 +49,7 @@ struct SeerrMediaCard: View {
             }
         }
         .frame(width: size.width, alignment: .leading)
-        #if os(tvOS)
-            .focusable()
-            .focused($isFocused)
-            .onChange(of: isFocused) { _, focused in
-                if focused {
-                    focusModel.focusedMedia = media
-                }
-            }
-            .onPlayPauseCommand(perform: onTap)
-        #elseif os(macOS)
+        #if os(macOS)
             .contentShape(Rectangle())
             .onHover { isFocused = $0 }
         #endif
@@ -73,35 +60,17 @@ struct SeerrMediaCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(media.displayTitle)
                 .font(.cardTitle)
-                .foregroundStyle(.textPrimary.opacity(titleOpacity))
+                .foregroundStyle(.textPrimary)
                 .lineLimit(1)
             Text(media.year.map(String.init) ?? "")
                 .font(.cardMetadata)
                 .foregroundStyle(.textSecondary)
-                .opacity(metadataOpacity)
                 .lineLimit(1)
         }
-        #if os(tvOS) || os(macOS)
+        #if os(macOS)
         // Follows the bottom edge of the focused artwork so the lifted card does not cover its caption.
         .offset(y: isFocused && !reduceMotion ? size.height * (CardFocusStyle.focusedScale - 1) / 2 : 0)
         .animation(Motion.animation(Motion.focusScale, reduceMotion: reduceMotion), value: isFocused)
-        #endif
-    }
-
-    private var titleOpacity: Double {
-        #if os(tvOS)
-            isFocused ? 1 : 0.45
-        #else
-            1
-        #endif
-    }
-
-    /// Matches the unfocused captions of library cards.
-    private var metadataOpacity: Double {
-        #if os(tvOS)
-            isFocused ? 1 : 0.32 / 0.65
-        #else
-            1
         #endif
     }
 }

@@ -18,15 +18,9 @@ struct SeerrMediaCarousel: View {
             }
             .padding(.vertical, LayoutMetrics.railVerticalInset)
         }
-        #if !os(tvOS)
         // Gives the lifted card room inside the clipping scroll view without moving the rail.
         .padding(.vertical, -LayoutMetrics.railVerticalInset)
-        #endif
         .railBleed(pageMargin: pageMargin)
         .mouseDragScrolling()
-        #if os(tvOS)
-            .scrollClipDisabled()
-            .focusSection()
-        #endif
     }
 }

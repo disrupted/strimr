@@ -51,13 +51,8 @@ private struct SeerrCastCarousel: View {
             }
             .padding(.vertical, LayoutMetrics.railVerticalInset)
         }
-        #if !os(tvOS)
         .padding(.vertical, -LayoutMetrics.railVerticalInset)
-        #endif
         .railBleed(pageMargin: pageMargin)
         .mouseDragScrolling()
-        #if os(tvOS)
-            .scrollClipDisabled()
-        #endif
     }
 }
