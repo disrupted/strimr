@@ -33,6 +33,10 @@ final class MediaHeroTextView: UIView {
         didSet { summary.allowsExpansion = onExpandSummary != nil }
     }
 
+    var hidesSummary = false {
+        didSet { fitSummary() }
+    }
+
     /// Drops summary lines, down to none, when this height cannot hold the whole text block.
     var maxHeight: CGFloat? {
         didSet {
@@ -255,6 +259,7 @@ final class MediaHeroTextView: UIView {
     }
 
     private func fitSummary() {
+        let hasSummary = hasSummary && !hidesSummary
         var lines = HeroSummaryControl.maxLines
         if let maxHeight, hasSummary {
             summary.isHidden = true

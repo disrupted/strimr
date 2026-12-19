@@ -101,15 +101,19 @@ struct MediaDetailView: View {
                 }
             }
         }
-        .taskPresentation(item: $expandedSummaryMedia, style: .fullScreen) { media in
-            DetailSummaryView(media: media, logoPath: media.preferredLogoPath ?? seriesLogoPath)
+        .uiKitPresentation(item: $expandedSummaryMedia) { [seriesLogoPath] media, environment in
+            DetailSummaryController(
+                media: media, logoPath: media.preferredLogoPath ?? seriesLogoPath, environment: environment,
+            )
         }
         .addToPlaylistPresentation(media: $mediaToAddToPlaylist, services: mediaServices)
         .ratingPresentation($bindableViewModel.ratingEditor)
-        .taskPresentation(item: $fileInfoMedia) { media in
-            MediaFileInfoView(viewModel: bindableViewModel, targetMedia: media)
-                .frame(minWidth: 900, idealWidth: 1080, minHeight: 640, idealHeight: 760)
-                .presentationDetents([.height(760)])
+        .uiKitPresentation(item: $fileInfoMedia) { [viewModel] media, environment in
+            PanelController(
+                swiftUI: MediaFileInfoView(viewModel: viewModel, targetMedia: media),
+                environment: environment,
+                placement: .center,
+            )
         }
         .onChange(of: coordinator.isPresentingPlayer) { _, isPresenting in
             guard !isPresenting else { return }

@@ -4,7 +4,7 @@ enum LibraryFiltersPanel {
     static func make(controls: LibraryBrowseControlsViewModel) -> UIViewController {
         let navigation = UINavigationController(rootViewController: LibraryFiltersController(controls: controls))
         navigation.setNavigationBarHidden(true, animated: false)
-        return SidePanelController(content: navigation)
+        return PanelController(content: navigation, placement: .side)
     }
 }
 

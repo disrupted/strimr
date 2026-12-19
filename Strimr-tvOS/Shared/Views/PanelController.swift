@@ -1,19 +1,46 @@
+import SwiftUI
 import UIKit
 
-final class SidePanelController: UIViewController {
-    static let screenInset: CGFloat = 40
-    static let maxWidth: CGFloat = 720
-    static let widthFraction: CGFloat = 0.44
+final class PanelController: UIViewController, DismissReporting {
+    enum Placement {
+        case side
+        case center
+    }
+
+    static let sideInset: CGFloat = 40
+    static let sideMaxWidth: CGFloat = 720
+    static let sideWidthFraction: CGFloat = 0.44
+    static let centerInset: CGFloat = 48
+    static let centerMaxWidth: CGFloat = 1640
+
+    let placement: Placement
+    var onDismiss: (() -> Void)?
 
     private let content: UIViewController
-    private let transition = SidePanelTransition()
+    private let contentInset: CGFloat
+    private let transition = PanelTransition()
 
-    init(content: UIViewController) {
+    init(content: UIViewController, placement: Placement, contentInset: CGFloat = 0) {
         self.content = content
+        self.placement = placement
+        self.contentInset = contentInset
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .custom
         transitioningDelegate = transition
         overrideUserInterfaceStyle = .dark
+    }
+
+    convenience init(
+        swiftUI rootView: some View,
+        environment: EnvironmentValues,
+        placement: Placement,
+        contentInset: CGFloat = 40,
+    ) {
+        let host = UIHostingController(
+            rootView: rootView.environment(\.self, environment).environment(\.colorScheme, .dark),
+        )
+        host.view.backgroundColor = .clear
+        self.init(content: host, placement: placement, contentInset: contentInset)
     }
 
     @available(*, unavailable)
@@ -53,11 +80,18 @@ final class SidePanelController: UIViewController {
         shape.addSubview(surface)
 
         addChild(content)
-        content.view.frame = shape.bounds
+        content.view.frame = shape.bounds.insetBy(dx: contentInset, dy: contentInset)
         content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         content.view.backgroundColor = .clear
         shape.addSubview(content.view)
         content.didMove(toParent: self)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed {
+            onDismiss?()
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -68,13 +102,13 @@ final class SidePanelController: UIViewController {
     }
 }
 
-private final class SidePanelTransition: NSObject, UIViewControllerTransitioningDelegate {
+private final class PanelTransition: NSObject, UIViewControllerTransitioningDelegate {
     func presentationController(
         forPresented presented: UIViewController,
         presenting: UIViewController?,
         source _: UIViewController,
     ) -> UIPresentationController? {
-        SidePanelPresentationController(presentedViewController: presented, presenting: presenting)
+        PanelPresentationController(presentedViewController: presented, presenting: presenting)
     }
 
     func animationController(
@@ -82,29 +116,65 @@ private final class SidePanelTransition: NSObject, UIViewControllerTransitioning
         presenting _: UIViewController,
         source _: UIViewController,
     ) -> (any UIViewControllerAnimatedTransitioning)? {
-        SidePanelAnimator(isPresenting: true)
+        PanelAnimator(isPresenting: true)
     }
 
     func animationController(forDismissed _: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? {
-        SidePanelAnimator(isPresenting: false)
+        PanelAnimator(isPresenting: false)
     }
 }
 
-private final class SidePanelPresentationController: UIPresentationController {
+private final class PanelPresentationController: UIPresentationController {
+    private let dimming = UIView()
+
+    private var placement: PanelController.Placement {
+        (presentedViewController as? PanelController)?.placement ?? .side
+    }
+
     override var frameOfPresentedViewInContainerView: CGRect {
         guard let bounds = containerView?.bounds else { return .zero }
-        let inset = SidePanelController.screenInset
-        let width = min(SidePanelController.maxWidth, bounds.width * SidePanelController.widthFraction)
-        return CGRect(x: bounds.maxX - inset - width, y: inset, width: width, height: bounds.height - inset * 2)
+        switch placement {
+        case .side:
+            let inset = PanelController.sideInset
+            let width = min(PanelController.sideMaxWidth, bounds.width * PanelController.sideWidthFraction)
+            return CGRect(x: bounds.maxX - inset - width, y: inset, width: width, height: bounds.height - inset * 2)
+        case .center:
+            let inset = PanelController.centerInset
+            let width = min(PanelController.centerMaxWidth, bounds.width - inset * 2)
+            return CGRect(x: bounds.midX - width / 2, y: inset, width: width, height: bounds.height - inset * 2)
+        }
+    }
+
+    override func presentationTransitionWillBegin() {
+        guard placement == .center, let containerView else { return }
+        dimming.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        dimming.frame = containerView.bounds
+        dimming.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        dimming.alpha = 0
+        containerView.insertSubview(dimming, at: 0)
+        animateDimming(to: 1)
+    }
+
+    override func dismissalTransitionWillBegin() {
+        animateDimming(to: 0)
     }
 
     override func containerViewWillLayoutSubviews() {
         super.containerViewWillLayoutSubviews()
         presentedView?.frame = frameOfPresentedViewInContainerView
     }
+
+    private func animateDimming(to alpha: CGFloat) {
+        guard dimming.superview != nil else { return }
+        guard let coordinator = presentedViewController.transitionCoordinator else {
+            dimming.alpha = alpha
+            return
+        }
+        coordinator.animate { [dimming] _ in dimming.alpha = alpha }
+    }
 }
 
-private final class SidePanelAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+private final class PanelAnimator: NSObject, UIViewControllerAnimatedTransitioning {
     private let isPresenting: Bool
 
     init(isPresenting: Bool) {
@@ -126,13 +196,17 @@ private final class SidePanelAnimator: NSObject, UIViewControllerAnimatedTransit
             panel.frame = context.finalFrame(for: controller)
             context.containerView.addSubview(panel)
         }
+        let placement = (controller as? PanelController)?.placement ?? .side
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
-        let offscreen = reduceMotion
-            ? .identity
-            : CGAffineTransform(translationX: panel.frame.width + SidePanelController.screenInset, y: 0)
+        let offscreen: CGAffineTransform = switch placement {
+        case _ where reduceMotion: .identity
+        case .side: CGAffineTransform(translationX: panel.frame.width + PanelController.sideInset, y: 0)
+        case .center: CGAffineTransform(scaleX: 0.94, y: 0.94)
+        }
+        let fades = reduceMotion || placement == .center
         let hidden = {
             panel.transform = offscreen
-            panel.alpha = reduceMotion ? 0 : 1
+            panel.alpha = fades ? 0 : 1
         }
         let shown = {
             panel.transform = .identity
