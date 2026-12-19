@@ -1,14 +1,10 @@
 import SwiftUI
 
 struct PlayerWrapper: View {
-    let viewModel: PlayerViewModel
-    let onExit: () -> Void
+    let session: PlayerSession
 
     var body: some View {
-        PlayerView(
-            viewModel: viewModel,
-            onExit: onExit,
-        )
-        .suppressesThemeMusic()
+        PlayerView(session: session)
+            .suppressesThemeMusic()
     }
 }

@@ -2,40 +2,15 @@ import SwiftUI
 
 struct PlayerView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(SessionManager.self) private var sessionManager
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(SharePlayCoordinator.self) private var sharePlayCoordinator
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
-    @State var viewModel: PlayerViewModel
-    let onExit: () -> Void
-    @State private var playerController = PlayerController()
+    @State private var session: PlayerSession
     @State private var controlsVisible = true
     @State private var hideControlsWorkItem: DispatchWorkItem?
     @State private var feedbackWorkItem: DispatchWorkItem?
     @State private var feedbackMessage: String?
     @State private var feedbackSystemImage: String?
-    @State private var isScrubbing = false
-    @State private var videoFormatBadge: PlayerVideoFormatBadge?
-    @State private var audioTracks: [PlayerTrack] = []
-    @State private var subtitleTracks: [PlayerTrack] = []
-    @State private var settingsAudioTracks: [PlaybackSettingsTrack] = []
-    @State private var settingsSubtitleTracks: [PlaybackSettingsTrack] = []
-    @State private var selectedAudioTrackID: Int?
-    @State private var selectedSubtitleTrackID: Int?
-    /// Set once the media is loaded, and changes with each new media, which starts the automatic subtitle search.
-    @State private var automaticSubtitleSearchKey: String?
-    @State private var automaticSubtitleToast: Toast?
-    @State private var pendingRecoveryAudioProviderStreamID: Int?
-    @State private var pendingRecoverySubtitleProviderStreamID: Int?
-    @State private var pendingRecoveryAudioTrackID: Int?
-    @State private var pendingRecoverySubtitleTrackID: Int?
-    @State private var shouldRestoreTracksAfterLoad = false
-    @State private var playbackRate: Float = 1.0
-    @State private var appliedPreferredAudio = false
-    @State private var appliedPreferredSubtitle = false
-    @State private var appliedResumeOffset = false
-    @State private var awaitingMediaLoad = false
     @State private var timelinePosition = 0.0
     @State private var sheetPresentation = IsolatedSheetPresentation<PlayerSettingsSheet>()
     @State private var isSearchingSubtitles = false
@@ -43,27 +18,10 @@ struct PlayerView: View {
     @State private var settingsFocusGeneration = 0
     @State private var seekFeedback: SeekFeedback?
     @State private var seekFeedbackWorkItem: DispatchWorkItem?
-    @State private var showingTerminationAlert = false
-    @State private var terminationAlertMessage = ""
-    @State private var subtitleSearchErrorMessage = ""
-    @State private var showingSubtitleSearchError = false
-    @State private var activePlaybackURL: URL?
-    @State private var needsPlaybackReloadAfterBackground = false
-    @State private var backgroundPlaybackPosition: Double?
-    @State private var wasPlayingBeforeBackground = false
-    @State private var shouldResumeAfterMediaLoad = false
-    @State private var shouldPauseAfterMediaLoad = false
-    @State private var isRecoveringServerAccess = false
-    @State private var isShowingServerRecoveryAlert = false
     @State private var isShowingLiveChannels = false
     @State private var liveRecordingRequest: LiveTVRecordingAction?
     @State private var liveRecordingOptionsProgram: LiveTVProgram?
-    @State private var serverRecoveryError: MediaServerAccessRecoveryError?
-    @State private var lastReloadedServerAccessGeneration = -1
-    @State private var nextEpisodePresentation = NextEpisodePresentation()
-    @State private var sleepTimer = SleepTimer()
     @State private var pauseScreen = PauseScreenPresentation()
-    @State private var qualityNoticeMessage: String?
     @State private var activeAdjustmentBar: PlayerAdjustmentBar?
     @State private var showsPlaybackStatistics = false
     @State private var isSystemMenuPresented = false
@@ -90,12 +48,33 @@ struct PlayerView: View {
         Double(settingsManager.playback.seekForwardSeconds)
     }
 
-    init(
-        viewModel: PlayerViewModel,
-        onExit: @escaping () -> Void,
-    ) {
-        _viewModel = State(initialValue: viewModel)
-        self.onExit = onExit
+    init(session: PlayerSession) {
+        _session = State(initialValue: session)
+    }
+
+    private var viewModel: PlayerViewModel {
+        session.viewModel
+    }
+
+    private var playerController: PlayerController {
+        session.playerController
+    }
+
+    private var sleepTimer: SleepTimer {
+        session.sleepTimer
+    }
+
+    private var nextEpisodePresentation: NextEpisodePresentation {
+        session.nextEpisodePresentation
+    }
+
+    private var playbackRate: Float {
+        session.playbackRate
+    }
+
+    private var isScrubbing: Bool {
+        get { session.isScrubbing }
+        nonmutating set { session.isScrubbing = newValue }
     }
 
     var body: some View {
@@ -116,41 +95,18 @@ struct PlayerView: View {
         let lifecycle = AnyView(
             base
                 .onAppear {
-                    guard activePlaybackURL == nil else { return }
-                    playerController.onMediaLoaded = handleMediaLoaded
-                    playerController.onLiveDemuxFailure = fallBackToServerTranscode
-                    playerController.onPlaybackEnded = handlePlaybackEnded
-                    playerController.onPartChangeRequested = openPart(at:)
-                    configureSleepTimer()
+                    session.onEvent = handleSessionEvent(_:)
                     showControls(temporarily: true)
-                    playbackRate = viewModel.initialPlaybackRate(
-                        settings: settingsManager.playback,
-                        isSharePlay: sharePlayCoordinator.isInSession,
-                    )
-                    playerController.setPlaybackRate(playbackRate)
-                    if sharePlayCoordinator.isInSession {
-                        sharePlayCoordinator.attachPlayer(
-                            playerController,
-                            ratingKey: viewModel.currentRatingKey,
-                        )
-                    }
-                    startPlaybackIfNeeded(url: viewModel.playbackURL)
+                    session.start()
                 }
                 .onDisappear {
                     // A full-screen cover over the player makes it disappear without ending playback.
                     guard !isSearchingSubtitles, liveRecordingOptionsProgram == nil else { return }
-                    nextEpisodePresentation.cancel()
-                    sleepTimer.cancel()
                     pauseScreen.cancel()
-                    viewModel.handleStop()
                     hideControlsWorkItem?.cancel()
                     feedbackWorkItem?.cancel()
                     seekFeedbackWorkItem?.cancel()
-                    playerController.stop()
-                    if sharePlayCoordinator.isInSession {
-                        sharePlayCoordinator.leave()
-                    }
-                    sharePlayCoordinator.detachPlayer(playerController)
+                    session.stop()
                 }
                 .onPlayPauseCommand {
                     togglePlayPause()
@@ -158,60 +114,21 @@ struct PlayerView: View {
                 .onExitCommand {
                     handleExitCommand()
                 }
-                .task {
-                    guard activePlaybackURL == nil else { return }
-                    viewModel.liveRoutePreference = settingsManager.playback
-                        .transcodeLiveTV ? .serverTranscode : .automatic
-                    await viewModel.load(quality: settingsManager.playback.qualityPreset)
-                }
-                .task(id: automaticSubtitleSearchKey) {
-                    await searchMissingSubtitle()
-                }
                 .task(id: autoScroll != nil) {
                     await runAutoScroll()
                 }
-                .toast($automaticSubtitleToast),
+                .toast($session.automaticSubtitleToast),
         )
 
         let playbackStateObservers = AnyView(
             lifecycle
-                .onChange(of: viewModel.playbackURL) { _, newURL in
-                    startPlaybackIfNeeded(url: newURL)
-                }
                 .onChange(of: playerController.isPaused) { _, isPaused in
-                    syncPlaybackState()
-                    sleepTimer.handlePlaybackStateChange(isPaused: isPaused)
                     handlePauseChangeForControls(isPaused: isPaused)
-                }
-                .onChange(of: playerController.isBuffering) { _, _ in
-                    syncPlaybackState()
-                }
-                .onChange(of: playerController.position) { _, newValue in
-                    viewModel.handlePlaybackPosition(newValue, isScrubbing: isScrubbing)
-                    handleAutomaticMarkerSkipIfNeeded()
-                    sleepTimer.handlePosition(
-                        newValue,
-                        duration: playerController.duration ?? viewModel.duration,
-                        chapters: viewModel.chapters,
-                    )
-                }
-                .onChange(of: playerController.duration) { _, newValue in
-                    viewModel.handlePlaybackDuration(newValue)
-                }
-                .onChange(of: playerController.bufferedAhead) { _, newValue in
-                    viewModel.handleBufferedAhead(newValue)
-                }
-                .onChange(of: playerController.videoFormatBadge) { _, newValue in
-                    videoFormatBadge = newValue
                 },
         )
 
         let playbackObservers = AnyView(
             playbackStateObservers
-                .onChange(of: playerController.errorMessage) { _, newValue in
-                    guard let newValue else { return }
-                    Task { await handlePlaybackError(newValue) }
-                }
                 .onChange(of: controlsVisible) { _, isVisible in
                     if nextEpisodePresentation.isPresented || sleepTimer.isPromptPresented {
                         focusedPlayerSurface = nil
@@ -275,40 +192,12 @@ struct PlayerView: View {
                     guard isScrubbing else { return }
                     playerController.updateScrubPreview(to: newValue)
                 }
-                .onChange(of: viewModel.terminationMessage) { _, newValue in
-                    guard let newValue else { return }
-                    terminationAlertMessage = newValue
-                    showingTerminationAlert = true
-                    playerController.pause()
-                }
-                .onChange(of: viewModel.serverAccessGeneration) { _, generation in
-                    Task { await reloadPlaybackAfterServerAccessChange(generation) }
-                }
-                .onChange(of: viewModel.serverAccessRecoveryError) { _, error in
-                    guard let error else { return }
-                    presentServerRecoveryError(error)
-                }
                 .onChange(of: scenePhase) { _, newValue in
-                    handleScenePhaseChange(newValue)
+                    session.handleScenePhase(newValue)
                 },
         )
 
-        let sessionObservers = AnyView(
-            playbackObservers
-                .onChange(of: sharePlayCoordinator.activityChangeID) { _, _ in
-                    guard let activity = sharePlayCoordinator.activity,
-                          activity.ratingKey != viewModel.currentRatingKey
-                    else { return }
-                    Task { await startPlayback(for: activity) }
-                }
-                .onChange(of: sharePlayCoordinator.isInSession) { _, isInSession in
-                    if isInSession {
-                        sleepTimer.cancel()
-                    }
-                },
-        )
-
-        return sessionObservers
+        let panels = playbackObservers
             .overlay {
                 ZStack {
                     if let sheet = sheetPresentation.item {
@@ -338,7 +227,7 @@ struct PlayerView: View {
             } set: {
                 isSearchingSubtitles = $0 != nil
             }, onDismiss: { _ in
-                refreshTracks()
+                session.refreshTracks()
                 // The search opens straight from the subtitles menu: the focus goes back to its button.
                 settingsFocusGeneration += 1
             }) { request, environment in
@@ -346,7 +235,7 @@ struct PlayerView: View {
                     request: request,
                     titlePlaceholder: viewModel.subtitleSearchTitlePlaceholder,
                     settings: environment[SettingsManager.self],
-                    onAttached: handleAttachedSubtitle(_:),
+                    onAttached: session.handleAttachedSubtitle(_:),
                 )
             }
             .liveTVRecordingFlow(
@@ -356,56 +245,88 @@ struct PlayerView: View {
             ) { message, systemImage in
                 showFeedbackMessage(message, systemImage: systemImage)
             }
-            .alert("player.termination.title", isPresented: $showingTerminationAlert) {
+
+        return withAlerts(AnyView(panels))
+    }
+
+    private func withAlerts(_ content: AnyView) -> some View {
+        content
+            .alert(
+                "player.termination.title",
+                isPresented: alertBinding(.termination),
+                presenting: session.alert,
+            ) { _ in
                 Button("player.termination.dismiss") {
-                    dismissPlayer()
+                    session.close()
                 }
-            } message: {
-                Text(terminationAlertMessage)
+            } message: { alert in
+                if case let .termination(message) = alert {
+                    Text(message)
+                }
             }
-            .alert("subtitles.search.activation.error", isPresented: $showingSubtitleSearchError) {
+            .alert(
+                "subtitles.search.activation.error",
+                isPresented: alertBinding(.subtitleSearchFailed),
+                presenting: session.alert,
+            ) { _ in
                 Button("common.actions.done", role: .cancel) {}
-            } message: {
-                Text(subtitleSearchErrorMessage)
+            } message: { alert in
+                if case let .subtitleSearchFailed(message) = alert {
+                    Text(message)
+                }
             }
-            .alert("player.serverRecovery.title", isPresented: $isShowingServerRecoveryAlert) {
+            .alert(
+                "player.serverRecovery.title",
+                isPresented: alertBinding(.serverRecovery),
+                presenting: session.alert,
+            ) { alert in
                 Button("common.actions.retry") {
-                    Task { await retryServerAccessRecovery() }
+                    Task { await session.retryServerAccessRecovery() }
                 }
                 Button("player.serverRecovery.exitPlayer") {
-                    Task { await exitAfterServerAccessFailure() }
+                    if case let .serverRecovery(error) = alert {
+                        session.exitAfterServerAccessFailure(error)
+                    }
                 }
-            } message: {
-                Text(serverRecoveryMessage)
+            } message: { alert in
+                if case let .serverRecovery(error) = alert {
+                    Text(error.playerRecoveryMessage)
+                }
             }
             .alert(
                 "player.settings.quality",
-                isPresented: Binding(
-                    get: { qualityNoticeMessage != nil },
-                    set: {
-                        if !$0 {
-                            qualityNoticeMessage = nil
-                        }
-                    },
-                ),
-            ) {
-                Button("common.actions.done") { qualityNoticeMessage = nil }
-            } message: {
-                Text(qualityNoticeMessage ?? "")
+                isPresented: alertBinding(.qualityNotice),
+                presenting: session.alert,
+            ) { _ in
+                Button("common.actions.done") { session.alert = nil }
+            } message: { alert in
+                if case let .qualityNotice(message) = alert {
+                    Text(message)
+                }
             }
-            .alert(
-                Text(viewModel.launchNotice ?? ""),
-                isPresented: Binding(
-                    get: { viewModel.launchNotice != nil },
-                    set: {
-                        if !$0 {
-                            viewModel.launchNotice = nil
-                        }
-                    },
-                ),
-            ) {
+            .alert(Text(viewModel.launchNotice ?? ""), isPresented: launchNoticeBinding) {
                 Button("common.actions.done") { viewModel.launchNotice = nil }
             }
+    }
+
+    private var launchNoticeBinding: Binding<Bool> {
+        Binding {
+            viewModel.launchNotice != nil
+        } set: { isPresented in
+            if !isPresented {
+                viewModel.launchNotice = nil
+            }
+        }
+    }
+
+    private func alertBinding(_ kind: PlayerSessionAlert.Kind) -> Binding<Bool> {
+        Binding {
+            session.alert?.kind == kind
+        } set: { isPresented in
+            if !isPresented, session.alert?.kind == kind {
+                session.alert = nil
+            }
+        }
     }
 
     private var playerScene: some View {
@@ -434,9 +355,6 @@ struct PlayerView: View {
             .opacity(pauseScreen.isPresented ? 0 : 1)
 
             LiveTVPlayerBackdrop(viewModel: viewModel, hidesBanner: isShowingLiveChannels || controlsVisible)
-        }
-        .onChange(of: viewModel.media?.metadataRatingKey, initial: true) { _, context in
-            playerController.prepareVideoZoom(for: context, persistedMode: settingsManager.playback.videoScaleMode)
         }
     }
 
@@ -482,7 +400,7 @@ struct PlayerView: View {
             isPaused: viewModel.isPaused,
             badges: PlayerControlBadge.playback(
                 resolution: viewModel.media?.playbackResolutionLabel,
-                format: videoFormatBadge,
+                format: playerController.videoFormatBadge,
             ),
             duration: viewModel.duration,
             bufferedAhead: viewModel.bufferedAhead,
@@ -498,7 +416,7 @@ struct PlayerView: View {
             scrubPreview: playerController.scrubPreview,
             seekBackwardSeconds: settingsManager.playback.seekBackwardSeconds,
             seekForwardSeconds: settingsManager.playback.seekForwardSeconds,
-            isSharePlay: sharePlayCoordinator.isInSession,
+            isSharePlay: session.isSharePlay,
             live: viewModel.isLivePlayback
                 ? PlayerLiveState(
                     behindLiveSeconds: playerController.behindLiveSeconds,
@@ -538,13 +456,13 @@ struct PlayerView: View {
 
     private var systemSubtitlesMenu: [PlayerMenuSection] {
         PlayerMenus.subtitles(PlayerMenus.Subtitles(
-            tracks: settingsSubtitleTracks,
-            selectedTrackID: selectedSubtitleTrackID,
+            tracks: session.settingsSubtitleTracks,
+            selectedTrackID: session.selectedSubtitleTrackID,
             canSearch: viewModel.canSearchSubtitles,
             canResetTrackSelections: viewModel.canResetRememberedTrackSelections,
             sync: playerController.offsetMenuItem(.subtitles, burnsSubtitles: viewModel.burnsSubtitles),
             appearance: subtitleAppearanceAvailability,
-            onSelect: selectSubtitleTrack(_:),
+            onSelect: session.selectSubtitleTrack(_:),
             onSearch: { isSearchingSubtitles = true },
             onResetTrackSelections: { viewModel.resetRememberedTrackSelections() },
             onSync: openOffsetBar(_:),
@@ -555,15 +473,15 @@ struct PlayerView: View {
     private var systemAudioMenu: [PlayerMenuSection] {
         let playback = settingsManager.playback
         return PlayerMenus.audio(PlayerMenus.Audio(
-            tracks: settingsAudioTracks,
-            selectedTrackID: selectedAudioTrackID,
+            tracks: session.settingsAudioTracks,
+            selectedTrackID: session.selectedAudioTrackID,
             nightMode: playback.nightMode,
             dialogueBoost: playback.dialogueBoost,
             isAudioShapingAvailable: playerController.isAudioShapingAvailable,
             sync: playerController.offsetMenuItem(.audio, burnsSubtitles: viewModel.burnsSubtitles),
-            onSelect: selectAudioTrack(_:),
-            onToggleNightMode: { setNightMode(!settingsManager.playback.nightMode) },
-            onSelectDialogueBoost: selectDialogueBoost(_:),
+            onSelect: session.selectAudioTrack(_:),
+            onToggleNightMode: { session.setNightMode(!settingsManager.playback.nightMode) },
+            onSelectDialogueBoost: session.selectDialogueBoost(_:),
             onSync: openOffsetBar(_:),
         ))
     }
@@ -592,20 +510,20 @@ struct PlayerView: View {
                 hasChapters: viewModel.hasNavigableChapters,
             ),
             mediaKind: viewModel.media?.type,
-            isSharePlay: sharePlayCoordinator.isInSession,
+            isSharePlay: session.isSharePlay,
             showsStatistics: showsPlaybackStatistics,
             canSwitchPreviousChannel: viewModel.canSwitchToPreviousLiveChannel,
             canSwitchNextChannel: viewModel.canSwitchToNextLiveChannel,
             onSelectRate: selectPlaybackRate(_:),
-            onSelectQuality: { selectQuality($0) },
+            onSelectQuality: { session.selectQuality($0) },
             onSelectVersion: selectVersion(_:),
             onSelectZoom: selectVideoZoom(_:),
             onCustomZoom: openZoomBar,
             onSelectSleepTimer: selectSleepTimer(_:),
             onExtendSleepTimer: { sleepTimer.extend() },
             onToggleStatistics: { showsPlaybackStatistics.toggle() },
-            onPreviousChannel: { switchLiveChannel(by: -1) },
-            onNextChannel: { switchLiveChannel(by: 1) },
+            onPreviousChannel: { session.switchLiveChannel(by: -1) },
+            onNextChannel: { session.switchLiveChannel(by: 1) },
         ))
     }
 
@@ -660,7 +578,7 @@ struct PlayerView: View {
                     )
             }
 
-            if viewModel.isBuffering || isRecoveringServerAccess {
+            if viewModel.isBuffering || session.isRecoveringServerAccess {
                 bufferingOverlay
             }
 
@@ -720,9 +638,9 @@ struct PlayerView: View {
                     presentation: nextEpisodePresentation,
                     services: services,
                     onPlay: { nextViewModel in
-                        await startPlayback(using: nextViewModel)
+                        await session.startPlayback(using: nextViewModel)
                     },
-                    onClose: { dismissPlayer(force: true) },
+                    onClose: { session.close() },
                 )
             }
 
@@ -733,7 +651,7 @@ struct PlayerView: View {
             LiveTVChannelPanelOverlay(
                 viewModel: viewModel,
                 isPresented: $isShowingLiveChannels,
-                onSelectChannel: switchLiveChannel(to:),
+                onSelectChannel: session.switchLiveChannel(to:),
             )
         }
         .animation(Motion.animation(Motion.controls, reduceMotion: reduceMotion), value: pauseScreen.isPresented)
@@ -834,107 +752,17 @@ struct PlayerView: View {
         showControls(temporarily: true)
     }
 
-    private func configureSleepTimer() {
-        sleepTimer.pausePlayback = {
-            nextEpisodePresentation.cancelCountdown()
-            wasPlayingBeforeBackground = false
-            playerController.pause()
-        }
-        sleepTimer.isPlaybackActive = {
-            !playerController.isPaused
-                && !nextEpisodePresentation.isPresented
-                && !needsPlaybackReloadAfterBackground
-        }
-        sleepTimer.setVolumeAttenuation = { playerController.setVolumeAttenuation($0) }
-        sleepTimer.onBoundaryPause = {
-            showFeedbackMessage(String(localized: "player.sleepTimer.pausedFeedback"), duration: 5)
-        }
-        if !sharePlayCoordinator.isInSession {
-            sleepTimer.applyDefault(settingsManager.playback.defaultSleepTimer, isLive: viewModel.isLivePlayback)
-        }
-    }
-
     private func selectSleepTimer(_ mode: SleepTimerMode?) {
-        guard let mode else {
-            sleepTimer.cancel()
-            return
-        }
-        sleepTimer.start(mode)
-        closeSettingsPanel()
-        showFeedbackMessage(
-            String(localized: "player.sleepTimer.confirmation \(mode.title(for: viewModel.media?.type))"),
-        )
-    }
-
-    private func selectQuality(_ quality: TranscodeQualityPreset, force: Bool = false) {
-        guard force || quality != viewModel.selectedQuality else { return }
-        let position = max(playerController.position, viewModel.position)
-        let wasPaused = playerController.isPaused
-        Task {
-            do {
-                let url = try await viewModel.changeQuality(to: quality, force: force)
-                activePlaybackURL = nil
-                startPlayback(
-                    url: url,
-                    startPosition: position,
-                    resetTrackSelection: true,
-                    shouldResumeAfterLoad: !wasPaused,
-                    shouldPauseAfterLoad: wasPaused,
-                )
-                qualityNoticeMessage = viewModel.qualityFallbackMessage
-            } catch {
-                guard !Task.isCancelled, !error.isCancellation else { return }
-                ErrorReporter.capture(error)
-                qualityNoticeMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private func openPart(at target: TimeInterval) {
-        let wasPaused = playerController.isPaused
-        Task {
-            do {
-                guard let result = try await viewModel.openPart(containing: target) else { return }
-                activePlaybackURL = nil
-                startPlayback(
-                    url: result.url,
-                    startPosition: result.position,
-                    resetTrackSelection: true,
-                    shouldResumeAfterLoad: !wasPaused,
-                    shouldPauseAfterLoad: wasPaused,
-                )
-            } catch {
-                guard !Task.isCancelled, !error.isCancellation else { return }
-                ErrorReporter.capture(error)
-                playerController.cancelPartChange()
-                qualityNoticeMessage = error.localizedDescription
-            }
+        session.selectSleepTimer(mode)
+        if mode != nil {
+            closeSettingsPanel()
         }
     }
 
     private func selectVersion(_ versionID: String) {
         guard versionID != viewModel.currentVersionID else { return }
-        let position = max(playerController.position, viewModel.position)
-        let wasPaused = playerController.isPaused
         closeSettingsPanel()
-        Task {
-            do {
-                let result = try await viewModel.changeVersion(to: versionID, from: position)
-                activePlaybackURL = nil
-                startPlayback(
-                    url: result.url,
-                    startPosition: result.position,
-                    resetTrackSelection: true,
-                    shouldResumeAfterLoad: !wasPaused,
-                    shouldPauseAfterLoad: wasPaused,
-                )
-                qualityNoticeMessage = viewModel.qualityFallbackMessage
-            } catch {
-                guard !Task.isCancelled, !error.isCancellation else { return }
-                ErrorReporter.capture(error)
-                qualityNoticeMessage = error.localizedDescription
-            }
-        }
+        session.selectVersion(versionID)
     }
 
     private func openOffsetBar(_ kind: PlaybackOffsetKind) {
@@ -997,7 +825,7 @@ struct PlayerView: View {
         }
         if nextEpisodePresentation.isPresented {
             nextEpisodePresentation.cancel()
-            dismissPlayer(force: true)
+            session.close()
             return
         }
 
@@ -1009,15 +837,11 @@ struct PlayerView: View {
             return
         }
 
-        if sharePlayCoordinator.isInSession {
-            sharePlayCoordinator.leave()
-        }
-        dismissPlayer(force: true)
+        session.close(leavingSharePlay: true)
     }
 
     private func restartFromBeginning() {
-        playerController.seek(to: 0)
-        viewModel.position = 0
+        session.seek(to: 0)
         timelinePosition = 0
         if playerController.isPaused {
             playerController.resume()
@@ -1026,8 +850,7 @@ struct PlayerView: View {
     }
 
     private func selectChapter(_ chapter: MediaChapter) {
-        playerController.seek(to: chapter.startTime)
-        viewModel.position = chapter.startTime
+        session.seek(to: chapter.startTime)
         timelinePosition = chapter.startTime
         hideTabs()
     }
@@ -1045,192 +868,13 @@ struct PlayerView: View {
     }
 
     private func selectQueueItem(at index: Int) {
-        guard let currentIndex = viewModel.queueCurrentIndex,
-              index != currentIndex
-        else {
-            hideTabs()
-            return
-        }
-
-        guard let nextViewModel = viewModel.makePlayerViewModel(
-            at: index,
-            shouldResumeFromOffset: true,
-        ) else { return }
-
         hideTabs()
-        Task {
-            await startPlayback(using: nextViewModel)
-        }
-    }
-
-    private func refreshTracks() {
-        Task {
-            let tracks = viewModel.isTranscoding
-                ? viewModel.sourcePlayerTracks()
-                : playerController.trackList()
-
-            let audio = tracks.filter { $0.type == .audio }
-            let subtitles = tracks.filter { $0.type == .subtitle }
-
-            await MainActor.run {
-                audioTracks = audio
-                subtitleTracks = subtitles
-
-                settingsAudioTracks = audio.map {
-                    PlaybackSettingsTrack(
-                        track: $0,
-                        metadata: viewModel.trackMetadata(forID: $0.providerStreamID),
-                    )
-                }
-
-                settingsSubtitleTracks = subtitles.map {
-                    PlaybackSettingsTrack(
-                        track: $0,
-                        metadata: viewModel.trackMetadata(forID: $0.providerStreamID),
-                    )
-                }
-
-                if shouldRestoreTracksAfterLoad {
-                    let audioID = pendingRecoveryAudioProviderStreamID.flatMap { providerStreamID in
-                        audio.first { $0.providerStreamID == providerStreamID }?.id
-                    } ?? pendingRecoveryAudioTrackID
-                    let subtitleID = pendingRecoverySubtitleProviderStreamID.flatMap { providerStreamID in
-                        subtitles.first { $0.providerStreamID == providerStreamID }?.id
-                    } ?? pendingRecoverySubtitleTrackID
-                    selectedAudioTrackID = audioID
-                    selectedSubtitleTrackID = subtitleID
-                    playerController.selectAudioTrack(id: audioID)
-                    playerController.selectSubtitleTrack(
-                        id: subtitleID,
-                        styledASSSubtitles: settingsManager.playback.styledASSSubtitles,
-                    )
-                    pendingRecoveryAudioProviderStreamID = nil
-                    pendingRecoverySubtitleProviderStreamID = nil
-                    pendingRecoveryAudioTrackID = nil
-                    pendingRecoverySubtitleTrackID = nil
-                    shouldRestoreTracksAfterLoad = false
-                } else {
-                    applyPreferredTracksIfNeeded(audioTracks: audio, subtitleTracks: subtitles)
-
-                    if selectedAudioTrackID == nil,
-                       let activeAudio = audio.first(where: { $0.isSelected })?.id ?? audioTracks.first?.id
-                    {
-                        selectedAudioTrackID = activeAudio
-                    }
-
-                    if viewModel.preferredSubtitleSelectionIsOff {
-                        selectedSubtitleTrackID = nil
-                        playerController.selectSubtitleTrack(
-                            id: nil,
-                            styledASSSubtitles: settingsManager.playback.styledASSSubtitles,
-                        )
-                    } else if selectedSubtitleTrackID == nil,
-                              let activeSubtitle = subtitles.first(where: { $0.isSelected })?.id
-                    {
-                        selectedSubtitleTrackID = activeSubtitle
-                    }
-                }
-            }
-        }
-    }
-
-    private func selectAudioTrack(_ id: Int?) {
-        selectedAudioTrackID = id
-
-        guard
-            let id,
-            let track = audioTracks.first(where: { $0.id == id })
-        else {
-            return
-        }
-
-        Task {
-            await viewModel.persistStreamSelection(for: track)
-            if viewModel.isTranscoding {
-                selectQuality(viewModel.selectedQuality, force: true)
-            } else {
-                playerController.selectAudioTrack(id: id)
-            }
-        }
-    }
-
-    private func setNightMode(_ enabled: Bool) {
-        settingsManager.setNightMode(enabled)
-        playerController.setAudioShaping(settingsManager.playback.audioShaping)
-    }
-
-    private func selectDialogueBoost(_ boost: DialogueBoost) {
-        settingsManager.setDialogueBoost(boost)
-        playerController.setAudioShaping(settingsManager.playback.audioShaping)
-    }
-
-    private func selectSubtitleTrack(_ id: Int?) {
-        if id != selectedSubtitleTrackID {
-            playerController.setSubtitleDelay(milliseconds: 0)
-        }
-        selectedSubtitleTrackID = id
-        Task {
-            let track = id.flatMap { selectedID in
-                subtitleTracks.first(where: { $0.id == selectedID })
-            }
-            await viewModel.persistSubtitleStreamSelection(for: track)
-            if viewModel.isTranscoding {
-                selectQuality(viewModel.selectedQuality, force: true)
-            } else {
-                playerController.selectSubtitleTrack(
-                    id: id,
-                    styledASSSubtitles: settingsManager.playback.styledASSSubtitles,
-                )
-            }
-        }
+        session.playQueueItem(at: index)
     }
 
     private func selectPlaybackRate(_ rate: Float) {
-        playbackRate = rate
-        playerController.setPlaybackRate(rate)
+        session.setPlaybackRate(rate)
         showControls(temporarily: true)
-    }
-
-    private func activateExternalSubtitle(_ subtitle: PlayerExternalSubtitle) throws {
-        let id = try playerController.registerExternalSubtitleIfNeeded(
-            subtitle,
-            styledASSSubtitles: settingsManager.playback.styledASSSubtitles,
-        )
-        playerController.setSubtitleDelay(milliseconds: 0)
-        selectedSubtitleTrackID = id
-        refreshTracks()
-    }
-
-    private func searchMissingSubtitle() async {
-        guard automaticSubtitleSearchKey != nil, !sharePlayCoordinator.isInSession else { return }
-        let searchingViewModel = viewModel
-        guard let outcome = await searchingViewModel.searchMissingSubtitle(settings: settingsManager.playback),
-              searchingViewModel === viewModel,
-              !Task.isCancelled
-        else { return }
-
-        if case let .attached(subtitle, language) = outcome {
-            do {
-                try activateExternalSubtitle(subtitle)
-            } catch {
-                ErrorReporter.capture(error)
-                automaticSubtitleToast = AutomaticSubtitleSearchOutcome.failed(language: language).toast
-                return
-            }
-        }
-        automaticSubtitleToast = outcome.toast
-    }
-
-    private func handleAttachedSubtitle(_: RemoteSubtitleResult) async {
-        do {
-            let subtitle = try await viewModel.refreshMetadataAfterSubtitleAttachment()
-            try activateExternalSubtitle(subtitle)
-        } catch {
-            guard !Task.isCancelled, !error.isCancellation else { return }
-            ErrorReporter.capture(error)
-            subtitleSearchErrorMessage = error.localizedDescription
-            showingSubtitleSearchError = true
-        }
     }
 
     private func jump(by seconds: Double) {
@@ -1247,43 +891,6 @@ struct PlayerView: View {
             origin: origin,
             target: playerController.seekOrigin,
         ))
-    }
-
-    private func applyResumeOffsetIfNeeded() {
-        guard !sharePlayCoordinator.isInSession, viewModel.shouldResumeFromOffset, !appliedResumeOffset,
-              let offset = viewModel.resumePosition, offset > 0 else { return }
-        appliedResumeOffset = true
-        playerController.seek(to: offset)
-    }
-
-    private func handleMediaLoaded() {
-        guard awaitingMediaLoad else { return }
-        awaitingMediaLoad = false
-        viewModel.confirmLiveChannelSwitch()
-        refreshTracks()
-        automaticSubtitleSearchKey = viewModel.currentRatingKey
-        if sharePlayCoordinator.isInSession {
-            sharePlayCoordinator.playerDidLoad(ratingKey: viewModel.currentRatingKey)
-        }
-        applyResumeOffsetIfNeeded()
-        if shouldPauseAfterMediaLoad {
-            shouldPauseAfterMediaLoad = false
-            shouldResumeAfterMediaLoad = false
-            playerController.pause()
-        } else if shouldResumeAfterMediaLoad {
-            shouldResumeAfterMediaLoad = false
-            playerController.resume()
-        }
-        #if DEBUG
-            if DemoMode.isEnabled {
-                showControls(temporarily: false)
-            }
-        #endif
-    }
-
-    private func dismissPlayer(force _: Bool = false) {
-        hideControlsWorkItem?.cancel()
-        onExit()
     }
 
     private func handleScrubbing(editing: Bool) {
@@ -1386,176 +993,6 @@ struct PlayerView: View {
         scheduleControlsHide()
     }
 
-    private func startPlaybackIfNeeded(url: URL?) {
-        guard let url, activePlaybackURL != url else { return }
-
-        let startPosition = sharePlayCoordinator.activity?.initialPosition
-            ?? (viewModel.shouldResumeFromOffset ? viewModel.resumePosition : nil)
-        startPlayback(url: url, startPosition: startPosition, resetTrackSelection: true)
-    }
-
-    private func startPlayback(
-        url: URL,
-        startPosition: Double?,
-        resetTrackSelection: Bool,
-        shouldResumeAfterLoad: Bool = false,
-        shouldPauseAfterLoad: Bool = false,
-    ) {
-        activePlaybackURL = url
-        if resetTrackSelection {
-            appliedPreferredAudio = false
-            appliedPreferredSubtitle = false
-            selectedAudioTrackID = nil
-            selectedSubtitleTrackID = nil
-            pendingRecoveryAudioProviderStreamID = nil
-            pendingRecoverySubtitleProviderStreamID = nil
-            pendingRecoveryAudioTrackID = nil
-            pendingRecoverySubtitleTrackID = nil
-            shouldRestoreTracksAfterLoad = false
-        }
-        appliedResumeOffset = startPosition != nil
-        awaitingMediaLoad = true
-        let preferredAudioTrackID: Int? = if !resetTrackSelection, shouldRestoreTracksAfterLoad,
-                                             !viewModel.isTranscoding
-        {
-            pendingRecoveryAudioProviderStreamID.flatMap {
-                viewModel.ffIndex(forProviderStreamID: $0)
-            } ?? pendingRecoveryAudioTrackID ?? viewModel.preferredAudioStreamFFIndex
-        } else {
-            viewModel.preferredAudioStreamFFIndex
-        }
-        playerController.load(
-            url: url,
-            httpHeaders: viewModel.playbackHTTPHeaders,
-            startPosition: startPosition,
-            preferredAudioTrackID: preferredAudioTrackID,
-            losslessAudio: settingsManager.playback.losslessAudio,
-            readAhead: settingsManager.playback.readAhead,
-            spatialAudioLayout: settingsManager.playback.spatialAudioLayout,
-            styledASSSubtitles: settingsManager.playback.styledASSSubtitles,
-            mediaIdentifier: viewModel.media?.id ?? url.lastPathComponent,
-            providerStreamIDsByFFIndex: viewModel.providerStreamIDsByFFIndex(),
-            externalSubtitles: viewModel.externalSubtitleTracks(),
-            scrubThumbnailSource: viewModel.scrubThumbnailSource,
-            partTimeline: viewModel.partTimeline,
-            showsScrubThumbnailPreviews: settingsManager.playback.showScrubThumbnailPreviews,
-            generatesMissingScrubThumbnailPreviews:
-            settingsManager.playback.generateMissingScrubThumbnailPreviews,
-            showsSubtitlesOnSkipBack: settingsManager.playback.showSubtitlesOnSkipBack
-                && !viewModel.isTranscoding,
-            live: viewModel.liveLoadOptions(routesAudioToAirPlay: LiveLoadOptions.routesAudioToAirPlay),
-            audioDelayMilliseconds: settingsManager.playback.audioDelayMilliseconds,
-            audioShaping: settingsManager.playback.audioShaping,
-            autoplay: !sharePlayCoordinator.isInSession,
-            nowPlaying: viewModel.nowPlayingItem(settings: settingsManager.playback),
-        )
-        playerController.setPlaybackRate(playbackRate)
-        shouldResumeAfterMediaLoad = shouldResumeAfterLoad
-        shouldPauseAfterMediaLoad = shouldPauseAfterLoad
-        showControls(temporarily: true)
-    }
-
-    private func fallBackToServerTranscode(after error: Error) {
-        LiveTVErrorReporting.capture(error, route: viewModel.liveRoute)
-        Task {
-            do {
-                guard let url = try await viewModel.fallBackToServerTranscode() else {
-                    showPlaybackError(String(localized: "livetv.playback.error"))
-                    return
-                }
-                playerController.stop()
-                startPlayback(url: url, startPosition: nil, resetTrackSelection: true)
-            } catch {
-                guard !Task.isCancelled, !error.isCancellation else { return }
-                LiveTVErrorReporting.capture(error)
-                showPlaybackError(String(localized: "livetv.playback.error"))
-            }
-        }
-    }
-
-    private func switchLiveChannel(by offset: Int) {
-        performLiveSwitch { try await viewModel.switchLiveChannel(by: offset) }
-    }
-
-    private func switchLiveChannel(to index: Int) {
-        performLiveSwitch { try await viewModel.switchLiveChannel(to: index) }
-    }
-
-    private func performLiveSwitch(_ switching: @escaping () async throws -> URL) {
-        Task {
-            do {
-                let url = try await switching()
-                playerController.stop()
-                startPlayback(url: url, startPosition: nil, resetTrackSelection: true)
-            } catch {
-                guard !Task.isCancelled, !error.isCancellation else { return }
-                LiveTVErrorReporting.capture(error)
-                showPlaybackError(String(localized: "livetv.playback.error"))
-            }
-        }
-    }
-
-    private func handleScenePhaseChange(_ scenePhase: ScenePhase) {
-        switch scenePhase {
-        case .background:
-            preparePlaybackForBackground()
-        case .active:
-            reloadPlaybackAfterBackgroundIfNeeded()
-        case .inactive:
-            break
-        @unknown default:
-            break
-        }
-    }
-
-    private func preparePlaybackForBackground() {
-        if viewModel.isLivePlayback {
-            Task {
-                if await viewModel.enterLiveBackground() {
-                    dismissPlayer()
-                }
-            }
-        }
-        guard activePlaybackURL != nil, !needsPlaybackReloadAfterBackground else { return }
-
-        backgroundPlaybackPosition = max(playerController.position, viewModel.position)
-        wasPlayingBeforeBackground = !viewModel.isPaused
-        captureTrackSelectionForReload()
-        needsPlaybackReloadAfterBackground = true
-        playerController.stop()
-        viewModel.handlePlaybackState(isPaused: true, isBuffering: false)
-    }
-
-    private func reloadPlaybackAfterBackgroundIfNeeded() {
-        viewModel.leaveLiveBackground()
-        guard needsPlaybackReloadAfterBackground, let url = activePlaybackURL else { return }
-
-        needsPlaybackReloadAfterBackground = false
-        activePlaybackURL = nil
-        let startPosition = backgroundPlaybackPosition ?? viewModel.position
-        backgroundPlaybackPosition = nil
-        startPlayback(
-            url: url,
-            startPosition: startPosition,
-            resetTrackSelection: false,
-            shouldResumeAfterLoad: wasPlayingBeforeBackground,
-            shouldPauseAfterLoad: !wasPlayingBeforeBackground,
-        )
-        wasPlayingBeforeBackground = false
-    }
-
-    private func captureTrackSelectionForReload() {
-        pendingRecoveryAudioTrackID = selectedAudioTrackID
-        pendingRecoverySubtitleTrackID = selectedSubtitleTrackID
-        pendingRecoveryAudioProviderStreamID = audioTracks.first {
-            $0.id == selectedAudioTrackID
-        }?.providerStreamID
-        pendingRecoverySubtitleProviderStreamID = subtitleTracks.first {
-            $0.id == selectedSubtitleTrackID
-        }?.providerStreamID
-        shouldRestoreTracksAfterLoad = true
-    }
-
     private func showControls(temporarily: Bool) {
         pauseScreen.registerInteraction()
         guard !nextEpisodePresentation.isPresented, !sleepTimer.isPromptPresented else { return }
@@ -1588,12 +1025,29 @@ struct PlayerView: View {
             && viewModel.activeSkipMarker == nil
             && !nextEpisodePresentation.isPresented
             && !sleepTimer.isPromptPresented
-            && !isRecoveringServerAccess
-            && !showingTerminationAlert
-            && !showingSubtitleSearchError
-            && !isShowingServerRecoveryAlert
-            && qualityNoticeMessage == nil
+            && !session.isRecoveringServerAccess
+            && session.alert == nil
             && viewModel.launchNotice == nil
+    }
+
+    private func handleSessionEvent(_ event: PlayerSessionEvent) {
+        switch event {
+        case .loadStarted:
+            showControls(temporarily: true)
+        case .mediaLoaded:
+            #if DEBUG
+                if DemoMode.isEnabled {
+                    showControls(temporarily: false)
+                }
+            #endif
+        case .itemWillChange:
+            // The outgoing item's fast forward must neither seek nor resume the new one.
+            if autoScroll != nil {
+                endAutoScrollSession()
+            }
+        case let .feedback(message, systemImage, duration):
+            showFeedbackMessage(message, duration: duration, systemImage: systemImage)
+        }
     }
 
     private func handlePauseChangeForControls(isPaused: Bool) {
@@ -1671,52 +1125,10 @@ struct PlayerView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + controlsHideDelay, execute: workItem)
     }
 
-    private func applyPreferredTracksIfNeeded(audioTracks: [PlayerTrack], subtitleTracks: [PlayerTrack]) {
-        if !appliedPreferredAudio,
-           let preferredAudioIndex = viewModel.preferredAudioStreamFFIndex,
-           let track = audioTracks.first(where: { $0.ffIndex == preferredAudioIndex })
-        {
-            selectedAudioTrackID = track.id
-            appliedPreferredAudio = true
-        }
-
-        if !appliedPreferredSubtitle,
-           let preferredSubtitleStreamID = viewModel.preferredSubtitleStreamID,
-           let track = subtitleTracks.first(where: { $0.providerStreamID == preferredSubtitleStreamID })
-        {
-            selectedSubtitleTrackID = track.id
-            playerController.selectSubtitleTrack(
-                id: track.id,
-                styledASSSubtitles: settingsManager.playback.styledASSSubtitles,
-            )
-            appliedPreferredSubtitle = true
-        }
-    }
-
     private func skipMarker(to marker: SkipSegment) {
-        playerController.seek(to: marker.endTime)
-        viewModel.position = marker.endTime
+        session.seek(to: marker.endTime)
         timelinePosition = marker.endTime
         showControls(temporarily: true)
-    }
-
-    private func handleAutomaticMarkerSkipIfNeeded() {
-        guard !isScrubbing, !sharePlayCoordinator.isInSession, let marker = viewModel.automaticSkipMarker(
-            autoSkipIntros: settingsManager.playback.autoSkipIntros,
-            autoSkipCredits: settingsManager.playback.autoSkipCredits,
-            autoSkipCommercials: settingsManager.playback.autoSkipCommercials,
-        ) else {
-            return
-        }
-
-        playerController.seek(to: marker.endTime)
-        viewModel.position = marker.endTime
-        timelinePosition = marker.endTime
-        showAutomaticSkipFeedback(for: marker)
-    }
-
-    private func showAutomaticSkipFeedback(for marker: SkipSegment) {
-        showFeedbackMessage(marker.automaticSkipConfirmation, systemImage: "forward.fill")
     }
 
     private func showFeedbackMessage(
@@ -1810,215 +1222,6 @@ struct PlayerView: View {
 
         seekFeedbackWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + seekFeedbackDelay, execute: workItem)
-    }
-
-    private func handlePlaybackEnded() {
-        let stopsForSleepTimer = sleepTimer.consumePlaybackEnd()
-        guard let media = viewModel.media else {
-            dismissPlayer()
-            return
-        }
-
-        switch media.type {
-        case .movie:
-            Task {
-                await handleMovieCompletion(stopsForSleepTimer: stopsForSleepTimer)
-            }
-        case .episode:
-            Task {
-                await handleEpisodeCompletion(for: media, stopsForSleepTimer: stopsForSleepTimer)
-            }
-        default:
-            if !stopsForSleepTimer {
-                dismissPlayer()
-            }
-        }
-    }
-
-    private func handleEpisodeCompletion(for _: MediaItem, stopsForSleepTimer: Bool) async {
-        await viewModel.markPlaybackFinished()
-
-        guard viewModel.usesCommonPlaybackQueue, let nextViewModel = viewModel.makeNextPlayerViewModel() else {
-            if !stopsForSleepTimer {
-                await MainActor.run { dismissPlayer() }
-            }
-            return
-        }
-
-        if sharePlayCoordinator.isInSession, let next = nextViewModel.media {
-            await MainActor.run { sharePlayCoordinator.updateToNextItem(next) }
-            return
-        }
-
-        // The sleep timer asked to stop here: offer the next episode without counting down to it.
-        let autoplay = stopsForSleepTimer ? .disabled : settingsManager.playback.nextEpisodeAutoplay
-        if autoplay == .immediately {
-            await startPlayback(using: nextViewModel)
-        } else {
-            nextEpisodePresentation.present(next: nextViewModel, mode: autoplay)
-        }
-    }
-
-    private func handleMovieCompletion(stopsForSleepTimer: Bool) async {
-        await viewModel.markPlaybackFinished()
-        guard !stopsForSleepTimer else { return }
-
-        if viewModel.usesCommonPlaybackQueue {
-            guard let nextViewModel = viewModel.makeNextPlayerViewModel() else {
-                await MainActor.run { dismissPlayer() }
-                return
-            }
-            if sharePlayCoordinator.isInSession, let next = nextViewModel.media {
-                await MainActor.run { sharePlayCoordinator.updateToNextItem(next) }
-                return
-            }
-            await startPlayback(using: nextViewModel)
-            return
-        }
-
-        await MainActor.run { dismissPlayer() }
-    }
-
-    private func startPlayback(using nextViewModel: PlayerViewModel) async {
-        await MainActor.run {
-            // The outgoing item's fast forward must neither seek nor resume the new one.
-            if autoScroll != nil {
-                endAutoScrollSession()
-            }
-            activePlaybackURL = nil
-            viewModel = nextViewModel
-        }
-        await viewModel.load()
-    }
-
-    private func startPlayback(for activity: StrimrWatchActivity) async {
-        do {
-            let nextViewModel = try await sharePlayCoordinator.playerViewModel(for: activity)
-            await startPlayback(using: nextViewModel)
-        } catch {
-            guard !Task.isCancelled, !error.isCancellation else { return }
-            ErrorReporter.capture(error)
-            sharePlayCoordinator.errorMessage = String(localized: "sharePlay.error.mediaUnavailable")
-        }
-    }
-
-    private func syncPlaybackState() {
-        viewModel.handlePlaybackState(
-            isPaused: playerController.isPaused,
-            isBuffering: playerController.isBuffering,
-        )
-    }
-
-    private var serverRecoveryMessage: String {
-        switch serverRecoveryError {
-        case .accountUnauthorized:
-            String(localized: "player.serverRecovery.accountUnauthorized")
-        case .serverUnavailable:
-            String(localized: "player.serverRecovery.serverUnavailable")
-        case .connectionFailed, .none:
-            String(localized: "player.serverRecovery.connectionFailed")
-        }
-    }
-
-    private func handlePlaybackError(_ message: String) async {
-        guard !isRecoveringServerAccess else { return }
-        isRecoveringServerAccess = true
-        defer { isRecoveringServerAccess = false }
-
-        do {
-            let recovered = try await viewModel.recoverServerAccessIfUnauthorized()
-            guard recovered else {
-                showPlaybackError(message)
-                return
-            }
-        } catch let error as MediaServerAccessRecoveryError {
-            presentServerRecoveryError(error)
-        } catch {
-            guard !Task.isCancelled, !error.isCancellation else { return }
-            showPlaybackError(message)
-        }
-    }
-
-    private func reloadPlaybackAfterServerAccessChange(_ generation: Int) async {
-        guard !viewModel.isLocalPlayback,
-              generation != lastReloadedServerAccessGeneration,
-              activePlaybackURL != nil
-        else { return }
-
-        lastReloadedServerAccessGeneration = generation
-        let position = max(playerController.position, viewModel.position)
-        let wasPaused = playerController.isPaused
-        pendingRecoveryAudioProviderStreamID = audioTracks.first {
-            $0.id == selectedAudioTrackID
-        }?.providerStreamID
-        pendingRecoverySubtitleProviderStreamID = subtitleTracks.first {
-            $0.id == selectedSubtitleTrackID
-        }?.providerStreamID
-        shouldRestoreTracksAfterLoad = true
-        isRecoveringServerAccess = true
-        playerController.stop()
-        activePlaybackURL = nil
-
-        do {
-            let url = try await viewModel.refreshPlaybackSource()
-            let isSharePlay = sharePlayCoordinator.isInSession
-            startPlayback(
-                url: url,
-                startPosition: position,
-                resetTrackSelection: false,
-                shouldResumeAfterLoad: !isSharePlay && !wasPaused,
-                shouldPauseAfterLoad: !isSharePlay && wasPaused,
-            )
-            isRecoveringServerAccess = false
-        } catch let error as MediaServerAccessRecoveryError {
-            isRecoveringServerAccess = false
-            presentServerRecoveryError(error)
-        } catch {
-            isRecoveringServerAccess = false
-            guard !Task.isCancelled, !error.isCancellation else { return }
-            presentServerRecoveryError(.connectionFailed)
-        }
-    }
-
-    private func retryServerAccessRecovery() async {
-        guard !isRecoveringServerAccess else { return }
-        isShowingServerRecoveryAlert = false
-        isRecoveringServerAccess = true
-        do {
-            try await viewModel.forceServerAccessRecovery()
-        } catch let error as MediaServerAccessRecoveryError {
-            isRecoveringServerAccess = false
-            presentServerRecoveryError(error)
-        } catch {
-            isRecoveringServerAccess = false
-            guard !Task.isCancelled, !error.isCancellation else { return }
-            presentServerRecoveryError(.connectionFailed)
-        }
-    }
-
-    private func exitAfterServerAccessFailure() async {
-        let error = serverRecoveryError
-        activePlaybackURL = nil
-        if sharePlayCoordinator.isInSession {
-            sharePlayCoordinator.leave()
-        }
-        if let error, let server = viewModel.serverIdentity {
-            sessionManager.handleTerminalServerAccessFailure(error, server: server)
-        }
-        dismissPlayer(force: true)
-    }
-
-    private func presentServerRecoveryError(_ error: MediaServerAccessRecoveryError) {
-        playerController.pause()
-        serverRecoveryError = error
-        viewModel.clearServerAccessRecoveryError()
-        isShowingServerRecoveryAlert = true
-    }
-
-    private func showPlaybackError(_ message: String) {
-        terminationAlertMessage = message
-        showingTerminationAlert = true
-        playerController.pause()
     }
 }
 

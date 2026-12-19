@@ -306,27 +306,27 @@ struct MainTabView: View {
         }
     }
 
-    @ViewBuilder
     private func player(for presentation: PlayerPresentation) -> some View {
-        switch presentation.content {
+        let viewModel = switch presentation.content {
         case let .queue(queue):
-            PlayerWrapper(
-                viewModel: PlayerViewModel(
-                    queue: queue,
-                    services: presentation.services,
-                    shouldResumeFromOffset: coordinator.shouldResumeFromOffset,
-                    launchNotice: coordinator.playerNotice,
-                ),
-                onExit: { closePlayer(presentation) },
+            PlayerViewModel(
+                queue: queue,
+                services: presentation.services,
+                shouldResumeFromOffset: coordinator.shouldResumeFromOffset,
+                launchNotice: coordinator.playerNotice,
             )
-            .environment(presentation.services)
         case let .live(context):
-            PlayerWrapper(
-                viewModel: PlayerViewModel(live: context, services: presentation.services),
-                onExit: { closePlayer(presentation) },
-            )
-            .environment(presentation.services)
+            PlayerViewModel(live: context, services: presentation.services)
         }
+        let session = PlayerSession(
+            viewModel: viewModel,
+            settingsManager: settingsManager,
+            sharePlayCoordinator: sharePlayCoordinator,
+            sessionManager: sessionManager,
+            onClose: { closePlayer(presentation) },
+        )
+        return PlayerWrapper(session: session)
+            .environment(presentation.services)
     }
 
     /// Only the server of the item that was played is reloaded, to update Reprendre and Next Up.
