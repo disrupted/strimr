@@ -18,7 +18,6 @@ struct MediaDetailHeaderModel {
     var onShuffle: () -> Void
     var onSharePlay: () -> Void
     var onShowFileInfo: () -> Void
-    var onAddToPlaylist: () -> Void
     var onSearchSubtitles: () -> Void
     var onSelectSeason: (MediaItem) -> Void
     var onFocusSeason: (MediaItem?) -> Void
@@ -438,11 +437,12 @@ final class MediaDetailHeaderController: UIViewController {
                 Task { await viewModel.toggleWatchlist(option) }
             })
         }
-        if AddToPlaylistViewModel.canAdd(viewModel.media.mediaItem) {
-            elements.append(UIAction(
-                title: String(localized: "playlist.add.menuTitle"),
-                image: UIImage(systemName: "text.badge.plus"),
-            ) { _ in model.onAddToPlaylist() })
+        if AddToPlaylistViewModel.canAdd(viewModel.media.mediaItem),
+           let services = model.environment[MediaServices.self]
+        {
+            elements.append(AddToPlaylistMenu.make(for: viewModel.media.mediaItem, services: services) {
+                [weak self] alert in self?.present(alert, animated: true)
+            })
         }
         var management: [UIMenuElement] = []
         if viewModel.canShowFileInfo {

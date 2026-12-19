@@ -8,7 +8,12 @@ extension MediaCardMenuController {
     ) -> UIMenu? {
         let disabled: UIMenuElement.Attributes = isPerforming ? .disabled : []
         if let item = media.playableItem, let services, environment.actions != nil {
-            let children = entries(for: item, services: services, in: environment).map { entry in
+            let children = entries(for: item, services: services, in: environment).map { entry -> UIMenuElement in
+                if case .action(.addToPlaylist) = entry {
+                    return AddToPlaylistMenu.make(for: item, services: services) { alert in
+                        UIApplication.shared.frontController?.present(alert, animated: true)
+                    }
+                }
                 let (title, symbol) = switch entry {
                 case let .action(action): (action.title, action.systemImage)
                 case .watchlist: (String(localized: "explore.watchlist.menu"), "bookmark")

@@ -21,7 +21,6 @@ struct MediaDetailView: View {
     @State private var isShowingSubtitleSearch = false
     @State private var fileInfoMedia: MediaItem?
     @State private var expandedSummaryMedia: MediaItem?
-    @State private var mediaToAddToPlaylist: MediaItem?
     @State private var manageController = MediaManageController()
     @State private var revealedEpisodeID: String?
     private let onPlay: (String, MediaKind) -> Void
@@ -106,7 +105,6 @@ struct MediaDetailView: View {
                 media: media, logoPath: media.preferredLogoPath ?? seriesLogoPath, environment: environment,
             )
         }
-        .addToPlaylistPresentation(media: $mediaToAddToPlaylist, services: mediaServices)
         .ratingPresentation($bindableViewModel.ratingEditor)
         .uiKitPresentation(item: $fileInfoMedia) { [viewModel] media, environment in
             PanelController(
@@ -293,7 +291,6 @@ struct MediaDetailView: View {
             onShuffle: handleShuffle,
             onSharePlay: { Task { await activateSharePlay() } },
             onShowFileInfo: { fileInfoMedia = viewModel.media.mediaItem },
-            onAddToPlaylist: { mediaToAddToPlaylist = viewModel.media.mediaItem },
             onSearchSubtitles: { isShowingSubtitleSearch = true },
             onSelectSeason: { season in
                 if season.id != viewModel.selectedSeasonId {
