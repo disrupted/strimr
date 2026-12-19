@@ -113,6 +113,7 @@ private final class SummaryScrollView: UIScrollView {
         super.init(frame: frame)
         clipsToBounds = true
         showsVerticalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
         panGestureRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
         label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
