@@ -92,9 +92,10 @@ final class MediaDetailHeaderController: UIViewController {
     private lazy var pillRow = UIStackView(arrangedSubviews: [versionPill, audioPill, subtitlePill, editionsPill])
     private var seasonButtons: [(season: MediaItem, button: SeasonButton)] = []
     private var shownPlayProgress: Double?
-    private let summaryGuide = UIFocusGuide()
     private var playColor: UIColor?
     private var playColorKey: String?
+    private weak var focusBeforeLeavingPage: UIView?
+    private var focusTarget: UIView?
 
     init(viewModel: MediaDetailViewModel) {
         self.viewModel = viewModel
@@ -107,7 +108,7 @@ final class MediaDetailHeaderController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        [playButton]
+        [focusTarget ?? playButton]
     }
 
     private static func roundButton() -> UIButton {
@@ -190,13 +191,7 @@ final class MediaDetailHeaderController: UIViewController {
         stack.spacing = 32
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
-        view.addLayoutGuide(summaryGuide)
-        summaryGuide.preferredFocusEnvironments = [hero]
         NSLayoutConstraint.activate([
-            summaryGuide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            summaryGuide.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            summaryGuide.topAnchor.constraint(equalTo: hero.bottomAnchor),
-            summaryGuide.bottomAnchor.constraint(equalTo: actionRow.topAnchor),
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
@@ -550,11 +545,20 @@ final class MediaDetailHeaderController: UIViewController {
         return elements
     }
 
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        // Focus guides are ignored inside the rails' cells, so the nearest button below the summary would win.
+        guard context.focusHeading == .down,
+              context.previouslyFocusedView?.isDescendant(of: hero) == true,
+              let next = context.nextFocusedView, next.isDescendant(of: actionRow), next !== playButton,
+              !playButton.isHidden
+        else { return super.shouldUpdateFocus(in: context) }
+        moveFocus(to: playButton)
+        return false
+    }
+
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        // The nearest button below the summary is not Play; the way back up still reaches the summary.
-        let isInHero = context.nextFocusedView?.isDescendant(of: hero) ?? false
-        summaryGuide.preferredFocusEnvironments = isInHero ? [playButton] : [hero]
+        restoreFocusAfterLeavingPage(context)
         let next = seasonButtons.first { $0.button === context.nextFocusedView }
         let previous = seasonButtons.first { $0.button === context.previouslyFocusedView }
         if let next {
@@ -562,5 +566,37 @@ final class MediaDetailHeaderController: UIViewController {
         } else if previous != nil {
             model?.onFocusSeason(nil)
         }
+    }
+
+    /// SwiftUI moves focus to the first view in reading order when an overlay such as the player goes away.
+    private func restoreFocusAfterLeavingPage(_ context: UIFocusUpdateContext) {
+        let page: UIView = view.enclosingCollectionView ?? view
+        let wasOnPage = context.previouslyFocusedView?.isDescendant(of: page) ?? false
+        let isInHeader = context.nextFocusedView?.isDescendant(of: view) ?? false
+        if let previous = context.previouslyFocusedView, previous.isDescendant(of: view), !isInHeader,
+           !(context.nextFocusedView?.isDescendant(of: page) ?? false)
+        {
+            focusBeforeLeavingPage = previous
+            return
+        }
+        guard isInHeader, !wasOnPage, let target = focusBeforeLeavingPage else { return }
+        focusBeforeLeavingPage = nil
+        guard target !== context.nextFocusedView, target.window != nil, target.canBecomeFocused else { return }
+        moveFocus(to: target)
+    }
+
+    private func moveFocus(to target: UIView) {
+        focusTarget = target
+        DispatchQueue.main.async { [weak self] in
+            self?.setNeedsFocusUpdate()
+            self?.updateFocusIfNeeded()
+            self?.focusTarget = nil
+        }
+    }
+}
+
+private extension UIView {
+    var enclosingCollectionView: UICollectionView? {
+        sequence(first: self) { $0.superview }.lazy.compactMap { $0 as? UICollectionView }.first
     }
 }
