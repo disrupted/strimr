@@ -202,11 +202,11 @@ private struct MediaManagePresentation: ViewModifier {
                 }
                 Button("common.actions.cancel", role: .cancel) {}
             }
+        #if !os(tvOS)
             .taskPresentation(item: $controller.artworkPicker, onDismiss: noteDismissal) { picker in
                 ArtworkPickerView(viewModel: picker)
                     .onChange(of: picker.changeCount) { hasEdited = true }
             }
-        #if !os(tvOS)
             .taskPresentation(item: $controller.itemSettings, onDismiss: noteDismissal) { settings in
                 ItemSettingsView(viewModel: settings)
                     .onChange(of: settings.changeCount) { hasEdited = true }
@@ -215,16 +215,6 @@ private struct MediaManagePresentation: ViewModifier {
                 MetadataEditorView(viewModel: editor)
                     .onAppear { presentedEditor = editor }
             }
-        #else
-            .uiKitPresentation(item: $controller.itemSettings) { settings in
-                if settings.changeCount > 0 {
-                    hasEdited = true
-                }
-                noteDismissal()
-            } make: { settings, _ in
-                ItemSettingsPanel.make(viewModel: settings)
-            }
-        #endif
             .taskPresentation(item: $controller.deletionItem, style: .dialog) { item in
                 MediaDeletionView(
                     viewModel: MediaDeletionViewModel(item: item, quickActions: quickActions),
@@ -239,13 +229,50 @@ private struct MediaManagePresentation: ViewModifier {
                 MatchSearchFlow(
                     search: search,
                     title: matchTitle(for: search.item),
-                    makeArtworkPicker: quickActions.manageActions(for: search.item).contains(.editArtwork)
-                        ? { quickActions.artworkPicker(for: search.item) }
-                        : nil,
+                    makeArtworkPicker: makeArtworkPicker(for: search.item),
                 ) {
                     hasMatchChanged = true
                 }
             }
+        #else
+            .uiKitPresentation(item: $controller.artworkPicker) { picker in
+                if picker.changeCount > 0 {
+                    hasEdited = true
+                }
+                noteDismissal()
+            } make: { picker, _ in
+                ArtworkPickerPanel.make(viewModel: picker)
+            }
+            .uiKitPresentation(item: $controller.itemSettings) { settings in
+                if settings.changeCount > 0 {
+                    hasEdited = true
+                }
+                noteDismissal()
+            } make: { settings, _ in
+                ItemSettingsPanel.make(viewModel: settings)
+            }
+            .uiKitAlert(item: $controller.deletionItem) { item, environment, dismissed in
+                MediaDeletionAlert.make(
+                    viewModel: MediaDeletionViewModel(item: item, quickActions: quickActions),
+                    toasts: environment[ToastCenter.self],
+                    onDeleted: onDeleted,
+                    dismissed: dismissed,
+                )
+            }
+            .uiKitPresentation(item: $controller.matchSearch) { search in
+                if search.appliedCandidate != nil {
+                    onAccepted?()
+                }
+            } make: { [onAccepted] search, _ in
+                MatchSearchPanel.make(
+                    viewModel: search,
+                    title: matchTitle(for: search.item),
+                    makeArtworkPicker: makeArtworkPicker(for: search.item),
+                ) {
+                    onAccepted?()
+                }
+            }
+        #endif
             .alert(
                 "media.manage.unmatch.confirmTitle",
                 isPresented: Binding(
@@ -271,6 +298,11 @@ private struct MediaManagePresentation: ViewModifier {
     private func matchTitle(for item: MediaItem) -> String {
         let action = quickActions.manageActions(for: item).first { $0 == .fixMatch || $0 == .identify }
         return (action ?? .identify).title
+    }
+
+    private func makeArtworkPicker(for item: MediaItem) -> (() -> ArtworkPickerViewModel?)? {
+        guard quickActions.manageActions(for: item).contains(.editArtwork) else { return nil }
+        return { [quickActions] in quickActions.artworkPicker(for: item) }
     }
 
     #if !os(tvOS)

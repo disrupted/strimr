@@ -51,11 +51,60 @@ private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable
             onDismiss?(item)
         }
         coordinator.presented = (id, controller)
-        // A custom presentation restores focus only within its presenter, which must hold the focused view.
-        var source = presenter.view.window?.rootViewController ?? presenter
+        presenter.frontmostPresenter.present(controller, animated: true)
+    }
+}
+
+extension View {
+    func uiKitAlert<Item: Identifiable>(
+        item: Binding<Item?>,
+        make: @escaping (Item, EnvironmentValues, _ dismissed: @escaping () -> Void) -> UIAlertController,
+    ) -> some View {
+        background(UIKitAlertPresenter(item: item, make: make).frame(width: 0, height: 0))
+    }
+}
+
+private struct UIKitAlertPresenter<Item: Identifiable>: UIViewControllerRepresentable {
+    @Binding var item: Item?
+    let make: (Item, EnvironmentValues, @escaping () -> Void) -> UIAlertController
+
+    final class Coordinator {
+        var presentedID: Item.ID?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIViewController(context _: Context) -> UIViewController {
+        UIViewController()
+    }
+
+    func updateUIViewController(_ presenter: UIViewController, context: Context) {
+        let coordinator = context.coordinator
+        guard let item else {
+            coordinator.presentedID = nil
+            return
+        }
+        guard coordinator.presentedID != item.id else { return }
+        let id = item.id
+        coordinator.presentedID = id
+        let alert = make(item, context.environment) { [binding = $item] in
+            guard coordinator.presentedID == id else { return }
+            coordinator.presentedID = nil
+            binding.wrappedValue = nil
+        }
+        presenter.frontmostPresenter.present(alert, animated: true)
+    }
+}
+
+extension UIViewController {
+    /// A custom presentation restores focus only within its presenter, which must hold the focused view.
+    var frontmostPresenter: UIViewController {
+        var source = view.window?.rootViewController ?? self
         while let presented = source.presentedViewController, !presented.isBeingDismissed {
             source = presented
         }
-        source.present(controller, animated: true)
+        return source
     }
 }
