@@ -15,7 +15,7 @@ struct LibraryGridHeaderModel {
     var isError = false
     var manageMenu: UIMenu?
     var onBack: () -> Void = {}
-    var onFilters: () -> Void = {}
+    var makeFilters: () -> UIViewController? = { nil }
 }
 
 struct LibraryScreenModel {
@@ -270,9 +270,14 @@ final class LibraryGridHeaderController: UIViewController {
         manageButton.accessibilityLabel = MediaQuickAction.manage.title
         viewButton.accessibilityLabel = String(localized: "library.browse.view.title")
         backButton.addAction(UIAction { [weak self] _ in self?.model.onBack() }, for: .primaryActionTriggered)
-        filtersButton.addAction(UIAction { [weak self] _ in self?.model.onFilters() }, for: .primaryActionTriggered)
+        filtersButton.addAction(UIAction { [weak self] _ in self?.presentFilters() }, for: .primaryActionTriggered)
         manageButton.showsMenuAsPrimaryAction = true
         apply()
+    }
+
+    private func presentFilters() {
+        guard presentedViewController == nil, let filters = model.makeFilters() else { return }
+        present(filters, animated: true)
     }
 
     private func apply() {

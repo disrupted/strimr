@@ -44,7 +44,6 @@ private struct LibraryPage: View {
     @State private var state = LibraryScreenState()
     @State private var menu = MediaCardMenuController()
     @State private var manageController = LibraryManageController()
-    @State private var isFiltersPresented = false
     @State private var loadedSources: Set<LibraryDetailTab> = []
 
     private static let landscapeHubIdentifiers = ["inprogress", "nextup"]
@@ -79,15 +78,6 @@ private struct LibraryPage: View {
                 .ignoresSafeArea()
         }
         .mediaCardMenuPresentation(menu)
-        .taskPresentation(isPresented: $isFiltersPresented, style: .contextual) {
-            LibraryBrowseFiltersView(
-                viewModel: browse.controls,
-                serverFilters: .available,
-                canReset: browse.controls.canResetSelection,
-                onReset: browse.controls.resetSelection,
-                onDone: { isFiltersPresented = false },
-            )
-        }
         .libraryManagePresentation(manageController) { _ in manageActions }
         .environment(\.reloadAfterMediaCardAction) { _ in
             Task { await recommended.refreshSilently() }
@@ -245,7 +235,7 @@ private struct LibraryPage: View {
             typeMenu: typeMenu,
             manageMenu: manageMenu,
             onBack: browse.navigateBack,
-            onFilters: { isFiltersPresented = true },
+            makeFilters: { [controls = browse.controls] in LibraryFiltersPanel.make(controls: controls) },
         )
         if isBrowse, controls.hasControls {
             if controls.showsFilterControl {
