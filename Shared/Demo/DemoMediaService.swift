@@ -27,6 +27,7 @@
         private lazy var liveTV: DemoLiveTV? = DemoLiveTV.channelCount > 0
             ? DemoLiveTV(channelCount: DemoLiveTV.channelCount, titles: catalog.allTitles)
             : nil
+        private lazy var demoDVR: DemoDVR? = DemoDVR.isEnabled ? DemoDVR() : nil
 
         init(catalog: DemoCatalog, contentDirectory: URL) {
             self.catalog = catalog
@@ -507,7 +508,7 @@
         // MARK: - Live TV
 
         var dvr: (any MediaDVRService)? {
-            nil
+            liveTV == nil ? nil : demoDVR
         }
 
         var supportsServerCaptureBuffer: Bool {
