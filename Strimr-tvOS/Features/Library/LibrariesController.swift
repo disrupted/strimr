@@ -34,6 +34,7 @@ final class LibrariesController: UIViewController, UICollectionViewDelegate {
     private var contents: [String: TileContent] = [:]
     private var isHiddenExpanded = false
     private var previewRequests: Set<String> = []
+    private var focusTarget: UIView?
 
     init(viewModel: LibraryViewModel) {
         self.viewModel = viewModel
@@ -46,7 +47,7 @@ final class LibrariesController: UIViewController, UICollectionViewDelegate {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        [collectionView]
+        [focusTarget ?? collectionView]
     }
 
     override func viewDidLoad() {
@@ -272,17 +273,69 @@ final class LibrariesController: UIViewController, UICollectionViewDelegate {
                 viewModel.setPinned(library, pinned: true)
             }
         let hide = viewModel.isHidden(library)
-            ? UIAction(title: String(localized: "library.menu.show"), image: UIImage(systemName: "eye")) { _ in
-                viewModel.setHidden(library, hidden: false)
+            ? UIAction(title: String(localized: "library.menu.show"), image: UIImage(systemName: "eye")) {
+                [weak self] _ in self?.setHidden(library, hidden: false)
             }
-            : UIAction(title: String(localized: "library.menu.hide"), image: UIImage(systemName: "eye.slash")) { _ in
-                viewModel.setHidden(library, hidden: true)
+            : UIAction(title: String(localized: "library.menu.hide"), image: UIImage(systemName: "eye.slash")) {
+                [weak self] _ in self?.setHidden(library, hidden: true)
             }
         var children: [UIMenuElement] = [pin, hide]
         if let manage = manageMenu(for: library) {
             children.append(UIMenu(options: .displayInline, children: [manage]))
         }
         return UIMenu(children: children)
+    }
+
+    /// The tile leaves its section, so the focus moves to a neighbor first instead of falling back to the tab bar.
+    private func setHidden(_ library: Library, hidden: Bool) {
+        whenFocusReturns { [weak self] in
+            guard let self else { return }
+            if let neighbor = neighbor(of: .library(library.identity.stableKey), hiding: hidden),
+               let indexPath = dataSource.indexPath(for: neighbor),
+               let cell = collectionView.cellForItem(at: indexPath)
+            {
+                focusTarget = cell
+                setNeedsFocusUpdate()
+                updateFocusIfNeeded()
+                focusTarget = nil
+            }
+            viewModel.setHidden(library, hidden: hidden)
+        }
+    }
+
+    private func neighbor(of item: Item, hiding: Bool) -> Item? {
+        let snapshot = dataSource.snapshot()
+        guard let section = snapshot.sectionIdentifier(containingItem: item) else { return nil }
+        let items = snapshot.itemIdentifiers(inSection: section)
+        guard let index = items.firstIndex(of: item) else { return nil }
+        if index + 1 < items.count {
+            return items[index + 1]
+        }
+        if index > 0 {
+            return items[index - 1]
+        }
+        if hiding {
+            return .hiddenHeader
+        }
+        return snapshot.itemIdentifiers(inSection: .visible).last
+    }
+
+    /// A menu action runs while the menu still has the focus; it returns to the tile once the menu closed.
+    private func whenFocusReturns(_ action: @escaping () -> Void) {
+        let isInGrid = { [weak self] in
+            guard let self, let focused = view.window?.windowScene?.focusSystem?.focusedItem as? UIView else {
+                return true
+            }
+            return focused.isDescendant(of: collectionView)
+        }
+        guard !isInGrid() else { return action() }
+        Task {
+            for await _ in NotificationCenter.default.notifications(named: UIFocusSystem.didUpdateNotification)
+                where isInGrid()
+            {
+                return action()
+            }
+        }
     }
 
     private func manageMenu(for library: Library) -> UIMenu? {
