@@ -23,6 +23,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
     private var focusContext = FocusContext.controls
     private var presentedAlert: PresentedAlert?
     private var subtitleSearch: UIViewController?
+    private var appearancePanel: PanelController?
     private var hiddenTouchStarted = false
     private var wasMenuPresented = false
     private var isBackPressActive = false
@@ -211,11 +212,12 @@ final class PlayerViewController: UIViewController, DismissReporting {
 
         updateAlert()
         updateSubtitleSearch()
+        updateAppearancePanel()
     }
 
     private var currentFocusContext: FocusContext {
         let session = chrome.session
-        if chrome.settingsPanel != nil || chrome.adjustmentBar != nil || chrome.isShowingLiveChannels
+        if chrome.adjustmentBar != nil || chrome.isShowingLiveChannels
             || session.nextEpisodePresentation.isPresented || session.sleepTimer.isPromptPresented
         {
             return .prompt
@@ -526,6 +528,27 @@ final class PlayerViewController: UIViewController, DismissReporting {
         }
         subtitleSearch = panel
         presentFromFront(panel) { [weak self] in self?.chrome.isSearchingSubtitles == true }
+    }
+
+    private func updateAppearancePanel() {
+        let isOpen = chrome.settingsPanel == .subtitleAppearance
+        if !isOpen, let appearancePanel {
+            self.appearancePanel = nil
+            appearancePanel.dismiss(animated: true)
+            return
+        }
+        guard isOpen, appearancePanel == nil, let settings = environment[SettingsManager.self] else { return }
+        let panel = SubtitleAppearancePanel.make(
+            settings: settings,
+            availability: chrome.subtitleAppearanceAvailability,
+        )
+        panel.onDismiss = { [weak self] in
+            guard let self, appearancePanel === panel else { return }
+            appearancePanel = nil
+            chrome.closeSettingsPanel()
+        }
+        appearancePanel = panel
+        presentFromFront(panel) { [weak self] in self?.chrome.settingsPanel == .subtitleAppearance }
     }
 }
 

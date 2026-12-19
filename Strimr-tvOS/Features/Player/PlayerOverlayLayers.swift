@@ -29,7 +29,7 @@ struct PlayerVideoOverlayLayer: View {
                 samplePreviewText: isShowingSubtitleAppearance
                     ? chrome.subtitleAppearanceAvailability.samplePreviewText
                     : nil,
-                textTrailingInset: isShowingSubtitleAppearance ? PlayerSubtitleAppearanceView.coveredWidth : 0,
+                textTrailingInset: isShowingSubtitleAppearance ? SubtitleAppearancePanel.coveredWidth : 0,
             )
             .ignoresSafeArea()
             .opacity(chrome.pauseScreen.isPresented ? 0 : 1)
@@ -142,13 +142,6 @@ struct PlayerPromptLayer: View {
                 isPresented: $chrome.isShowingLiveChannels,
                 onSelectChannel: { session.switchLiveChannel(to: $0) },
             )
-
-            if chrome.settingsPanel == .subtitleAppearance {
-                TVContextPanelView {
-                    PlayerSubtitleAppearanceView(availability: chrome.subtitleAppearanceAvailability)
-                }
-                .transition(.move(edge: .trailing))
-            }
 
             adjustmentBar
         }

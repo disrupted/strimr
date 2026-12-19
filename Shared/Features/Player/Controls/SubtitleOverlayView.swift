@@ -536,7 +536,7 @@ struct SubtitleAppearancePreview: View {
 }
 
 extension SubtitleTextColor {
-    var localizedName: LocalizedStringKey {
+    var localizedName: LocalizedStringResource {
         switch self {
         case .white:
             "settings.playback.subtitles.color.white"
@@ -572,7 +572,7 @@ extension SubtitleTextColor {
 }
 
 extension SubtitleBrightness {
-    var localizedName: LocalizedStringKey {
+    var localizedName: LocalizedStringResource {
         "settings.playback.subtitles.brightness.percent \(Int((factor * 100).rounded()))"
     }
 
@@ -596,7 +596,7 @@ extension SubtitleBrightness {
 }
 
 extension SubtitleFontWeight {
-    var localizedName: LocalizedStringKey {
+    var localizedName: LocalizedStringResource {
         switch self {
         case .regular:
             "settings.playback.subtitles.weight.regular"
@@ -624,7 +624,7 @@ extension SubtitleFontWeight {
 }
 
 extension SubtitleBackgroundStrength {
-    var localizedName: LocalizedStringKey {
+    var localizedName: LocalizedStringResource {
         switch self {
         case .none:
             "settings.playback.subtitles.background.none"
@@ -652,7 +652,7 @@ extension SubtitleBackgroundStrength {
 }
 
 extension SubtitleEdgeStyle {
-    var localizedName: LocalizedStringKey {
+    var localizedName: LocalizedStringResource {
         switch self {
         case .shadow:
             "settings.playback.subtitles.edge.shadow"
@@ -665,7 +665,7 @@ extension SubtitleEdgeStyle {
 }
 
 extension SubtitleBottomMargin {
-    var localizedName: LocalizedStringKey {
+    var localizedName: LocalizedStringResource {
         if let percent {
             "settings.playback.subtitles.bottomMargin.percent \(percent)"
         } else {
@@ -675,7 +675,7 @@ extension SubtitleBottomMargin {
 }
 
 extension SubtitleVerticalPosition {
-    var localizedName: LocalizedStringKey {
+    var localizedName: LocalizedStringResource {
         switch self {
         case .bottom:
             "settings.playback.subtitles.position.bottom"
