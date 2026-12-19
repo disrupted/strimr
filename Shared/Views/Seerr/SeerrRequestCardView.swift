@@ -9,51 +9,29 @@ struct SeerrRequestCardView: View {
     let onDelete: () -> Void
 
     var body: some View {
-        #if os(tvOS)
-            // The focusable card cannot hold other buttons, so the actions sit in a column beside it.
-            HStack(alignment: .center, spacing: 32) {
-                openButton
-                if hasActions {
-                    actions
-                        .frame(width: 320)
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            openButton
+            if hasPrimaryActions {
+                actions
             }
-            .focusSection()
-        #else
-            VStack(alignment: .leading, spacing: 12) {
-                openButton
-                if hasPrimaryActions {
-                    actions
-                }
+        }
+        .padding(cardPadding)
+        .background { backdrop }
+        .clipShape(cardShape)
+        .overlay(alignment: .topTrailing) {
+            if hasMenu {
+                moreMenu
+                    .padding(8)
             }
-            .padding(cardPadding)
-            .background { backdrop }
-            .clipShape(cardShape)
-            .overlay(alignment: .topTrailing) {
-                if hasMenu {
-                    moreMenu
-                        .padding(8)
-                }
-            }
-        #endif
+        }
     }
 
     private var openButton: some View {
         Button(action: onOpen) {
             summary
-            #if os(tvOS)
-                .padding(cardPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background { backdrop }
-                .clipShape(cardShape)
-            #endif
                 .contentShape(Rectangle())
         }
-        #if os(tvOS)
-        .buttonStyle(.card)
-        #else
         .buttonStyle(.plain)
-        #endif
         .disabled(viewModel.openableMedia(for: request) == nil)
     }
 
@@ -61,9 +39,7 @@ struct SeerrRequestCardView: View {
         HStack(alignment: .top, spacing: cardPadding) {
             poster
             details
-            #if !os(tvOS)
                 .padding(.trailing, hasMenu ? 36 : 0)
-            #endif
             Spacer(minLength: 0)
         }
     }
@@ -72,29 +48,9 @@ struct SeerrRequestCardView: View {
         RoundedRectangle(cornerRadius: LayoutMetrics.cardCornerRadius, style: .continuous)
     }
 
-    private var posterSize: CGSize {
-        #if os(tvOS)
-            CGSize(width: 140, height: 210)
-        #else
-            CGSize(width: 80, height: 120)
-        #endif
-    }
-
-    private var cardPadding: CGFloat {
-        #if os(tvOS)
-            24
-        #else
-            12
-        #endif
-    }
-
-    private var detailSpacing: CGFloat {
-        #if os(tvOS)
-            10
-        #else
-            6
-        #endif
-    }
+    private let posterSize = CGSize(width: 80, height: 120)
+    private let cardPadding: CGFloat = 12
+    private let detailSpacing: CGFloat = 6
 
     private var backdrop: some View {
         let media = viewModel.mediaDetail(for: request)
@@ -260,13 +216,7 @@ struct SeerrRequestCardView: View {
         .foregroundStyle(.textTertiary)
     }
 
-    private var avatarSize: CGFloat {
-        #if os(tvOS)
-            32
-        #else
-            20
-        #endif
-    }
+    private let avatarSize: CGFloat = 20
 
     private func avatar(for user: SeerrUser?) -> some View {
         AsyncImage(url: viewModel.avatarURL(for: user)) { phase in
@@ -291,10 +241,6 @@ struct SeerrRequestCardView: View {
 
     private var hasMenu: Bool {
         viewModel.canEdit(request) || viewModel.canDelete(request)
-    }
-
-    private var hasActions: Bool {
-        hasPrimaryActions || hasMenu
     }
 
     private var actions: some View {
@@ -329,12 +275,6 @@ struct SeerrRequestCardView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.orange)
             }
-
-            #if os(tvOS)
-                if hasMenu {
-                    moreMenu
-                }
-            #endif
         }
         .font(.facts.weight(.semibold))
         .buttonBorderShape(.capsule)
@@ -347,15 +287,9 @@ struct SeerrRequestCardView: View {
     }
 
     private func actionsLayout(@ViewBuilder content: () -> some View) -> some View {
-        #if os(tvOS)
-            VStack(spacing: 16) {
-                content()
-            }
-        #else
-            HStack(spacing: 8) {
-                content()
-            }
-        #endif
+        HStack(spacing: 8) {
+            content()
+        }
     }
 
     private var moreMenu: some View {
@@ -375,26 +309,15 @@ struct SeerrRequestCardView: View {
                 .tint(.red)
             }
         } label: {
-            #if os(tvOS)
-                Label("seerr.requests.action.more", systemImage: "ellipsis")
-                    .font(.facts.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-            #else
-                Image(systemName: "ellipsis")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(.textPrimary)
-                    .frame(width: 32, height: 32)
-                    .background(.badgeBackground, in: Circle())
-                    .contentShape(Circle())
-            #endif
+            Image(systemName: "ellipsis")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.textPrimary)
+                .frame(width: 32, height: 32)
+                .background(.badgeBackground, in: Circle())
+                .contentShape(Circle())
         }
-        #if os(tvOS)
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        #else
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        #endif
         .disabled(viewModel.isBusy(request))
         .accessibilityLabel(Text("seerr.requests.action.more"))
     }

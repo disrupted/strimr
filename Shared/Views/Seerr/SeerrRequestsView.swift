@@ -30,11 +30,9 @@ struct SeerrRequestsView: View {
             .task(id: viewModel.query) {
                 await viewModel.reload()
             }
-        #if !os(tvOS)
             .refreshable {
                 await viewModel.reload()
             }
-        #endif
             .alert("integrations.seerr.error.title", isPresented: $bindableViewModel.isShowingError) {
                 Button("common.actions.done") {}
             } message: {
@@ -52,13 +50,6 @@ struct SeerrRequestsView: View {
             } message: { _ in
                 Text("seerr.requests.delete.message")
             }
-        #if os(tvOS)
-            .taskPresentation(item: $editRequest) { state in
-                SeerrMediaRequestView(viewModel: state.viewModel) {
-                    Task { await viewModel.reload() }
-                }
-            }
-        #else
             .sheet(item: $editRequest) { state in
                 SeerrMediaRequestSheetView(viewModel: state.viewModel) {
                     Task { await viewModel.reload() }
@@ -67,73 +58,42 @@ struct SeerrRequestsView: View {
                 .presentationDetents([.medium, .large])
                 #endif
             }
-        #endif
     }
 
     private var content: some View {
-        ZStack {
-            #if os(tvOS)
-                Color("Background").ignoresSafeArea()
-            #endif
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                statusFilterBar
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: contentSpacing) {
-                    #if os(tvOS)
-                        HStack {
-                            optionsMenu
-                            Spacer()
+                if viewModel.isLoading, viewModel.requests.isEmpty {
+                    ProgressView("integrations.seerr.discover.loading")
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                } else if viewModel.requests.isEmpty, viewModel.hasLoaded {
+                    emptyState
+                } else {
+                    ForEach(viewModel.requests) { request in
+                        SeerrRequestCardView(
+                            viewModel: viewModel,
+                            request: request,
+                            onOpen: { open(request) },
+                            onEdit: { edit(request) },
+                            onDelete: { requestPendingDeletion = request },
+                        )
+                        .task {
+                            await viewModel.loadMoreIfNeeded(current: request)
                         }
-                        .focusSection()
-                    #endif
-
-                    statusFilterBar
-
-                    if viewModel.isLoading, viewModel.requests.isEmpty {
-                        ProgressView("integrations.seerr.discover.loading")
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 40)
-                    } else if viewModel.requests.isEmpty, viewModel.hasLoaded {
-                        emptyState
-                    } else {
-                        ForEach(viewModel.requests) { request in
-                            SeerrRequestCardView(
-                                viewModel: viewModel,
-                                request: request,
-                                onOpen: { open(request) },
-                                onEdit: { edit(request) },
-                                onDelete: { requestPendingDeletion = request },
-                            )
-                            .task {
-                                await viewModel.loadMoreIfNeeded(current: request)
-                            }
-                        }
-                    }
-
-                    if viewModel.isLoadingMore {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, 12)
+
+                if viewModel.isLoadingMore {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                }
             }
+            .padding(.horizontal, LayoutMetrics.pageMargin)
+            .padding(.vertical, 12)
         }
-    }
-
-    private var contentSpacing: CGFloat {
-        #if os(tvOS)
-            24
-        #else
-            12
-        #endif
-    }
-
-    private var horizontalPadding: CGFloat {
-        #if os(tvOS)
-            48
-        #else
-            LayoutMetrics.pageMargin
-        #endif
     }
 
     private var deleteDialogBinding: Binding<Bool> {
@@ -159,15 +119,8 @@ struct SeerrRequestsView: View {
                     }
                 }
             }
-            #if os(tvOS)
-            .padding(.vertical, 8)
-            #endif
         }
         .scrollBounceBehavior(.basedOnSize)
-        #if os(tvOS)
-            .scrollClipDisabled()
-            .focusSection()
-        #endif
     }
 
     private var optionsMenu: some View {
@@ -186,11 +139,7 @@ struct SeerrRequestsView: View {
 
             Toggle("seerr.requests.options.oldestFirst", isOn: $viewModel.query.isAscending)
         } label: {
-            #if os(tvOS)
-                Label("seerr.requests.options.title", systemImage: optionsIcon)
-            #else
-                Image(systemName: optionsIcon)
-            #endif
+            Image(systemName: optionsIcon)
         }
         .accessibilityLabel(Text("seerr.requests.options.title"))
     }
