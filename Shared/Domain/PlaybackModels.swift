@@ -172,6 +172,15 @@ struct MediaChapter: Sendable, Hashable, Identifiable {
     func contains(time: TimeInterval) -> Bool {
         time >= startTime && time < endTime
     }
+
+    /// The title, unless it only numbers the chapter, as files and servers name chapters without a name.
+    var name: String? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty,
+              title.wholeMatch(of: /(?i)(chapter|chapitre|kapitel|cap[ií]tulo|capitolo|hoofdstuk)?\s*\d+/) == nil
+        else { return nil }
+        return title
+    }
 }
 
 struct SkipSegment: Sendable, Hashable, Identifiable {

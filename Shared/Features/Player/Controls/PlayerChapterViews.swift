@@ -2,7 +2,7 @@ import SwiftUI
 
 extension MediaChapter {
     var displayTitle: String {
-        title.isEmpty ? String(localized: "player.chapters.number \(index)") : title
+        name ?? String(localized: "player.chapters.number \(index)")
     }
 
     var startTimeText: String {

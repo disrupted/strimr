@@ -958,7 +958,7 @@ final class PlexMediaServiceAdapter: MediaHomeService, MediaLibraryService, Medi
         let chapters = sourceChapters.enumerated().map { _, chapter in
             MediaChapter(
                 id: chapter.stableID,
-                title: "",
+                title: chapter.tag ?? "",
                 index: chapter.index,
                 startTime: chapter.startTime,
                 endTime: chapter.endTime,

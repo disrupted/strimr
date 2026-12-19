@@ -418,6 +418,7 @@ nonisolated struct PlexChapter: Codable, Equatable, Hashable {
     let startTimeOffset: Int
     let endTimeOffset: Int
     let thumb: String?
+    let tag: String?
 
     var stableID: String {
         "\(index)-\(startTimeOffset)"
