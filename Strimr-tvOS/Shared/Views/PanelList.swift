@@ -154,6 +154,11 @@ final class PanelChoicesController: UIViewController, UICollectionViewDelegate {
         return dataSource
     }
 
+    func indexPathForPreferredFocusedView(in _: UICollectionView) -> IndexPath? {
+        dataSource.snapshot().itemIdentifiers.first { contents[$0]?.isSelected == true }
+            .flatMap { dataSource.indexPath(for: $0) }
+    }
+
     func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         switch dataSource.itemIdentifier(for: indexPath) {
         case .all: choices.select(nil)

@@ -332,12 +332,22 @@ struct PlayerView: View {
                     EmptyView()
                 }
             }
-            .taskPresentation(isPresented: $isSearchingSubtitles, onDismiss: {
+            .uiKitPresentation(item: Binding {
+                guard isSearchingSubtitles, let services = viewModel.subtitleSearchServices else { return nil }
+                return SubtitleSearchRequest(itemID: viewModel.currentRatingKey, services: services)
+            } set: {
+                isSearchingSubtitles = $0 != nil
+            }, onDismiss: { _ in
                 refreshTracks()
                 // The search opens straight from the subtitles menu: the focus goes back to its button.
                 settingsFocusGeneration += 1
-            }) {
-                playbackSettingsSheet(.subtitleSearch)
+            }) { request, environment in
+                SubtitleSearchPanel.make(
+                    request: request,
+                    titlePlaceholder: viewModel.subtitleSearchTitlePlaceholder,
+                    settings: environment[SettingsManager.self],
+                    onAttached: handleAttachedSubtitle(_:),
+                )
             }
             .liveTVRecordingFlow(
                 viewModel: viewModel,
@@ -760,15 +770,6 @@ struct PlayerView: View {
         switch sheet {
         case .subtitleAppearance:
             PlayerSubtitleAppearanceView(availability: subtitleAppearanceAvailability)
-        case .subtitleSearch:
-            if let services = viewModel.subtitleSearchServices {
-                SubtitleSearchView(
-                    itemID: viewModel.currentRatingKey,
-                    titlePlaceholder: viewModel.subtitleSearchTitlePlaceholder,
-                    services: services,
-                    onAttached: handleAttachedSubtitle(_:),
-                )
-            }
         }
     }
 
@@ -2028,7 +2029,6 @@ private enum PlayerAdjustmentBar: Hashable {
 
 private enum PlayerSettingsSheet: String, Identifiable {
     case subtitleAppearance
-    case subtitleSearch
 
     var id: String {
         rawValue

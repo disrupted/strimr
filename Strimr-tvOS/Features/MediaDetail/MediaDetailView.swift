@@ -89,15 +89,13 @@ struct MediaDetailView: View {
             Task { await bindableViewModel.refreshAfterChanges(changes) }
         }
         .themeMusic(for: bindableViewModel.media.mediaItem)
-        .taskPresentation(isPresented: $isShowingSubtitleSearch) {
-            if let ratingKey = bindableViewModel.trackRatingKey {
-                SubtitleSearchView(
-                    itemID: ratingKey,
-                    titlePlaceholder: bindableViewModel.subtitleSearchTitlePlaceholder,
-                    services: mediaServices,
-                ) { _ in
-                    await bindableViewModel.refreshTrackSelectionAfterSubtitleAttachment()
-                }
+        .uiKitPresentation(item: subtitleSearchRequest) { [viewModel] request, environment in
+            SubtitleSearchPanel.make(
+                request: request,
+                titlePlaceholder: viewModel.subtitleSearchTitlePlaceholder,
+                settings: environment[SettingsManager.self],
+            ) { _ in
+                await viewModel.refreshTrackSelectionAfterSubtitleAttachment()
             }
         }
         .uiKitPresentation(item: $expandedSummaryMedia) { [seriesLogoPath] media, environment in
@@ -237,6 +235,15 @@ struct MediaDetailView: View {
             }
         } message: {
             Text(bindableViewModel.ratingActionErrorMessage ?? "")
+        }
+    }
+
+    private var subtitleSearchRequest: Binding<SubtitleSearchRequest?> {
+        Binding {
+            guard isShowingSubtitleSearch, let ratingKey = viewModel.trackRatingKey else { return nil }
+            return SubtitleSearchRequest(itemID: ratingKey, services: mediaServices)
+        } set: {
+            isShowingSubtitleSearch = $0 != nil
         }
     }
 
