@@ -51,7 +51,7 @@ private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable
             onDismiss?(item)
         }
         coordinator.presented = (id, controller)
-        presenter.frontmostPresenter.present(controller, animated: true)
+        presenter.presentFromFront(controller) { coordinator.presented?.id == id }
     }
 }
 
@@ -94,7 +94,7 @@ private struct UIKitAlertPresenter<Item: Identifiable>: UIViewControllerRepresen
             coordinator.presentedID = nil
             binding.wrappedValue = nil
         }
-        presenter.frontmostPresenter.present(alert, animated: true)
+        presenter.presentFromFront(alert) { coordinator.presentedID == id }
     }
 }
 
@@ -106,5 +106,27 @@ extension UIViewController {
             source = presented
         }
         return source
+    }
+
+    /// UIKit gives the focus back to the view focused when a presentation started. One started from a menu that is
+    /// still closing waits until the menu gave the focus back to its button.
+    func presentFromFront(_ controller: UIViewController, while isWanted: @escaping () -> Bool) {
+        guard let focused = focusedView, !focused.isDescendant(of: frontmostPresenter.view) else {
+            frontmostPresenter.present(controller, animated: true)
+            return
+        }
+        Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: UIFocusSystem.didUpdateNotification) {
+                guard let self, isWanted() else { return }
+                if let focused = focusedView, focused.isDescendant(of: frontmostPresenter.view) {
+                    frontmostPresenter.present(controller, animated: true)
+                    return
+                }
+            }
+        }
+    }
+
+    private var focusedView: UIView? {
+        view.window?.windowScene?.focusSystem?.focusedItem as? UIView
     }
 }
