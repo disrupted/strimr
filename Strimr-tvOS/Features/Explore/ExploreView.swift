@@ -43,6 +43,7 @@ struct ExploreView: View {
                     // The rails keep the lower part of the screen, so they never jump when the hero arrives.
                     rails
                         .frame(height: proxy.size.height - rowsTop(in: proxy))
+                        .frame(maxHeight: .infinity, alignment: .bottom)
                 }
             }
         }

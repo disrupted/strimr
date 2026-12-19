@@ -51,7 +51,10 @@ final class ExploreSearchController: UIViewController, UISearchResultsUpdating {
     }
 
     var prompt = "" {
-        didSet { searchController.searchBar.placeholder = prompt }
+        didSet {
+            searchController.searchBar.placeholder = prompt
+            results.prompt = prompt
+        }
     }
 
     var onSelect: ((ExploreItem) -> Void)? {
@@ -108,6 +111,9 @@ private final class ExploreSearchResultsController: UIViewController {
     }
 
     var onSelect: ((ExploreItem) -> Void)?
+    var prompt = "" {
+        didSet { setNeedsUpdateProperties() }
+    }
 
     private let viewModel: ExploreSearchViewModel
     private let rails = CardRailsController()
@@ -183,21 +189,19 @@ private final class ExploreSearchResultsController: UIViewController {
             return configuration
         }
         var configuration = UIContentUnavailableConfiguration.search()
-        if !viewModel.isActive {
-            configuration.image = UIImage(systemName: "magnifyingglass")
-            configuration.text = String(localized: "tabs.search")
-            configuration.secondaryText = nil
-        } else if let error = viewModel.errorMessage {
+        if let error = viewModel.errorMessage, viewModel.isActive {
             configuration.image = UIImage(systemName: "exclamationmark.triangle.fill")
             configuration.text = error
             configuration.secondaryText = nil
-        } else if viewModel.hasSearched {
+        } else if viewModel.isActive, viewModel.hasSearched {
             configuration.image = UIImage(systemName: "film.stack")
             configuration.text = String(localized: "common.empty.nothingToShow")
             configuration.secondaryText = String(localized: "explore.search.empty \(viewModel.trimmedQuery)")
         } else {
-            configuration = .loading()
-            configuration.text = String(localized: "search.loading")
+            configuration.image = UIImage(systemName: "magnifyingglass")
+            configuration.text = String(localized: "tabs.search")
+            let prompt = prompt.trimmingCharacters(in: .whitespaces)
+            configuration.secondaryText = prompt == configuration.text ? nil : prompt
         }
         return configuration
     }
