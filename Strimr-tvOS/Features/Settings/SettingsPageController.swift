@@ -41,6 +41,8 @@ struct SettingsRow {
     var isEnabled = true
     var isLoading = false
     var kind: Kind
+    /// Moves the row by an offset among the movable rows of its section.
+    var move: (@MainActor (Int) -> Void)?
 
     static func toggle(_ id: String, title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> SettingsRow {
         SettingsRow(id: id, title: title, subtitle: subtitle, kind: .toggle(isOn))
@@ -134,6 +136,12 @@ struct SettingsRow {
         return row
     }
 
+    func movable(_ move: (@MainActor (Int) -> Void)?) -> SettingsRow {
+        var row = self
+        row.move = move
+        return row
+    }
+
     func loading(_ isLoading: Bool) -> SettingsRow {
         var row = self
         row.isLoading = isLoading
@@ -155,8 +163,9 @@ struct SettingsRow {
     }
 }
 
-/// Rebuilds its rows whenever an observed value read by `content` changes.
-final class SettingsPageController: UIViewController, UICollectionViewDelegate, UITextFieldDelegate {
+final class SettingsPageController: UIViewController, UICollectionViewDelegate, UITextFieldDelegate,
+    UIGestureRecognizerDelegate
+{
     private nonisolated struct ItemID: Hashable {
         let section: String
         let row: String
@@ -173,6 +182,11 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     private let onAppear: (@MainActor () async -> Void)?
     var onDisappear: (@MainActor () -> Void)?
     private var appearTask: Task<Void, Never>?
+    private var moving: (id: ItemID, origin: Int)?
+
+    var isMoving: Bool {
+        moving != nil
+    }
 
     init(
         title: String,
@@ -234,6 +248,19 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
             recognizer.allowedPressTypes = [NSNumber(value: press.rawValue)]
             collectionView.addGestureRecognizer(recognizer)
         }
+        let pickUp = UILongPressGestureRecognizer(target: self, action: #selector(pickUp(_:)))
+        pickUp.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        collectionView.addGestureRecognizer(pickUp)
+        for (press, action) in [
+            (UIPress.PressType.upArrow, #selector(moveUp)),
+            (.downArrow, #selector(moveDown)),
+            (.menu, #selector(cancelMove)),
+        ] {
+            let recognizer = UITapGestureRecognizer(target: self, action: action)
+            recognizer.allowedPressTypes = [NSNumber(value: press.rawValue)]
+            recognizer.delegate = self
+            collectionView.addGestureRecognizer(recognizer)
+        }
         editor.delegate = self
         editor.frame = CGRect(x: -10, y: -10, width: 1, height: 1)
         editor.autocorrectionType = .no
@@ -257,7 +284,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
 
     override func updateProperties() {
         super.updateProperties()
-        let sections = content(self)
+        let sections = content(self).map(withMoveHint)
         var rows: [ItemID: SettingsRow] = [:]
         var snapshot = NSDiffableDataSourceSnapshot<String, ItemID>()
         for section in sections {
@@ -273,10 +300,85 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
             || sections.map(\.header) != self.sections.map(\.header)
         self.sections = sections
         self.rows = rows
-        dataSource.apply(snapshot, animatingDifferences: false)
-        if footersChanged {
-            collectionView.collectionViewLayout.invalidateLayout()
+        if let moving, rows[moving.id] == nil {
+            self.moving = nil
         }
+        dataSource.apply(snapshot, animatingDifferences: isMoving)
+        if footersChanged {
+            refreshSupplementaryViews()
+        }
+    }
+
+    private func refreshSupplementaryViews() {
+        for kind in [UICollectionView.elementKindSectionHeader, UICollectionView.elementKindSectionFooter] {
+            for indexPath in collectionView.indexPathsForVisibleSupplementaryElements(ofKind: kind) {
+                guard let view = collectionView.supplementaryView(forElementKind: kind, at: indexPath)
+                    as? UICollectionViewListCell,
+                    var content = view.contentConfiguration as? UIListContentConfiguration else { continue }
+                let section = sections[safe: indexPath.section]
+                content.text = kind == UICollectionView.elementKindSectionHeader ? section?.header : section?.footer
+                view.contentConfiguration = content
+            }
+        }
+        collectionView.collectionViewLayout.invalidateLayout()
+    }
+
+    private func withMoveHint(_ section: SettingsSection) -> SettingsSection {
+        guard section.rows.contains(where: { $0.move != nil }) else { return section }
+        var section = section
+        let hint = moving?.id.section == section.id
+            ? String(localized: "settings.reorder.moving") : String(localized: "settings.reorder.hint")
+        section.footer = [section.footer, hint].compactMap(\.self).joined(separator: "\n")
+        return section
+    }
+
+    private func movableIDs(in section: String) -> [ItemID] {
+        dataSource.snapshot().itemIdentifiers(inSection: section).filter { rows[$0]?.move != nil }
+    }
+
+    private var focusedID: ItemID? {
+        collectionView.indexPathsForVisibleItems
+            .first { collectionView.cellForItem(at: $0)?.isFocused == true }
+            .flatMap { dataSource.itemIdentifier(for: $0) }
+    }
+
+    @objc private func pickUp(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, !isMoving, let id = focusedID, rows[id]?.move != nil,
+              let origin = movableIDs(in: id.section).firstIndex(of: id) else { return }
+        moving = (id, origin)
+        setNeedsUpdateProperties()
+    }
+
+    @objc private func moveUp() {
+        step(-1)
+    }
+
+    @objc private func moveDown() {
+        step(1)
+    }
+
+    private func step(_ offset: Int) {
+        guard let moving, let move = rows[moving.id]?.move else { return }
+        let ids = movableIDs(in: moving.id.section)
+        guard let index = ids.firstIndex(of: moving.id), ids.indices.contains(index + offset) else { return }
+        move(offset)
+    }
+
+    private func drop() {
+        moving = nil
+        setNeedsUpdateProperties()
+    }
+
+    @objc private func cancelMove() {
+        guard let moving else { return }
+        if let index = movableIDs(in: moving.id.section).firstIndex(of: moving.id), index != moving.origin {
+            rows[moving.id]?.move?(moving.origin - index)
+        }
+        drop()
+    }
+
+    func gestureRecognizerShouldBegin(_: UIGestureRecognizer) -> Bool {
+        isMoving
     }
 
     @objc private func stepDown() {
@@ -296,6 +398,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     }
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        guard !isMoving else { return false }
         let horizontal = context.focusHeading.contains(.left) || context.focusHeading.contains(.right)
         guard horizontal, let cell = context.previouslyFocusedView as? UICollectionViewCell,
               let indexPath = collectionView.indexPath(for: cell),
@@ -313,16 +416,23 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
             }
             return false
         }
-        return (selected ?? items.first { rows[$0]?.isFocusable == true }).flatMap { dataSource.indexPath(for: $0) }
+        let focusable = items.first { rows[$0]?.isFocusable == true } ?? items.first
+        return (selected ?? focusable).flatMap { dataSource.indexPath(for: $0) }
     }
 
+    /// A page with only messages still takes focus, so Back can leave it.
     func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-        dataSource.itemIdentifier(for: indexPath).flatMap { rows[$0] }?.isFocusable ?? false
+        guard let row = dataSource.itemIdentifier(for: indexPath).flatMap({ rows[$0] }) else { return false }
+        return row.isFocusable || !rows.values.contains(where: \.isFocusable)
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         collectionView.deselectItem(at: indexPath, animated: false)
         guard let id = dataSource.itemIdentifier(for: indexPath), let row = rows[id], row.isEnabled else { return }
+        guard !isMoving else {
+            drop()
+            return
+        }
         switch row.kind {
         case let .toggle(isOn):
             isOn.wrappedValue.toggle()
@@ -360,8 +470,24 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
 
     private func makeDataSource() -> UICollectionViewDiffableDataSource<String, ItemID> {
         let cell = UICollectionView.CellRegistration<SettingsRowCell, ItemID> { [weak self] cell, _, id in
-            guard let row = self?.rows[id] else { return }
-            cell.configure(row)
+            guard let self, let row = rows[id] else { return }
+            cell.configure(row, isMoving: moving?.id == id)
+            cell.accessibilityCustomActions = row.move.map { move in
+                let ids = self.movableIDs(in: id.section)
+                let index = ids.firstIndex(of: id) ?? 0
+                return [
+                    index > 0 ? UIAccessibilityCustomAction(
+                        name: String(localized: "settings.interface.homeRows.moveUp"),
+                    ) { _ in move(-1)
+                        return true
+                    } : nil,
+                    index < ids.count - 1 ? UIAccessibilityCustomAction(
+                        name: String(localized: "settings.interface.homeRows.moveDown"),
+                    ) { _ in move(1)
+                        return true
+                    } : nil,
+                ].compactMap(\.self)
+            }
         }
         let header = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
             elementKind: UICollectionView.elementKindSectionHeader,
@@ -411,9 +537,11 @@ private final class KeyboardField: UITextField {
 
 private final class SettingsRowCell: UICollectionViewListCell {
     private var row: SettingsRow?
+    private var isMoving = false
 
-    func configure(_ row: SettingsRow) {
+    func configure(_ row: SettingsRow, isMoving: Bool) {
         self.row = row
+        self.isMoving = isMoving
         setNeedsUpdateConfiguration()
     }
 
@@ -441,7 +569,13 @@ private final class SettingsRowCell: UICollectionViewListCell {
             content.textProperties.color = .tertiaryLabel
             content.secondaryTextProperties.color = .tertiaryLabel
         }
-        accessories = accessories(for: row, focused: state.isFocused)
+        accessories = isMoving
+            ? [.customView(configuration: .init(
+                customView: UIImageView(image: UIImage(systemName: "arrow.up.arrow.down")),
+                placement: .trailing(),
+                tintColor: state.isFocused ? .black : .label,
+            ))]
+            : accessories(for: row, focused: state.isFocused)
         if row.isLoading {
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.color = state.isFocused ? .black : .secondaryLabel

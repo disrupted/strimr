@@ -30373,6 +30373,50 @@
         }
       }
     },
+    "settings.reorder.hint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press and hold Select on a row to move it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenez Sélectionner enfoncé sur une ligne pour la déplacer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在某一行上按住选择键即可移动它。"
+          }
+        }
+      }
+    },
+    "settings.reorder.moving" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move with up and down, then press Select. Press Back to cancel."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez avec haut et bas, puis appuyez sur Sélectionner. Appuyez sur Retour pour annuler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用上下键移动，然后按选择键确认。按返回键取消。"
+          }
+        }
+      }
+    },
     "settings.server.connection" : {
       "extractionState" : "manual",
       "localizations" : {

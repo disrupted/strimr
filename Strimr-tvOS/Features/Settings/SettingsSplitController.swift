@@ -173,7 +173,8 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
     }
 
     func gestureRecognizerShouldBegin(_: UIGestureRecognizer) -> Bool {
-        guard let category, let stack = stacks[category] else { return false }
+        guard let category, let stack = stacks[category],
+              (stack.topViewController as? SettingsPageController)?.isMoving != true else { return false }
         return stack.viewControllers.count == 1 && isFocused(in: stack.view)
     }
 

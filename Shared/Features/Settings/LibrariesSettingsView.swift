@@ -6,13 +6,9 @@ struct LibrariesSettingsView: View {
     let libraryStore: LibraryStore
 
     var body: some View {
-        #if os(tvOS)
-            SettingsList { sections }
-        #else
-            List { sections }
-                .insetListStyle()
-                .navigationTitle("settings.interface.manageLibraries")
-        #endif
+        List { sections }
+            .insetListStyle()
+            .navigationTitle("settings.interface.manageLibraries")
     }
 
     @ViewBuilder

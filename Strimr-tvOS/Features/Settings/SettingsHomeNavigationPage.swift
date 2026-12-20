@@ -83,11 +83,7 @@ extension SettingsPages {
                     footer: String(localized: "settings.interface.libraries.footer"),
                     rows: [
                         .link("manageLibraries", title: String(localized: "settings.interface.manageLibraries")) {
-                            SettingsHostedPage(
-                                title: String(localized: "settings.interface.manageLibraries"), context: context,
-                            ) {
-                                LibrariesSettingsView(settingsManager: settings, libraryStore: context.libraryStore)
-                            }
+                            libraries(context)
                         },
                         .toggle(
                             "collections",
