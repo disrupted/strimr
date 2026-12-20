@@ -6,9 +6,6 @@ struct LibraryTileGrid: View {
     @State private var isHiddenExpanded = false
     @State private var manageController = LibraryManageController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(tvOS)
-        @FocusState private var focusedLibrary: LibraryIdentity?
-    #endif
 
     var body: some View {
         ScrollView {
@@ -33,9 +30,6 @@ struct LibraryTileGrid: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             #endif
         }
-        #if os(tvOS)
-        .scrollClipDisabled()
-        #endif
         .overlay {
             if viewModel.isLoading, viewModel.libraries.isEmpty {
                 ProgressView("library.loading")
@@ -76,14 +70,11 @@ struct LibraryTileGrid: View {
                 }
                 .buttonStyle(.cardLift)
                 .contextMenu { contextMenu(for: library) }
-                #if os(tvOS)
-                    .focused($focusedLibrary, equals: library.identity)
-                #endif
-                    // Pinning rebuilds the tvOS tab bar, which leaves the focused tile stuck pressed.
-                    .id("\(library.identity.stableKey):\(viewModel.isPinned(library))")
-                    .task {
-                        await viewModel.ensurePreview(for: library)
-                    }
+                // Pinning rebuilds the tvOS tab bar, which leaves the focused tile stuck pressed.
+                .id("\(library.identity.stableKey):\(viewModel.isPinned(library))")
+                .task {
+                    await viewModel.ensurePreview(for: library)
+                }
             }
         }
     }
@@ -118,10 +109,6 @@ struct LibraryTileGrid: View {
 
     private func setPinned(_ library: Library, pinned: Bool) {
         viewModel.setPinned(library, pinned: pinned)
-        #if os(tvOS)
-            // The rebuilt tile does not inherit the focus of the one it replaces.
-            Task { focusedLibrary = library.identity }
-        #endif
     }
 
     private var hiddenHeader: some View {
@@ -148,29 +135,19 @@ struct LibraryTileGrid: View {
     }
 
     private var sectionSpacing: CGFloat {
-        #if os(tvOS)
-            56
-        #else
-            32
-        #endif
+        32
     }
 
     private var horizontalPadding: CGFloat {
         #if os(macOS)
             28
-        #elseif os(tvOS)
-            0
         #else
             LayoutMetrics.pageMargin
         #endif
     }
 
     private var verticalPadding: CGFloat {
-        #if os(tvOS)
-            LayoutMetrics.railVerticalInset
-        #else
-            24
-        #endif
+        24
     }
 }
 
@@ -182,9 +159,6 @@ struct LibraryTile: View {
     let artworks: [ArtworkResource]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(tvOS)
-        @Environment(\.isFocused) private var isFocused
-    #endif
     @State private var isPaused = false
     @State private var artworkIndex = 0
 
@@ -212,9 +186,7 @@ struct LibraryTile: View {
             .mediaArtworkStyle(borderColor: .strokeSubtle)
             .accessibilityElement(children: .combine)
             .task(id: artworks.count) { await rotateArtworks() }
-        #if os(tvOS)
-            .onChange(of: isFocused) { _, focused in isPaused = focused }
-        #elseif os(macOS)
+        #if os(macOS)
             .onHover { isPaused = $0 }
         #endif
     }
@@ -278,26 +250,30 @@ struct LibraryTile: View {
     }
 
     private var iconFont: Font {
-        #if os(tvOS)
-            .system(size: 28, weight: .semibold)
-        #else
-            .title3.weight(.semibold)
-        #endif
+        .title3.weight(.semibold)
     }
 
     private var iconSpacing: CGFloat {
-        #if os(tvOS)
-            14
-        #else
-            8
-        #endif
+        8
     }
 
     private var labelPadding: CGFloat {
-        #if os(tvOS)
-            28
-        #else
-            16
-        #endif
+        16
+    }
+}
+
+/// The Manage entry of a library's menu.
+private struct LibraryManageMenu: View {
+    let library: Library
+    let actions: LibraryManageActions
+    let controller: LibraryManageController
+
+    var body: some View {
+        Menu {
+            LibraryManageMenuItems(library: library, actions: actions, controller: controller)
+        } label: {
+            Label(MediaQuickAction.manage.title, systemImage: MediaQuickAction.manage.systemImage)
+        }
+        .disabled(controller.isPerforming)
     }
 }

@@ -106,6 +106,7 @@
 				Features/Library/LibraryBrowseView.swift,
 				Features/Library/LibraryBrowseViewModel.swift,
 				Features/Library/LibraryCollectionsViewModel.swift,
+				Features/Library/LibraryTileGrid.swift,
 				Features/Library/LibraryView.swift,
 				Features/MediaDetail/DetailFactsSection.swift,
 				Features/MediaDetail/DetailHeroTitle.swift,

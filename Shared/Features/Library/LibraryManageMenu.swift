@@ -62,32 +62,6 @@ struct LibraryManageMenuItems: View {
     }
 }
 
-/// The Manage entry of a library's menu. tvOS menus handle nested menus poorly, so there it opens a dialog instead,
-/// presented by `libraryManagePresentation`.
-struct LibraryManageMenu: View {
-    let library: Library
-    let actions: LibraryManageActions
-    let controller: LibraryManageController
-
-    var body: some View {
-        #if os(tvOS)
-            Button {
-                controller.dialogLibrary = library
-            } label: {
-                Label(MediaQuickAction.manage.title, systemImage: MediaQuickAction.manage.systemImage)
-            }
-            .disabled(controller.isPerforming)
-        #else
-            Menu {
-                LibraryManageMenuItems(library: library, actions: actions, controller: controller)
-            } label: {
-                Label(MediaQuickAction.manage.title, systemImage: MediaQuickAction.manage.systemImage)
-            }
-            .disabled(controller.isPerforming)
-        #endif
-    }
-}
-
 extension View {
     /// `actions` resolves the actions of a library's server, nil when it is not connected.
     func libraryManagePresentation(
