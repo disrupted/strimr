@@ -43,10 +43,7 @@ struct ParentalControlsEditorView: View {
             }
 
             Section {
-                #if os(tvOS)
-                    Button("parental.save", action: save)
-                        .disabled(!canSave)
-                #endif
+                EmptyView()
             } footer: {
                 if !canSave {
                     Text("parental.validation.noRestriction")
@@ -56,7 +53,6 @@ struct ParentalControlsEditorView: View {
         #if os(macOS)
         .formStyle(.grouped)
         #endif
-        #if !os(tvOS)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("common.actions.cancel") { dismiss() }
@@ -66,7 +62,6 @@ struct ParentalControlsEditorView: View {
                     .disabled(!canSave)
             }
         }
-        #endif
         .taskModalTitle(verbatim: String(localized: "parental.section.title"))
         .onAppear(perform: loadDraft)
         .task { await loadLibraries() }

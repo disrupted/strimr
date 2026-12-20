@@ -17,7 +17,6 @@ struct ProfileDetailView: View {
     @State private var isConfirmingDeletion = false
     @State private var isConfirmingSettingsReset = false
     @State private var hasPresentedInitialConnection = false
-    @State private var linkPendingRemoval: ProfileLink?
     @State private var isUnlockingParentalControls = false
     @State private var isEditingParentalControls = false
 
@@ -68,21 +67,6 @@ struct ProfileDetailView: View {
                 ParentalControlsEditorView(profileID: profileID)
             }
         }
-        .confirmationDialog(
-            linkPendingRemoval.map(sessionManager.connectionTitle) ?? "",
-            isPresented: Binding(get: { linkPendingRemoval != nil }, set: {
-                if !$0 {
-                    linkPendingRemoval = nil
-                }
-            }),
-            titleVisibility: .visible,
-            presenting: linkPendingRemoval,
-        ) { link in
-            Button("profiles.connection.remove", role: .destructive) {
-                sessionManager.removeLink(profileID: profileID, accountID: link.accountID)
-            }
-            Button("common.actions.cancel", role: .cancel) {}
-        }
         .alert("profiles.resetSettings.title", isPresented: $isConfirmingSettingsReset) {
             Button("profiles.resetSettings", role: .destructive) {
                 settingsManager.resetSettings(profileID: profileID)
@@ -103,30 +87,13 @@ struct ProfileDetailView: View {
     }
 
     private func form(for profile: StrimrProfile) -> some View {
-        #if os(tvOS)
-            VStack(alignment: .leading, spacing: 32) {
-                if let local = profile.localProfile {
-                    TVProfileNameField(text: $name)
+        Form {
+            if let local = profile.localProfile {
+                Section("profiles.name") {
+                    TextField("profiles.name", text: $name)
                         .onSubmit { rename(local) }
                         .onDisappear { rename(local) }
                 }
-                rows(for: profile)
-            }
-        #else
-            rows(for: profile)
-        #endif
-    }
-
-    private func rows(for profile: StrimrProfile) -> some View {
-        Form {
-            if let local = profile.localProfile {
-                #if !os(tvOS)
-                    Section("profiles.name") {
-                        TextField("profiles.name", text: $name)
-                            .onSubmit { rename(local) }
-                            .onDisappear { rename(local) }
-                    }
-                #endif
                 Section {
                     Button { isEditingPIN = true } label: {
                         HStack {
@@ -218,24 +185,16 @@ struct ProfileDetailView: View {
     @ViewBuilder
     private func connectionRow(_ link: ProfileLink, profile: StrimrProfile) -> some View {
         let isImplicit = profile.plexHomeProfile?.implicitLink == link
-        #if os(tvOS)
-            // A trailing button cannot take focus inside a tvOS row: the row itself offers the removal.
-            Button { linkPendingRemoval = link } label: {
-                connectionLabel(link)
-            }
-            .disabled(isImplicit)
-        #else
-            HStack {
-                connectionLabel(link)
-                Spacer()
-                if !isImplicit {
-                    Button("profiles.connection.remove", role: .destructive) {
-                        sessionManager.removeLink(profileID: profile.id, accountID: link.accountID)
-                    }
-                    .buttonStyle(.borderless)
+        HStack {
+            connectionLabel(link)
+            Spacer()
+            if !isImplicit {
+                Button("profiles.connection.remove", role: .destructive) {
+                    sessionManager.removeLink(profileID: profile.id, accountID: link.accountID)
                 }
+                .buttonStyle(.borderless)
             }
-        #endif
+        }
     }
 
     private func connectionLabel(_ link: ProfileLink) -> some View {
@@ -253,71 +212,5 @@ struct ProfileDetailView: View {
         var updated = profile
         updated.name = trimmed
         sessionManager.profileStore.updateLocalProfile(updated)
-    }
-}
-
-extension SessionManager {
-    func connectionTitle(_ link: ProfileLink) -> String {
-        switch accountStore.account(id: link.accountID) {
-        case let .plex(account):
-            "Plex · \(account.displayName)"
-        case let .jellyfin(account):
-            account.connection.serverName
-        case nil:
-            link.accountID
-        }
-    }
-
-    func connectionSubtitle(_ link: ProfileLink) -> String {
-        switch link.user {
-        case let .plexHome(uuid):
-            profileStore.plexHomeUsers(accountID: link.accountID).first { $0.uuid == uuid }?.displayName ?? uuid
-        case .jellyfin:
-            accountStore.account(id: link.accountID)?.displayName ?? ""
-        }
-    }
-
-    func plexAccountIDs(of profile: StrimrProfile) -> [String] {
-        links(for: profile).map(\.accountID).filter { accountStore.account(id: $0)?.provider == .plex }
-    }
-}
-
-/// Edits a local profile's PIN only when explicitly opened from its settings.
-struct ProfilePINSettingsView: View {
-    @Environment(SessionManager.self) private var sessionManager
-    @Environment(\.dismiss) private var dismiss
-    let profileID: String
-
-    private var profile: LocalProfile? {
-        sessionManager.profileStore.profile(id: profileID, accounts: sessionManager.accounts)?.localProfile
-    }
-
-    var body: some View {
-        PINPrompt(
-            title: String(localized: profile?.pin == nil ? "profiles.pin.define" : "profiles.pin.edit"),
-            message: String(localized: "profiles.pin.set"),
-            purpose: .define(save),
-            onCancel: { dismiss() },
-        ) {
-            if profile?.pin != nil {
-                Button("profiles.pin.remove", role: .destructive, action: removePIN)
-                    .actionButtonStyle(.secondary)
-            }
-        }
-    }
-
-    private func save(_ pin: String) -> String? {
-        guard var updated = profile else { return nil }
-        updated.pin = LocalProfilePIN(pin: pin)
-        sessionManager.profileStore.updateLocalProfile(updated)
-        dismiss()
-        return nil
-    }
-
-    private func removePIN() {
-        guard var updated = profile else { return }
-        updated.pin = nil
-        sessionManager.profileStore.updateLocalProfile(updated)
-        dismiss()
     }
 }
