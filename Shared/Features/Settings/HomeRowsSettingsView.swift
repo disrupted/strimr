@@ -290,7 +290,9 @@ struct HomeRowsSettingsView: View {
         private func rowGroupLink(_ group: HomeRowGroup) -> some View {
             #if os(tvOS)
                 Button {
-                    navigation.push(HomeRowGroupTitle.key(for: group)) {
+                    navigation.push(
+                        group.libraryName ?? String(localized: "settings.interface.homeRows.otherRows"),
+                    ) {
                         HomeRowGroupSettingsView(viewModel: viewModel, groupID: group.id)
                     }
                 } label: {

@@ -1,30 +1,21 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
+import UIKit
 
-struct SettingsAboutView: View {
-    var body: some View {
-        SettingsList {
-            Section {
-                HStack {
-                    Text("settings.about.version")
-                        .foregroundStyle(.textPrimary)
-                    Spacer()
-                    Text(verbatim: AppInfo.version)
-                        .foregroundStyle(.textSecondary)
-                }
-                .padding(.horizontal, 20)
-
-                SettingsLink("settings.licenses.title") {
-                    SettingsLicensesView()
-                }
-                .settingsFocus("licenses", isDefault: true)
-            } footer: {
-                Text("settings.about.trademarks")
-            }
-
-            Section("settings.about.sourceCode") {
-                QRCodeLink(url: AppInfo.sourceCodeURL, title: "github.com/wunax/strimr")
-            }
+extension SettingsPages {
+    static func about(_: SettingsContext) -> UIViewController {
+        SettingsPageController(title: String(localized: "settings.about.title")) { _ in
+            [
+                SettingsSection("app", footer: String(localized: "settings.about.trademarks"), rows: [
+                    .info("version", title: String(localized: "settings.about.version"), value: AppInfo.version),
+                    .link("licenses", title: String(localized: "settings.licenses.title")) { licenses() },
+                ]),
+                SettingsSection("sourceCode", header: String(localized: "settings.about.sourceCode"), rows: [
+                    .content("sourceCode") {
+                        QRCodeLink(url: AppInfo.sourceCodeURL, title: "github.com/wunax/strimr")
+                    },
+                ]),
+            ]
         }
     }
 }
@@ -48,7 +39,9 @@ struct QRCodeLink: View {
                     .font(.facts)
                     .foregroundStyle(.textSecondary)
             }
+            Spacer(minLength: 0)
         }
+        .padding(.vertical, 8)
     }
 }
 

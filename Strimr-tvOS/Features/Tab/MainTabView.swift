@@ -196,13 +196,7 @@ struct MainTabView: View {
                         .navigationDestination(for: MoreRoute.self) { route in
                             switch route {
                             case .settings:
-                                SettingsView(
-                                    navigation: settingsNavigationCache.navigation(
-                                        profileID: sessionManager.activeProfile?.id,
-                                        canManageAccounts: sessionManager.canManageAccounts,
-                                        isChildProfile: sessionManager.isChildProfileActive,
-                                    ),
-                                )
+                                SettingsScreen(cache: settingsNavigationCache)
                             case .favorites:
                                 FavoritesView(
                                     sessionManager: sessionManager,
