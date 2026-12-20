@@ -2,35 +2,12 @@ import SwiftUI
 import UIKit
 
 extension SettingsPages {
-    static func homeNavigation(_ context: SettingsContext) -> UIViewController {
+    static func tabsLibraries(_ context: SettingsContext) -> UIViewController {
         let settings = context.settingsManager
-        return SettingsPageController(title: String(localized: "settings.homeNavigation.title")) { _ in
+        return SettingsPageController(title: String(localized: SettingsCategory.tabsLibraries.title)) { _ in
             let interface = settings.interface
             let layouts = settings.customLibraryLayoutCount
             return [
-                SettingsSection("home", header: String(localized: "settings.interface.homeRows.section"), rows: [
-                    .link("homeRows", title: String(localized: "settings.interface.homeRows.title")) {
-                        homeRows(context)
-                    },
-                    .picker(
-                        "continueWatchingAction",
-                        title: String(localized: "settings.interface.continueWatchingAction"),
-                        selection: Binding(
-                            get: { settings.interface.continueWatchingAction }, set: settings.setContinueWatchingAction,
-                        ),
-                        options: Array(ContinueWatchingAction.allCases),
-                        optionTitle: \.title,
-                    ),
-                    .toggle(
-                        "mergeNextUp",
-                        title: String(localized: "settings.interface.mergeNextUp"),
-                        footnote: String(localized: "settings.interface.mergeNextUp.footer"),
-                        isOn: Binding(
-                            get: { interface.mergesNextUpIntoContinueWatching },
-                            set: settings.setMergesNextUpIntoContinueWatching,
-                        ),
-                    ),
-                ]),
                 SettingsSection("tabs", header: String(localized: "settings.interface.tabs.section"), rows: [
                     .picker(
                         "tabBarPlacement",

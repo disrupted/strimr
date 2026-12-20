@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 extension SettingsPages {
-    static func homeRows(_ context: SettingsContext) -> UIViewController {
+    static func home(_ context: SettingsContext) -> UIViewController {
         let settings = context.settingsManager
         let viewModel = HomeViewModel(sessionManager: context.sessionManager, settingsManager: settings)
         let shownRow = { (row: HomeRow) -> SettingsRow in
@@ -31,7 +31,7 @@ extension SettingsPages {
                 homeRowGroup(group.id, viewModel: viewModel)
             }
         }
-        return SettingsPageController(title: String(localized: "settings.interface.homeRows.title")) {
+        return SettingsPageController(title: String(localized: SettingsCategory.home.title)) {
             await viewModel.load()
             await viewModel.loadCatalog()
         } content: { _ in
@@ -39,6 +39,7 @@ extension SettingsPages {
             let groups = viewModel.rowGroups
             return [
                 heroSection(context),
+                continueWatchingSection(settings),
                 SettingsSection(
                     "shown",
                     header: String(localized: "settings.interface.homeRows.section"),
@@ -60,6 +61,33 @@ extension SettingsPages {
                 ]),
             ].compactMap(\.self)
         }
+    }
+
+    private static func continueWatchingSection(_ settings: SettingsManager) -> SettingsSection {
+        SettingsSection(
+            "continueWatching",
+            header: String(localized: "settings.interface.continueWatching.section"),
+            rows: [
+                .picker(
+                    "continueWatchingAction",
+                    title: String(localized: "settings.interface.continueWatchingAction"),
+                    selection: Binding(
+                        get: { settings.interface.continueWatchingAction }, set: settings.setContinueWatchingAction,
+                    ),
+                    options: Array(ContinueWatchingAction.allCases),
+                    optionTitle: \.title,
+                ),
+                .toggle(
+                    "mergeNextUp",
+                    title: String(localized: "settings.interface.mergeNextUp"),
+                    footnote: String(localized: "settings.interface.mergeNextUp.footer"),
+                    isOn: Binding(
+                        get: { settings.interface.mergesNextUpIntoContinueWatching },
+                        set: settings.setMergesNextUpIntoContinueWatching,
+                    ),
+                ),
+            ],
+        )
     }
 
     private static func heroSection(_ context: SettingsContext) -> SettingsSection {

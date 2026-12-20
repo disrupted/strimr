@@ -42,7 +42,7 @@ final class SettingsNavigation {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case parental, accounts, profiles, playback, player, audio, subtitles, appearance, homeNavigation
+    case parental, accounts, profiles, playback, player, audio, subtitles, appearance, home, tabsLibraries
     case accountPreferences, integrations, privacy, about
 
     /// Restricted Plex profiles and child profiles cannot manage accounts nor profiles; only a child profile has its
@@ -60,7 +60,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     static let groups: [[SettingsCategory]] = [
         [.parental, .accounts, .profiles],
         [.playback, .player, .audio, .subtitles],
-        [.appearance, .homeNavigation],
+        [.appearance, .home, .tabsLibraries],
         [.accountPreferences, .integrations],
         [.privacy, .about],
     ]
@@ -80,7 +80,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .subtitles: "settings.playback.subtitles.title"
         case .accountPreferences: "settings.accountPreferences.title"
         case .appearance: "settings.appearance.title"
-        case .homeNavigation: "settings.homeNavigation.title"
+        case .home: "tabs.home"
+        case .tabsLibraries: "settings.tabsLibraries.title"
         case .integrations: "settings.integrations.title"
         case .privacy: "settings.privacy.title"
         case .about: "settings.about.title"
@@ -98,7 +99,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .subtitles: "captions.bubble"
         case .accountPreferences: "person.text.rectangle"
         case .appearance: "paintbrush"
-        case .homeNavigation: "rectangle.grid.2x2"
+        case .home: "house"
+        case .tabsLibraries: "rectangle.grid.2x2"
         case .integrations: "square.stack.3d.up"
         case .privacy: "hand.raised"
         case .about: "info.circle"

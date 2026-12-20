@@ -192,7 +192,8 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
         case .parental: SettingsPages.parental(context.sessionManager.activeProfile?.id ?? "", context: context)
         case .accounts: SettingsPages.accounts(context)
         case .profiles: SettingsPages.profiles(context)
-        case .homeNavigation: SettingsPages.homeNavigation(context)
+        case .home: SettingsPages.home(context)
+        case .tabsLibraries: SettingsPages.tabsLibraries(context)
         case .accountPreferences: SettingsPages.accountPreferences(context)
         case .integrations: SettingsPages.integrations(context)
         }
