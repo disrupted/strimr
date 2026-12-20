@@ -241,12 +241,8 @@ private struct ProfileActions {
         var isUnlocked = false
         controller?.presentTask(in: context, onDismiss: { [controller, context, profileID] in
             guard isUnlocked else { return }
-            controller?.navigationController?.pushViewController(
-                SettingsHostedPage(title: String(localized: "parental.section.title"), context: context) {
-                    ParentalControlsEditorView(profileID: profileID)
-                },
-                animated: true,
-            )
+            let page = SettingsPages.parental(profileID, context: context)
+            controller?.navigationController?.pushViewController(page, animated: true)
         }) { close in
             ParentalPINGate(message: String(localized: "parental.pin.enter.message")) {
                 isUnlocked = true

@@ -20,7 +20,52 @@ extension UIViewController {
         }()
         let tasks = host.tasks
         guard tasks.current == nil else { return }
-        tasks.current = SettingsTask(style: style, content: AnyView(content { tasks.dismiss() }), onDismiss: onDismiss)
+        tasks.current = SettingsTask(
+            style: style,
+            content: AnyView(content { tasks.dismiss() }),
+            onDismiss: onDismiss.map { onDismiss in { [weak self] in self?.whenFocusReturns(onDismiss) } },
+        )
+    }
+
+    /// A push before the focus returned from the presentation would leave the focus in the sidebar.
+    private func whenFocusReturns(_ action: @escaping @MainActor () -> Void) {
+        guard !isFocusInside else { return action() }
+        let once = RunOnce(action)
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            once.run()
+        }
+        Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: UIFocusSystem.didUpdateNotification) {
+                guard let self, !once.hasRun else { return }
+                if isFocusInside {
+                    return once.run()
+                }
+            }
+        }
+    }
+
+    private var isFocusInside: Bool {
+        (view.window?.windowScene?.focusSystem?.focusedItem as? UIView)?.isDescendant(of: view) == true
+    }
+}
+
+@MainActor
+private final class RunOnce {
+    private var action: (@MainActor () -> Void)?
+
+    var hasRun: Bool {
+        action == nil
+    }
+
+    init(_ action: @escaping @MainActor () -> Void) {
+        self.action = action
+    }
+
+    func run() {
+        let action = action
+        self.action = nil
+        action?()
     }
 }
 

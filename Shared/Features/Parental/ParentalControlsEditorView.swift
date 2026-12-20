@@ -2,12 +2,6 @@ import SwiftUI
 
 /// Edits the restrictions of a local profile. Opened only after the parental PIN was entered or defined.
 struct ParentalControlsEditorView: View {
-    private struct LibraryGroup: Identifiable {
-        let id: ServerIdentity
-        let serverName: String
-        let libraries: [Library]
-    }
-
     @Environment(SessionManager.self) private var sessionManager
     @Environment(\.dismiss) private var dismiss
 
@@ -15,7 +9,7 @@ struct ParentalControlsEditorView: View {
 
     @State private var isChild = false
     @State private var controls = ParentalControls()
-    @State private var libraryGroups: [LibraryGroup] = []
+    @State private var libraryGroups: [ParentalLibraryGroup] = []
     @State private var isLoadingLibraries = false
     @State private var hasLoaded = false
 
@@ -158,41 +152,15 @@ struct ParentalControlsEditorView: View {
         controls = profile?.parentalControls ?? ParentalControls()
     }
 
-    /// Libraries of the servers both the active profile and the edited one reach: only connected servers can list
-    /// them.
     private func loadLibraries() async {
-        guard let edited = sessionManager.profileStore.profile(id: profileID, accounts: sessionManager.accounts)
-        else { return }
-        let accountIDs = Set(sessionManager.links(for: edited).map(\.accountID))
         isLoadingLibraries = true
         defer { isLoadingLibraries = false }
-        var groups: [LibraryGroup] = []
-        for session in sessionManager.registry.activeSessions where accountIDs.contains(session.accountID) {
-            guard let services = session.services else { continue }
-            do {
-                let libraries = try await services.unrestrictedLibraries()
-                guard !libraries.isEmpty else { continue }
-                groups.append(LibraryGroup(id: session.identity, serverName: session.name, libraries: libraries))
-            } catch {
-                guard !Task.isCancelled, !error.isCancellation else { return }
-                ErrorReporter.capture(error)
-            }
-        }
+        guard let groups = await sessionManager.parentalLibraryGroups(profileID: profileID) else { return }
         libraryGroups = groups
     }
 
     private func save() {
         sessionManager.setParentalControls(isChild ? controls : nil, profileID: profileID)
         dismiss()
-    }
-}
-
-extension MediaServices {
-    /// Every library of the server, also while a child profile restricts them.
-    func unrestrictedLibraries() async throws -> [Library] {
-        if let parental = library as? ParentalLibraryService {
-            return try await parental.base.libraries()
-        }
-        return try await library.libraries()
     }
 }

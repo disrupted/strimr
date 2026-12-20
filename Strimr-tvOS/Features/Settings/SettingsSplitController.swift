@@ -184,26 +184,20 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
     }
 
     private func rootController(for category: SettingsCategory) -> UIViewController {
-        let title = String(localized: category.title)
         switch category {
-        case .playback: return SettingsPages.playback(context)
-        case .player: return SettingsPages.player(context)
-        case .audio: return SettingsPages.audio(context)
-        case .subtitles: return SettingsPages.subtitles(context)
-        case .appearance: return SettingsPages.appearance(context)
-        case .privacy: return SettingsPages.privacy(context)
-        case .about: return SettingsPages.about(context)
-        case .parental:
-            return SettingsHostedPage(title: title, context: context) {
-                if let profileID = context.sessionManager.activeProfile?.id {
-                    ParentalControlsEditorView(profileID: profileID)
-                }
-            }
-        case .accounts: return SettingsPages.accounts(context)
-        case .profiles: return SettingsPages.profiles(context)
-        case .homeNavigation: return SettingsPages.homeNavigation(context)
-        case .accountPreferences: return SettingsPages.accountPreferences(context)
-        case .integrations: return SettingsPages.integrations(context)
+        case .playback: SettingsPages.playback(context)
+        case .player: SettingsPages.player(context)
+        case .audio: SettingsPages.audio(context)
+        case .subtitles: SettingsPages.subtitles(context)
+        case .appearance: SettingsPages.appearance(context)
+        case .privacy: SettingsPages.privacy(context)
+        case .about: SettingsPages.about(context)
+        case .parental: SettingsPages.parental(context.sessionManager.activeProfile?.id ?? "", context: context)
+        case .accounts: SettingsPages.accounts(context)
+        case .profiles: SettingsPages.profiles(context)
+        case .homeNavigation: SettingsPages.homeNavigation(context)
+        case .accountPreferences: SettingsPages.accountPreferences(context)
+        case .integrations: SettingsPages.integrations(context)
         }
     }
 }
