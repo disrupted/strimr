@@ -20,7 +20,6 @@ struct SeerrMediaDetailView: View {
 
             CardRails(
                 rails: rails,
-                rowSpacing: DetailHeaderLayout.rowSpacing,
                 header: CardRailsHeader(
                     make: { [viewModel, explore] in
                         SeerrMediaDetailHeaderController(viewModel: viewModel, explore: explore)

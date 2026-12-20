@@ -15,7 +15,6 @@ struct ExploreCatalogView: View {
 
             CardRails(
                 rails: rails,
-                rowSpacing: DetailHeaderLayout.rowSpacing,
                 header: CardRailsHeader(
                     make: { [viewModel] in ExploreCatalogHeaderController(viewModel: viewModel) },
                     update: { controller, _ in

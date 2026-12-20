@@ -56,7 +56,6 @@ struct MediaDetailView: View {
 
             CardRails(
                 rails: rails,
-                rowSpacing: DetailHeaderLayout.rowSpacing,
                 header: CardRailsHeader(
                     make: { MediaDetailHeaderController(viewModel: viewModel) },
                     update: { controller, context in

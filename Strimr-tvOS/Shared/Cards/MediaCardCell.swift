@@ -667,29 +667,32 @@ final class MediaCardCaptionView: UIView {
             return switch self {
             case .media: title + lineSpacing + metadata + thirdLineRoom
             case .episode: eyebrowFont.lineHeight.rounded(.up) + lineSpacing + title
-            case .person: title * 2 + personLineSpacing + metadata * 2
+            case .person: title + personLineSpacing + metadata
             }
         }
     }
 
-    /// The captions of a row of people only take the lines its longest name and role need.
-    static func personHeight(for people: [CastMember], width: CGFloat) -> CGFloat {
+    /// A row of media cards only keeps room for the lines one of its cards can show.
+    static func mediaHeight(for items: [MediaDisplayItem], spoilerProtection: SpoilerProtectionLevel) -> CGFloat {
         let title = titleFont.lineHeight.rounded(.up)
-        let metadata = metadataFont.lineHeight.rounded(.up)
-        func lines(_ text: String, _ font: UIFont) -> CGFloat {
-            let height = (text as NSString).boundingRect(
-                with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                options: .usesLineFragmentOrigin,
-                attributes: [.font: font],
-                context: nil,
-            ).height
-            return min(2, max(1, (height / font.lineHeight).rounded()))
+        var hasSecondary = false
+        for media in items {
+            let remaining = media.playableItem?.remainingTimeText
+            let isEpisode = media.playableItem?.type == .episode
+            let tertiary = media.cardTertiaryLabel(
+                remainingTime: isEpisode ? remaining : nil,
+                spoilerProtection: spoilerProtection,
+            )
+            if tertiary?.isEmpty == false {
+                return Layout.media.height
+            }
+            let secondary = media.cardSecondaryLabel(
+                remainingTime: isEpisode ? nil : remaining,
+                spoilerProtection: spoilerProtection,
+            )
+            hasSecondary = hasSecondary || secondary?.isEmpty == false
         }
-        let nameLines = people.map { lines($0.name, titleFont) }.max() ?? 1
-        let roles = people.compactMap(\.character).filter { !$0.isEmpty }
-        let roleLines = people.isEmpty ? 1 : roles.map { lines($0, metadataFont) }.max() ?? 0
-        let roleHeight = roleLines > 0 ? personLineSpacing + metadata * roleLines : 0
-        return title * nameLines + roleHeight
+        return hasSecondary ? title + lineSpacing + metadataFont.lineHeight.rounded(.up) : title
     }
 
     enum Line { case secondary, tertiary }
@@ -731,10 +734,8 @@ final class MediaCardCaptionView: UIView {
         }
         self.tertiary.text = tertiary
         self.dimmed = dimmed
-        let lines = layout == .person ? 2 : 1
         let alignment: NSTextAlignment = layout == .person ? .center : .natural
         for label in [self.title, self.secondary] {
-            label.numberOfLines = lines
             label.textAlignment = alignment
         }
         setNeedsLayout()
@@ -759,14 +760,7 @@ final class MediaCardCaptionView: UIView {
         let spacing = layout == .person ? Self.personLineSpacing : Self.lineSpacing
         var top: CGFloat = 0
         for label in labels {
-            let line = label.font.lineHeight.rounded(.up)
-            let height = label.numberOfLines == 1
-                ? line
-                : min(
-                    label.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height,
-                    line * 2,
-                )
-                .rounded(.up)
+            let height = label.font.lineHeight.rounded(.up)
             label.frame = CGRect(x: 0, y: top, width: bounds.width, height: height)
             top += height + spacing
         }

@@ -45,7 +45,6 @@ struct FavoritesView: View {
                     )
                 },
                 isLoading: viewModel.isLoading,
-                rowSpacing: 28,
                 insets: NSDirectionalEdgeInsets(top: 20, leading: 16, bottom: 20, trailing: 16),
                 onSelect: onSelectMedia,
             )

@@ -101,7 +101,6 @@ struct CardRails: View {
     var hidesTabBar = false
     /// Height of a strip above the first row over which rows scrolling up fade out.
     var topFade: CGFloat = 0
-    var rowSpacing: CGFloat = 32
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     var header: CardRailsHeader?
     var grid: CardRailsGrid?
@@ -133,7 +132,6 @@ private struct CardRailsRepresentable: UIViewControllerRepresentable {
         controller.snapsToRows = rails.snapsToRows
         controller.hidesTabBar = rails.hidesTabBar
         controller.topFade = rails.topFade
-        controller.rowSpacing = rails.rowSpacing
         controller.insets = rails.insets
         controller.onHeaderScroll = rails.onHeaderScroll
         controller.setHeader(rails.header)
@@ -222,7 +220,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
     }
 
-    var rowSpacing: CGFloat = 32
+    /// Every screen of rows keeps its sections this far apart, so they read alike.
+    private static let rowSpacing: CGFloat = 40
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     var onFocusRegionChange: ((CardRailsFocusRegion) -> Void)?
     var onHeaderScroll: ((_ progress: CGFloat, _ duration: TimeInterval) -> Void)?
@@ -475,9 +474,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             newPeopleByRail[rail.id] = people
             newExploreByRail[rail.id] = explore
             newArtworksByRail[rail.id] = artworks
-            if rail.shape == .round {
-                newCaptionHeights[rail.id] = MediaCardCaptionView.personHeight(
-                    for: rail.people, width: LayoutMetrics.castCardWidth,
+            if !rail.items.isEmpty, rail.shape == .portrait || rail.shape == .landscape {
+                newCaptionHeights[rail.id] = MediaCardCaptionView.mediaHeight(
+                    for: rail.items,
+                    spoilerProtection: environment[SettingsManager.self]?.interface.spoilerProtection ?? .off,
                 )
             }
             if let old {
@@ -693,7 +693,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             section.contentInsetsReference = .none
         }
         section.contentInsets.top = hasTitle ? Self.titleSpacing : 0
-        section.contentInsets.bottom = rowSpacing
+        section.contentInsets.bottom = Self.rowSpacing
         guard hasTitle else { return section }
         let titleHeight = CardRailTitleView.height(hasSubtitle: rail?.subtitle != nil)
         let title = NSCollectionLayoutBoundarySupplementaryItem(

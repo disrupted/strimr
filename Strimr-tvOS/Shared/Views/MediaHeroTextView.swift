@@ -752,7 +752,6 @@ enum DetailHeaderLayout {
     static let spacing: CGFloat = 32
     /// Leaves room under a focused summary, whose platter reaches past its text.
     static let actionsSpacing: CGFloat = 40
-    /// With the room each row keeps for its focused cards, sections are as far apart as the header is from the first.
+    /// With the room the first row keeps for its focused cards, as far as the rows are from each other.
     static let bottomSpacing: CGFloat = 56
-    static let rowSpacing: CGFloat = 16
 }
