@@ -152,9 +152,12 @@ struct SettingsRow {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, contentInset)
         }
     }
+
+    /// Lines content rows up with the text of the other rows and the section headers.
+    static let contentInset: CGFloat = 30
 
     static func content(_ id: String, @ViewBuilder content: () -> some View) -> SettingsRow {
         SettingsRow(id: id, title: "", kind: .content(AnyView(content())))

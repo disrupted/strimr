@@ -12,7 +12,7 @@ extension SettingsPages {
                 ]),
                 SettingsSection("sourceCode", header: String(localized: "settings.about.sourceCode"), rows: [
                     .content("sourceCode") {
-                        QRCodeLink(url: AppInfo.sourceCodeURL, title: "github.com/wunax/strimr")
+                        QRCodeLink(url: AppInfo.sourceCodeURL)
                     },
                 ]),
             ]
@@ -23,18 +23,17 @@ extension SettingsPages {
 /// tvOS cannot open links, so a QR code hands them over to a phone.
 struct QRCodeLink: View {
     let url: URL
-    var title: String?
 
     var body: some View {
         HStack(spacing: 32) {
             QRCodeView(url: url)
                 .frame(width: 200, height: 200)
             VStack(alignment: .leading, spacing: 8) {
-                if let title {
-                    Text(verbatim: title)
-                        .font(.rowTitle)
-                        .foregroundStyle(.textPrimary)
-                }
+                Text(verbatim: displayAddress)
+                    .font(.rowTitle)
+                    .foregroundStyle(.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 Text("settings.about.scanToOpen")
                     .font(.facts)
                     .foregroundStyle(.textSecondary)
@@ -42,6 +41,12 @@ struct QRCodeLink: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 8)
+        .padding(.horizontal, SettingsRow.contentInset)
+    }
+
+    private var displayAddress: String {
+        let path = url.path()
+        return (url.host() ?? "") + (path == "/" ? "" : path)
     }
 }
 
