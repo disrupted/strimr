@@ -30400,19 +30400,85 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Press and hold Select on a row to move it."
+            "value" : "Press and hold Select on a row for more options."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Maintenez Sélectionner enfoncé sur une ligne pour la déplacer."
+            "value" : "Maintenez Sélectionner enfoncé sur une ligne pour afficher plus d’options."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在某一行上按住选择键即可移动它。"
+            "value" : "在某一行上按住选择键可查看更多选项。"
+          }
+        }
+      }
+    },
+    "settings.reorder.move" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移动"
+          }
+        }
+      }
+    },
+    "settings.reorder.moveToBottom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Bottom"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer tout en bas"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到底部"
+          }
+        }
+      }
+    },
+    "settings.reorder.moveToTop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Top"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer tout en haut"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到顶部"
           }
         }
       }

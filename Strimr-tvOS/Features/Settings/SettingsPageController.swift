@@ -34,6 +34,13 @@ struct SettingsRow {
         var isSecure = false
     }
 
+    struct MenuAction {
+        var title: String
+        var symbol: String?
+        var isDestructive = false
+        var perform: @MainActor () -> Void
+    }
+
     var id: String
     var title: String
     var subtitle: String?
@@ -48,6 +55,7 @@ struct SettingsRow {
     var kind: Kind
     /// Moves the row by an offset among the movable rows of its section.
     var move: (@MainActor (Int) -> Void)?
+    var menuActions: [MenuAction] = []
 
     static func toggle(
         _ id: String,
@@ -197,6 +205,12 @@ struct SettingsRow {
     func movable(_ move: (@MainActor (Int) -> Void)?) -> SettingsRow {
         var row = self
         row.move = move
+        return row
+    }
+
+    func menu(_ actions: [MenuAction]) -> SettingsRow {
+        var row = self
+        row.menuActions = actions
         return row
     }
 
@@ -377,9 +391,6 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
             recognizer.allowedPressTypes = [NSNumber(value: press.rawValue)]
             collectionView.addGestureRecognizer(recognizer)
         }
-        let pickUp = UILongPressGestureRecognizer(target: self, action: #selector(pickUp(_:)))
-        pickUp.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
-        collectionView.addGestureRecognizer(pickUp)
         var moveControls = [(UIPress.PressType.upArrow, #selector(moveUp)), (.downArrow, #selector(moveDown))]
         if style == .panel {
             moveControls.append((.menu, #selector(cancelMove)))
@@ -489,18 +500,64 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     }
 
     private func movableIDs(in section: String) -> [ItemID] {
-        dataSource.snapshot().itemIdentifiers(inSection: section).filter { rows[$0]?.move != nil }
+        (sections.first { $0.id == section }?.rows ?? [])
+            .filter { $0.move != nil }
+            .map { ItemID(section: section, row: $0.id) }
     }
 
-    private var focusedID: ItemID? {
-        collectionView.indexPathsForVisibleItems
-            .first { collectionView.cellForItem(at: $0)?.isFocused == true }
-            .flatMap { dataSource.itemIdentifier(for: $0) }
+    func collectionView(
+        _: UICollectionView,
+        contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+        point _: CGPoint,
+    ) -> UIContextMenuConfiguration? {
+        guard !isMoving, indexPaths.count == 1, let id = dataSource.itemIdentifier(for: indexPaths[0]),
+              let row = rows[id], row.isEnabled, row.move != nil || !row.menuActions.isEmpty
+        else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            self?.menu(for: id, row: row)
+        })
     }
 
-    @objc private func pickUp(_ recognizer: UILongPressGestureRecognizer) {
-        guard recognizer.state == .began, !isMoving, let id = focusedID else { return }
-        beginMove(id)
+    private func menu(for id: ItemID, row: SettingsRow) -> UIMenu {
+        let action = { [weak self] (
+            title: String,
+            symbol: String?,
+            isDestructive: Bool,
+            perform: @escaping @MainActor () -> Void,
+        ) in
+            UIAction(
+                title: title,
+                image: symbol.flatMap { UIImage(systemName: $0) },
+                attributes: isDestructive ? .destructive : [],
+            ) { _ in
+                self?.whenFocusReturns(perform)
+            }
+        }
+        var moves: [UIAction] = []
+        if let move = row.move {
+            let ids = movableIDs(in: id.section)
+            let index = ids.firstIndex(of: id) ?? 0
+            if ids.count > 1 {
+                moves.append(action(String(localized: "settings.reorder.move"), "arrow.up.arrow.down", false) {
+                    [weak self] in self?.beginMove(id)
+                })
+            }
+            if index > 0 {
+                moves.append(action(String(localized: "settings.reorder.moveToTop"), "arrow.up.to.line", false) {
+                    move(-index)
+                })
+            }
+            if index < ids.count - 1 {
+                moves.append(action(String(localized: "settings.reorder.moveToBottom"), "arrow.down.to.line", false) {
+                    move(ids.count - 1 - index)
+                })
+            }
+        }
+        let others = row.menuActions.map { action($0.title, $0.symbol, $0.isDestructive, $0.perform) }
+        return UIMenu(children: [
+            UIMenu(options: .displayInline, children: moves),
+            UIMenu(options: .displayInline, children: others),
+        ])
     }
 
     private func beginMove(_ id: ItemID) {
@@ -613,6 +670,13 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         }
     }
 
+    private func moveState(of id: ItemID) -> SettingsRowCell.MoveState {
+        guard let moving else { return .none }
+        guard moving.id == id else { return .dimmed }
+        let ids = movableIDs(in: id.section)
+        return .lifted(canMoveUp: ids.first != id, canMoveDown: ids.last != id)
+    }
+
     private func makeCollectionView() -> UICollectionView {
         var configuration = UICollectionLayoutListConfiguration(appearance: .grouped)
         configuration.backgroundColor = .clear
@@ -635,7 +699,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     private func makeDataSource() -> UICollectionViewDiffableDataSource<String, ItemID> {
         let cell = UICollectionView.CellRegistration<SettingsRowCell, ItemID> { [weak self] cell, _, id in
             guard let self, let row = rows[id] else { return }
-            cell.configure(row, isMoving: moving?.id == id)
+            cell.configure(row, moveState: moveState(of: id))
             cell.accessibilityCustomActions = row.move.map { move in
                 let ids = self.movableIDs(in: id.section)
                 let index = ids.firstIndex(of: id) ?? 0
@@ -700,14 +764,73 @@ private final class KeyboardField: UITextField {
 }
 
 private final class SettingsRowCell: UICollectionViewListCell {
-    private var row: SettingsRow?
-    private var isMoving = false
-
-    func configure(_ row: SettingsRow, isMoving: Bool) {
-        self.row = row
-        self.isMoving = isMoving
-        setNeedsUpdateConfiguration()
+    enum MoveState: Equatable {
+        case none
+        case lifted(canMoveUp: Bool, canMoveDown: Bool)
+        case dimmed
     }
+
+    private var row: SettingsRow?
+    private var moveState = MoveState.none
+    private lazy var moveArrows = ["chevron.compact.up", "chevron.compact.down"].map { name in
+        let view = UIImageView(image: UIImage(
+            systemName: name,
+            withConfiguration: UIImage.SymbolConfiguration(textStyle: .title2, scale: .large),
+        ))
+        view.tintColor = .label
+        view.alpha = 0
+        addSubview(view)
+        return view
+    }
+
+    private var isLifted: Bool {
+        if case .lifted = moveState {
+            true
+        } else {
+            false
+        }
+    }
+
+    func configure(_ row: SettingsRow, moveState: MoveState) {
+        self.row = row
+        let changed = moveState != self.moveState
+        self.moveState = moveState
+        setNeedsUpdateConfiguration()
+        guard changed else { return }
+        let (up, down) = if case let .lifted(up, down) = moveState {
+            (up, down)
+        } else {
+            (false, false)
+        }
+        if isLifted {
+            moveArrows.forEach { bringSubviewToFront($0) }
+        }
+        layer.zPosition = isLifted ? 1 : 0
+        UIView.animate(withDuration: 0.2) { [self] in
+            transform = isLifted ? Self.lift : .identity
+            contentView.alpha = moveState == .dimmed ? 0.4 : 1
+            moveArrows[0].alpha = up ? 1 : 0
+            moveArrows[1].alpha = down ? 1 : 0
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard isLifted else { return }
+        let gap = moveArrows[0].bounds.height / 2 + 8
+        moveArrows[0].center = CGPoint(x: bounds.midX, y: -gap)
+        moveArrows[1].center = CGPoint(x: bounds.midX, y: bounds.maxY + gap)
+    }
+
+    override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
+        super.apply(layoutAttributes)
+        layer.zPosition = isLifted ? 1 : CGFloat(layoutAttributes.zIndex)
+        if isLifted {
+            transform = Self.lift
+        }
+    }
+
+    private static let lift = CGAffineTransform(scaleX: 1.03, y: 1.03)
 
     override func updateConfiguration(using state: UICellConfigurationState) {
         guard let row else { return }
@@ -744,14 +867,8 @@ private final class SettingsRowCell: UICollectionViewListCell {
             content.textProperties.color = .tertiaryLabel
             content.secondaryTextProperties.color = .tertiaryLabel
         }
-        accessories = isMoving
-            ? [.customView(configuration: .init(
-                customView: UIImageView(image: UIImage(systemName: "arrow.up.arrow.down")),
-                placement: .trailing(),
-                tintColor: state.isFocused ? .black : .label,
-            ))]
-            : accessories(for: row, focused: state.isFocused)
-        if row.isChecked, !isMoving {
+        accessories = accessories(for: row, focused: state.isFocused)
+        if row.isChecked {
             accessories.insert(.checkmark(), at: 0)
         }
         if row.isLoading {

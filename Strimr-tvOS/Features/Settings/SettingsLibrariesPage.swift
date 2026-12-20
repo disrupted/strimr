@@ -15,13 +15,21 @@ extension SettingsPages {
                 else { return }
                 displayed.moveLibrary(at: index, by: offset)
             }
+            let isDisplayed = displayed.displayedBinding(for: library)
             return SettingsRow.toggle(
                 library.identity.stableKey,
                 title: library.title,
                 subtitle: displayed.subtitle(for: library),
-                isOn: displayed.displayedBinding(for: library),
+                isOn: isDisplayed,
             )
             .movable(move)
+            .menu([.init(
+                title: isDisplayed.wrappedValue
+                    ? String(localized: "library.menu.hide") : String(localized: "library.menu.show"),
+                symbol: isDisplayed.wrappedValue ? "eye.slash" : "eye",
+            ) {
+                isDisplayed.wrappedValue.toggle()
+            }])
         }
         let pinnedRow = { (library: Library) -> SettingsRow in
             let move: @MainActor (Int) -> Void = { offset in

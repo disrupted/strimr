@@ -19,6 +19,9 @@ extension SettingsPages {
                 homeRow(row, viewModel: viewModel)
             }
             .movable(move)
+            .menu([.init(title: String(localized: "settings.interface.homeRows.hide"), symbol: "eye.slash") {
+                viewModel.setRowVisible(row.id, visible: false)
+            }])
         }
         let groupRow = { (group: HomeRowGroup) -> SettingsRow in
             let shown = group.rows.count(where: { viewModel.isRowVisible($0.id) })
