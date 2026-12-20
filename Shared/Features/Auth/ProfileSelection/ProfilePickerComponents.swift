@@ -85,6 +85,14 @@ struct ProfileAvatarView: View {
             }
             .matchedAvatar(choice.id, in: namespace)
             .frame(width: size, height: size)
+        #if os(tvOS)
+            // The system focus lift clips to the circle, so tvOS shows the badges in the caption.
+            .overlay {
+                if showsBadges, choice.isActive {
+                    Circle().strokeBorder(.white.opacity(0.9), lineWidth: ringWidth)
+                }
+            }
+        #else
             .padding(ringWidth * 2)
             .overlay {
                 if showsBadges, choice.isActive {
@@ -101,6 +109,7 @@ struct ProfileAvatarView: View {
                     childBadge
                 }
             }
+        #endif
             .animation(.spring(duration: 0.35)) { content in
                 content
                     .shadow(color: choice.tint.opacity(isHighlighted ? 0.7 : 0), radius: size * 0.16)

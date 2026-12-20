@@ -139,14 +139,29 @@ struct ProfileSwitcherView: View {
             VStack(spacing: 28) {
                 ProfileAvatarView(
                     choice: choice,
-                    isHighlighted: isFocused,
                     isSwitching: viewModel.switchingID == choice.id,
                     namespace: namespace,
                 )
-                ProfileNameLabel(choice: choice, isHighlighted: isFocused)
+                .hoverEffect(.highlight)
+                HStack(spacing: 12) {
+                    if choice.isChild {
+                        Text(Image(systemName: "figure.child"))
+                            .accessibilityLabel(Text("parental.badge"))
+                    }
+                    Text(choice.name)
+                        .font(.rowTitle)
+                        .lineLimit(1)
+                    if choice.requiresPIN {
+                        Text(Image(systemName: "lock.fill"))
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(isFocused ? .textPrimary : .textSecondary)
+                .frame(maxWidth: ProfilePickerMetrics.avatarSize * 1.2)
             }
         }
-        .buttonStyle(ProfileFocusButtonStyle())
+        .buttonStyle(.borderless)
+        .buttonBorderShape(.circle)
         .focused($focusedUserID, equals: choice.id)
     }
 
@@ -185,14 +200,5 @@ struct ProfileSwitcherView: View {
         .padding(28)
         .glassSurface(in: RoundedRectangle(cornerRadius: LayoutMetrics.overlayCornerRadius, style: .continuous))
         .focusSection()
-    }
-}
-
-/// The avatar draws its own focus state; the system lift would square it.
-private struct ProfileFocusButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
-            .animation(.spring(duration: 0.2), value: configuration.isPressed)
     }
 }
