@@ -5,20 +5,13 @@ struct FolderListRow: View {
     let onTap: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
-    #if os(tvOS)
-        @FocusState private var isFocused: Bool
-    #endif
 
     private var metrics: MediaListRowMetrics {
         MediaListRowMetrics(sizeClass: sizeClass)
     }
 
     private var isHighlighted: Bool {
-        #if os(tvOS)
-            isFocused
-        #else
-            false
-        #endif
+        false
     }
 
     var body: some View {
@@ -46,17 +39,10 @@ struct FolderListRow: View {
             .padding(.vertical, metrics.verticalPadding)
             .modifier(MediaListRowHighlight(isFocused: isHighlighted))
 
-            #if !os(tvOS)
-                Divider()
-                    .padding(.leading, metrics.posterSize.width + metrics.spacing)
-            #endif
+            Divider()
+                .padding(.leading, metrics.posterSize.width + metrics.spacing)
         }
         .contentShape(Rectangle())
-        #if os(tvOS)
-            .focusable()
-            .focused($isFocused)
-            .onPlayPauseCommand(perform: onTap)
-        #endif
-            .onTapGesture(perform: onTap)
+        .onTapGesture(perform: onTap)
     }
 }

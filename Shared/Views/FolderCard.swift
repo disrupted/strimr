@@ -8,10 +8,7 @@ struct FolderCard: View {
     let onTap: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
-    #if os(tvOS)
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @FocusState private var isFocused: Bool
-    #elseif os(macOS)
+    #if os(macOS)
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var isFocused = false
     #endif
@@ -58,7 +55,7 @@ struct FolderCard: View {
                     .foregroundStyle(.textTertiary)
             }
             .frame(width: resolvedWidth, height: resolvedHeight)
-            #if os(tvOS) || os(macOS)
+            #if os(macOS)
                 .cardFocusStyle(isFocused: isFocused)
             #endif
 
@@ -67,7 +64,7 @@ struct FolderCard: View {
                     .font(.cardTitle)
                     .foregroundStyle(.textPrimary)
                     .lineLimit(1)
-                #if os(tvOS) || os(macOS)
+                #if os(macOS)
                     // Follows the bottom edge of the focused artwork, as on media cards.
                     .offset(
                         y: isFocused && !reduceMotion
@@ -79,11 +76,7 @@ struct FolderCard: View {
             }
         }
         .frame(width: resolvedWidth, alignment: .leading)
-        #if os(tvOS)
-            .focusable()
-            .focused($isFocused)
-            .onPlayPauseCommand(perform: onTap)
-        #elseif os(macOS)
+        #if os(macOS)
             .contentShape(Rectangle())
             .onHover { isFocused = $0 }
         #endif

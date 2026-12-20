@@ -105,22 +105,18 @@ struct LibraryBrowseControlsView<Filters: View>: View {
             }
         }
         .modifier(BrowseControlStyle(isActive: filterCount > 0))
-        #if os(tvOS)
-            .taskPresentation(isPresented: $isFiltersPresented, style: .contextual, content: filters)
-        #else
-            // A popover rather than an inspector: an inspector inside a pushed destination resets the navigation
-            // stack on macOS. On iPhone the popover becomes a sheet.
-            .popover(isPresented: $isFiltersPresented, arrowEdge: .bottom) {
-                filters()
-                    .frame(minWidth: 340, idealWidth: 380, minHeight: 440, idealHeight: 520)
-                #if os(iOS)
-                    .presentationDetents([.medium, .large])
-                    .presentationCompactAdaptation(.sheet)
-                #endif
-            }
-        #endif
-            .accessibilityLabel(Text("library.browse.filters.title"))
-            .accessibilityValue(filterCount > 0 ? Text(verbatim: String(filterCount)) : Text(verbatim: ""))
+        // A popover rather than an inspector: an inspector inside a pushed destination resets the navigation
+        // stack on macOS. On iPhone the popover becomes a sheet.
+        .popover(isPresented: $isFiltersPresented, arrowEdge: .bottom) {
+            filters()
+                .frame(minWidth: 340, idealWidth: 380, minHeight: 440, idealHeight: 520)
+            #if os(iOS)
+                .presentationDetents([.medium, .large])
+                .presentationCompactAdaptation(.sheet)
+            #endif
+        }
+        .accessibilityLabel(Text("library.browse.filters.title"))
+        .accessibilityValue(filterCount > 0 ? Text(verbatim: String(filterCount)) : Text(verbatim: ""))
     }
 
     private var sortMenu: some View {
@@ -194,51 +190,34 @@ struct LibraryBrowseControlsView<Filters: View>: View {
     }
 
     private var summaryRow: some View {
-        #if os(tvOS)
-            // Plain text: removable chips would add a focus row between the controls and the grid.
-            Text(verbatim: summaryText)
-                .font(.facts)
-                .foregroundStyle(.textSecondary)
-                .lineLimit(1)
-                .padding(.horizontal, rowPadding.leading)
-        #else
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: LayoutMetrics.chipSpacing) {
-                    if let itemCount, itemCount > 0 {
-                        Text(String(localized: "library.browse.count.items \(itemCount)"))
-                            .font(.facts)
-                            .foregroundStyle(.textSecondary)
-                    }
-                    ForEach(activeFilters) { filter in
-                        Button(action: filter.remove) {
-                            HStack(spacing: 6) {
-                                Text(verbatim: filter.title)
-                                Image(systemName: "xmark")
-                                    .font(.caption2.weight(.bold))
-                            }
-                        }
-                        .buttonStyle(.chip(isSelected: true))
-                        .accessibilityLabel(Text("library.browse.filters.remove \(filter.title)"))
-                    }
-                    if canReset, !activeFilters.isEmpty {
-                        Button("library.browse.filters.reset", action: onReset)
-                            .buttonStyle(.plain)
-                            .font(.facts.weight(.semibold))
-                            .foregroundStyle(.textSecondary)
-                    }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: LayoutMetrics.chipSpacing) {
+                if let itemCount, itemCount > 0 {
+                    Text(String(localized: "library.browse.count.items \(itemCount)"))
+                        .font(.facts)
+                        .foregroundStyle(.textSecondary)
                 }
-                .padding(rowPadding)
+                ForEach(activeFilters) { filter in
+                    Button(action: filter.remove) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: filter.title)
+                            Image(systemName: "xmark")
+                                .font(.caption2.weight(.bold))
+                        }
+                    }
+                    .buttonStyle(.chip(isSelected: true))
+                    .accessibilityLabel(Text("library.browse.filters.remove \(filter.title)"))
+                }
+                if canReset, !activeFilters.isEmpty {
+                    Button("library.browse.filters.reset", action: onReset)
+                        .buttonStyle(.plain)
+                        .font(.facts.weight(.semibold))
+                        .foregroundStyle(.textSecondary)
+                }
             }
-            .mouseDragScrolling()
-        #endif
-    }
-
-    private var summaryText: String {
-        var parts = activeFilters.map(\.title)
-        if let itemCount, itemCount > 0 {
-            parts.append(String(localized: "library.browse.count.items \(itemCount)"))
+            .padding(rowPadding)
         }
-        return parts.joined(separator: " · ")
+        .mouseDragScrolling()
     }
 
     private var typeSelection: Binding<String> {
@@ -270,20 +249,12 @@ struct LibraryBrowseControlsView<Filters: View>: View {
     }
 
     private var summarySpacing: CGFloat {
-        #if os(tvOS)
-            8
-        #else
-            10
-        #endif
+        10
     }
 
     /// Room inside the row so focused controls are not clipped as they scale up.
     private var rowPadding: EdgeInsets {
-        #if os(tvOS)
-            EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
-        #else
-            EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2)
-        #endif
+        EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2)
     }
 }
 
@@ -293,25 +264,16 @@ private struct BrowseControlStyle: ViewModifier {
     var isFlexible = false
 
     func body(content: Content) -> some View {
-        #if os(tvOS)
-            // Bordered keeps the native focus lift; hierarchical styles invert once focused.
+        if isMenu {
             content
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .foregroundStyle(isActive ? HierarchicalShapeStyle.primary : .secondary)
+                .menuStyle(.button)
                 .menuIndicator(.hidden)
-        #else
-            if isMenu {
-                content
-                    .menuStyle(.button)
-                    .menuIndicator(.hidden)
-                    .buttonStyle(.chip(isSelected: isActive))
-                    .fixedSize(horizontal: !isFlexible, vertical: true)
-            } else {
-                content
-                    .buttonStyle(.chip(isSelected: isActive))
-                    .fixedSize()
-            }
-        #endif
+                .buttonStyle(.chip(isSelected: isActive))
+                .fixedSize(horizontal: !isFlexible, vertical: true)
+        } else {
+            content
+                .buttonStyle(.chip(isSelected: isActive))
+                .fixedSize()
+        }
     }
 }

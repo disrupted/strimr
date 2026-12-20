@@ -88,14 +88,6 @@ final class LibraryBrowseViewModel {
         !folderStack.isEmpty
     }
 
-    var folderPath: String {
-        folderStack.map(\.id).joined(separator: "/")
-    }
-
-    var showsCharacterColumn: Bool {
-        folderTree == nil && supportsSectionCharacters && sectionIndex?.isUsable == true
-    }
-
     var canShowFolderTree: Bool {
         advancedService != nil && controls.isFolderDisplayType
     }

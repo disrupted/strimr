@@ -5,11 +5,7 @@ struct FolderTreeView: View {
     let onSelectMedia: (MediaDisplayItem) -> Void
 
     private var indentWidth: CGFloat {
-        #if os(tvOS)
-            40
-        #else
-            20
-        #endif
+        20
     }
 
     var body: some View {
@@ -65,24 +61,12 @@ struct FolderTreeRow: View {
     let isLoading: Bool
     let onTap: () -> Void
 
-    #if os(tvOS)
-        @FocusState private var isFocused: Bool
-    #endif
-
     private var isHighlighted: Bool {
-        #if os(tvOS)
-            isFocused
-        #else
-            false
-        #endif
+        false
     }
 
     private var verticalPadding: CGFloat {
-        #if os(tvOS)
-            14
-        #else
-            10
-        #endif
+        10
     }
 
     var body: some View {
@@ -112,19 +96,12 @@ struct FolderTreeRow: View {
             .padding(.vertical, verticalPadding)
             .modifier(MediaListRowHighlight(isFocused: isHighlighted))
 
-            #if !os(tvOS)
-                Divider()
-            #endif
+            Divider()
         }
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.15), value: isExpanded)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        #if os(tvOS)
-            .focusable()
-            .focused($isFocused)
-            .onPlayPauseCommand(perform: onTap)
-        #endif
-            .onTapGesture(perform: onTap)
+        .onTapGesture(perform: onTap)
     }
 }
