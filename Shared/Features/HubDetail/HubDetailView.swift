@@ -5,14 +5,6 @@ struct HubDetailView: View {
     @State var viewModel: HubDetailViewModel
     let onSelectMedia: (MediaDisplayItem) -> Void
 
-    private var columnSpacing: CGFloat {
-        #if os(tvOS)
-            32
-        #else
-            12
-        #endif
-    }
-
     var body: some View {
         content
             .navigationTitle(viewModel.hub.title)
@@ -42,77 +34,44 @@ struct HubDetailView: View {
     }
 
     #if os(tvOS)
-        @ViewBuilder
         private var content: some View {
-            if UserDefaults.standard.bool(forKey: "swiftUICards") {
-                grid
-            } else {
-                CardGrid(
-                    items: viewModel.items,
-                    isLoading: viewModel.isLoading,
-                    onSelect: onSelectMedia,
-                    onItemAppeared: { item in
-                        Task { await viewModel.loadMoreIfNeeded(currentItem: item) }
-                    },
-                )
-            }
+            CardGrid(
+                items: viewModel.items,
+                isLoading: viewModel.isLoading,
+                onSelect: onSelectMedia,
+                onItemAppeared: { item in
+                    Task { await viewModel.loadMoreIfNeeded(currentItem: item) }
+                },
+            )
         }
     #else
         private var content: some View {
-            grid
+            ScrollView {
+                PosterGrid(spacing: 12, rowSpacing: 16) { cardWidth in
+                    if viewModel.isLoading, viewModel.items.isEmpty {
+                        PosterSkeletonCards(width: cardWidth, showsLabels: settingsManager.interface.showsCardLabels)
+                    }
+                    ForEach(viewModel.items, id: \.id) { item in
+                        PortraitMediaCard(
+                            media: item,
+                            width: cardWidth,
+                            showsLabels: settingsManager.interface.showsCardLabels,
+                        ) {
+                            onSelectMedia(item)
+                        }
+                        .task {
+                            await viewModel.loadMoreIfNeeded(currentItem: item)
+                        }
+                    }
+
+                    if viewModel.isLoadingMore {
+                        ProgressView()
+                            .frame(width: cardWidth)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
+            }
         }
     #endif
-
-    private var grid: some View {
-        ScrollView {
-            PosterGrid(spacing: columnSpacing, rowSpacing: gridSpacing) { cardWidth in
-                if viewModel.isLoading, viewModel.items.isEmpty {
-                    PosterSkeletonCards(width: cardWidth, showsLabels: settingsManager.interface.showsCardLabels)
-                }
-                ForEach(viewModel.items, id: \.id) { item in
-                    PortraitMediaCard(
-                        media: item,
-                        width: cardWidth,
-                        showsLabels: settingsManager.interface.showsCardLabels,
-                    ) {
-                        onSelectMedia(item)
-                    }
-                    .task {
-                        await viewModel.loadMoreIfNeeded(currentItem: item)
-                    }
-                }
-
-                if viewModel.isLoadingMore {
-                    ProgressView()
-                        .frame(width: cardWidth)
-                }
-            }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-        }
-    }
-
-    private var gridSpacing: CGFloat {
-        #if os(tvOS)
-            32
-        #else
-            16
-        #endif
-    }
-
-    private var horizontalPadding: CGFloat {
-        #if os(tvOS)
-            48
-        #else
-            16
-        #endif
-    }
-
-    private var verticalPadding: CGFloat {
-        #if os(tvOS)
-            48
-        #else
-            16
-        #endif
-    }
 }

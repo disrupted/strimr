@@ -67,19 +67,11 @@ struct HomeRowSectionView: View {
     }
 
     private var canOpenViewAll: Bool {
-        #if os(tvOS)
-            row.hub.canShowViewAll
-        #else
-            row.hub.canOpenDetail
-        #endif
+        row.hub.canOpenDetail
     }
 
     private var carouselViewAllAction: (() -> Void)? {
-        #if os(tvOS)
-            canOpenViewAll ? { onViewAll(row.hub) } : nil
-        #else
-            nil
-        #endif
+        nil
     }
 }
 

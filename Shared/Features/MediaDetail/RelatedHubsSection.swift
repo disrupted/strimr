@@ -3,13 +3,8 @@ import SwiftUI
 
 struct RelatedHubsSection: View {
     @Environment(MediaServices.self) private var mediaServices
-    #if os(tvOS)
-        @EnvironmentObject private var coordinator: MainCoordinator
-    #endif
     @Bindable var viewModel: MediaDetailViewModel
-    #if !os(tvOS)
-        @State private var selectedHub: Hub?
-    #endif
+    @State private var selectedHub: Hub?
     let onSelectMedia: (MediaDisplayItem) -> Void
 
     var body: some View {
@@ -24,26 +19,24 @@ struct RelatedHubsSection: View {
             .padding(.bottom, 32)
         }
         .textCase(nil)
-        #if !os(tvOS)
-            .sheet(item: $selectedHub) { hub in
-                NavigationStack {
-                    HubDetailView(
-                        viewModel: HubDetailViewModel(hub: hub, services: mediaServices),
-                        onSelectMedia: { media in
+        .sheet(item: $selectedHub) { hub in
+            NavigationStack {
+                HubDetailView(
+                    viewModel: HubDetailViewModel(hub: hub, services: mediaServices),
+                    onSelectMedia: { media in
+                        selectedHub = nil
+                        onSelectMedia(media)
+                    },
+                )
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("hub.close") {
                             selectedHub = nil
-                            onSelectMedia(media)
-                        },
-                    )
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("hub.close") {
-                                selectedHub = nil
-                            }
                         }
                     }
                 }
             }
-        #endif
+        }
     }
 
     @ViewBuilder
@@ -85,20 +78,12 @@ struct RelatedHubsSection: View {
     }
 
     private func headerViewAllAction(for hub: Hub) -> (() -> Void)? {
-        #if !os(tvOS)
-            guard hub.canOpenDetail else { return nil }
-            return { selectedHub = hub }
-        #else
-            return nil
-        #endif
+        guard hub.canOpenDetail else { return nil }
+        return { selectedHub = hub }
     }
 
     private func carouselViewAllAction(for hub: Hub) -> (() -> Void)? {
         guard hub.canShowViewAll else { return nil }
-        #if os(tvOS)
-            return { coordinator.showHubDetail(hub) }
-        #else
-            return nil
-        #endif
+        return nil
     }
 }
