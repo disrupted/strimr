@@ -117,34 +117,13 @@ struct ProfileAvatarView: View {
             }
     }
 
-    @ViewBuilder
     private var image: some View {
-        if choice.isLocal {
-            ProfileInitialsAvatar(initials: choice.initials, tint: choice.tint)
-        } else if let url = choice.avatarURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                placeholder
+        ProfileInitialsAvatar(initials: choice.initials, tint: choice.tint)
+            .overlay {
+                if !choice.isLocal, let url = choice.avatarURL {
+                    ProfilePhoto(url: url)
+                }
             }
-        } else {
-            placeholder
-        }
-    }
-
-    private var placeholder: some View {
-        LinearGradient(
-            colors: [choice.tint, choice.tint.opacity(0.55)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing,
-        )
-        .overlay {
-            Image(systemName: "person.fill")
-                .resizable()
-                .scaledToFit()
-                .foregroundStyle(.textPrimary)
-                .padding(size * 0.26)
-        }
     }
 
     private var childBadge: some View {
@@ -162,6 +141,46 @@ struct ProfileAvatarView: View {
             .foregroundStyle(.textPrimary)
             .frame(width: size * 0.26, height: size * 0.26)
             .glassSurface(in: Circle())
+    }
+}
+
+/// Fades in over the initials on its first load only, so stage changes don't flash a cached photo.
+private struct ProfilePhoto: View {
+    /// Plex's generated letter avatars are 80 px images, blurry next to the initials drawn in their place.
+    private static var letterAvatars: Set<URL> = []
+
+    let url: URL
+    @State private var isLoaded = false
+
+    private var isShown: Bool {
+        !Self.letterAvatars.contains(url) && (isLoaded || ArtworkResourceView.isCached(.url(url)))
+    }
+
+    var body: some View {
+        ZStack {
+            if isShown {
+                ArtworkResourceView(resource: .url(url))
+                    .transition(.opacity)
+            }
+        }
+        .task(id: url) {
+            guard !isShown, !Self.letterAvatars.contains(url) else { return }
+            if await Self.isLetterAvatar(url) {
+                Self.letterAvatars.insert(url)
+                return
+            }
+            await ArtworkResourceView.preload(.url(url))
+            guard ArtworkResourceView.isCached(.url(url)) else { return }
+            withAnimation(.easeOut(duration: 0.3)) { isLoaded = true }
+        }
+    }
+
+    private static func isLetterAvatar(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        guard let (_, response) = try? await URLSession.shared.data(for: request), let final = response.url
+        else { return false }
+        return final.host() == "plex.tv" && final.path().hasPrefix("/avatars/")
     }
 }
 

@@ -28,6 +28,15 @@ struct ArtworkResourceView: View {
         _ = await image(for: resource)
     }
 
+    static func isCached(_ resource: ArtworkResource) -> Bool {
+        switch resource {
+        case let .url(url):
+            RemoteArtworkImage.cache.object(forKey: ArtworkCacheKey(source: url as NSURL, pixelSize: nil)) != nil
+        case let .data(data):
+            DataArtworkImage.cache.object(forKey: ArtworkCacheKey(source: data as NSData, pixelSize: nil)) != nil
+        }
+    }
+
     /// The decoded artwork, for callers that lay it out themselves; nil when it cannot be loaded.
     static func image(for resource: ArtworkResource) async -> Image? {
         await platformImage(for: resource).map(Image.init(platformImage:))
@@ -61,7 +70,7 @@ private extension Image {
 
 private struct DataArtworkImage: View {
     /// `NSData` hashes only its first bytes and compares contents on collision, so lookups stay cheap.
-    private static let cache: NSCache<ArtworkCacheKey, PlatformImage> = {
+    fileprivate static let cache: NSCache<ArtworkCacheKey, PlatformImage> = {
         let cache = NSCache<ArtworkCacheKey, PlatformImage>()
         cache.totalCostLimit = 256 * 1024 * 1024
         return cache
@@ -129,7 +138,7 @@ private struct DataArtworkImage: View {
 /// Replaces `AsyncImage`, which stays stuck on `.failure` when its load is cancelled (view rebuilt or hidden
 /// mid-load, e.g. a hub refreshed behind the player) and never retries.
 private struct RemoteArtworkImage: View {
-    private static let cache: NSCache<ArtworkCacheKey, PlatformImage> = {
+    fileprivate static let cache: NSCache<ArtworkCacheKey, PlatformImage> = {
         let cache = NSCache<ArtworkCacheKey, PlatformImage>()
         cache.totalCostLimit = 256 * 1024 * 1024
         return cache
