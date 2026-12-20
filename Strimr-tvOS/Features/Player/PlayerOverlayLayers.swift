@@ -142,8 +142,6 @@ struct PlayerPromptLayer: View {
                 isPresented: $chrome.isShowingLiveChannels,
                 onSelectChannel: { session.switchLiveChannel(to: $0) },
             )
-
-            adjustmentBar
         }
         .animation(Motion.animation(Motion.controls, reduceMotion: reduceMotion), value: chrome.pauseScreen.isPresented)
         .animation(Motion.animation(Motion.controls, reduceMotion: reduceMotion), value: chrome.controlsVisible)
@@ -175,39 +173,5 @@ struct PlayerPromptLayer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         .allowsHitTesting(false)
-    }
-
-    @ViewBuilder
-    private var adjustmentBar: some View {
-        let alignment = PlayerOffsetBar.alignment(for: chrome.settings.subtitleVerticalPosition)
-        switch chrome.adjustmentBar {
-        case let .offset(kind):
-            let inset: CGFloat = alignment == .top || !chrome.controlsVisible
-                ? 40
-                : PlayerControlsMetrics.adjustmentBarBottomInset
-            PlayerOffsetBar(
-                controller: chrome.playerController,
-                kind: kind,
-                burnsSubtitles: viewModel.burnsSubtitles,
-                onDone: chrome.closeAdjustmentBar,
-            )
-            .focusSection()
-            .padding(alignment == .top ? .top : .bottom, inset)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-            .transition(.opacity)
-        case .zoom:
-            PlayerZoomBar(
-                controller: chrome.playerController,
-                fillScale: chrome.videoFillScale,
-                resetZoom: VideoZoom(chrome.settings.videoScaleMode),
-                onDone: chrome.closeAdjustmentBar,
-            )
-            .focusSection()
-            .padding(alignment == .top ? .top : .bottom, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-            .transition(.opacity)
-        case nil:
-            EmptyView()
-        }
     }
 }

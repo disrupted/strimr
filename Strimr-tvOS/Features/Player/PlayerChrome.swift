@@ -674,6 +674,22 @@ final class PlayerChrome: ChangeObserving {
         }
     }
 
+    /// Audio writes the device-wide preference, subtitles stay in the session.
+    func setPlaybackOffset(_ kind: PlaybackOffsetKind, milliseconds: Int) {
+        switch kind {
+        case .audio:
+            playerController.setAudioDelay(milliseconds: milliseconds)
+            settingsManager.setAudioDelayMilliseconds(playerController.audioDelayMilliseconds)
+        case .subtitles:
+            playerController.setSubtitleDelay(milliseconds: milliseconds)
+        }
+    }
+
+    /// Kept for the session until the zoom bar closes, which saves fit or fill as the preference.
+    func previewVideoZoom(_ zoom: VideoZoom) {
+        animated(Motion.focus) { playerController.setVideoZoom(zoom) }
+    }
+
     func closeAdjustmentBar() {
         if case .offset = adjustmentBar {
             playerController.commitAudioDelay()

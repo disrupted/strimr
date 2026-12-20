@@ -24,6 +24,9 @@ final class PlayerViewController: UIViewController, DismissReporting {
     private var presentedAlert: PresentedAlert?
     private var subtitleSearch: UIViewController?
     private var appearancePanel: PanelController?
+    private var adjustmentBar: PlayerAdjustmentBarController?
+    private var adjustmentBarTop: NSLayoutConstraint?
+    private var adjustmentBarBottom: NSLayoutConstraint?
     private var hiddenTouchHandled = false
     private var pressedDuringTouch = false
     private let tapRecognizer = UITapGestureRecognizer()
@@ -215,6 +218,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
             }
         }
 
+        updateAdjustmentBar()
         updateAlert()
         updateSubtitleSearch()
         updateAppearancePanel()
@@ -243,7 +247,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
         case .controls: [controls]
         case .skip: [skipButton]
         case .anchor: [focusAnchor]
-        case .prompt: [promptLayer]
+        case .prompt: [adjustmentBar.flatMap { $0.bar == chrome.adjustmentBar ? $0 : nil } ?? promptLayer]
         }
     }
 
@@ -535,6 +539,68 @@ final class PlayerViewController: UIViewController, DismissReporting {
     private func alertDidClose() {
         presentedAlert = nil
         chrome.session.alert = nil
+    }
+
+    // MARK: Adjustment bar
+
+    private func updateAdjustmentBar() {
+        let wanted = chrome.adjustmentBar
+        if let current = adjustmentBar, current.bar != wanted {
+            adjustmentBar = nil
+            adjustmentBarTop = nil
+            adjustmentBarBottom = nil
+            current.willMove(toParent: nil)
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) {
+                current.view.alpha = 0
+            } completion: { _ in
+                current.view.removeFromSuperview()
+                current.removeFromParent()
+            }
+        }
+        if let wanted, adjustmentBar == nil {
+            let bar = PlayerAdjustmentBarController(chrome: chrome, bar: wanted)
+            addChild(bar)
+            bar.view.translatesAutoresizingMaskIntoConstraints = false
+            bar.view.alpha = 0
+            view.addSubview(bar.view)
+            bar.view.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true
+            adjustmentBarTop = bar.view.topAnchor.constraint(equalTo: view.topAnchor)
+            adjustmentBarBottom = bar.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            bar.didMove(toParent: self)
+            adjustmentBar = bar
+            layoutAdjustmentBar()
+            view.layoutIfNeeded()
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) {
+                bar.view.alpha = 1
+            }
+            return
+        }
+        guard adjustmentBar != nil,
+              adjustmentBarTop?.constant != adjustmentBarInset || adjustmentBarTop?.isActive != isAdjustmentBarAtTop
+        else { return }
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) {
+            self.layoutAdjustmentBar()
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    /// At the top so the bar doesn't cover subtitles, unless they're drawn at the top.
+    private func layoutAdjustmentBar() {
+        guard let adjustmentBarTop, let adjustmentBarBottom else { return }
+        let atTop = isAdjustmentBarAtTop
+        adjustmentBarTop.constant = adjustmentBarInset
+        adjustmentBarBottom.constant = -adjustmentBarInset
+        adjustmentBarTop.isActive = atTop
+        adjustmentBarBottom.isActive = !atTop
+    }
+
+    private var isAdjustmentBarAtTop: Bool {
+        chrome.settings.subtitleVerticalPosition != .top
+    }
+
+    private var adjustmentBarInset: CGFloat {
+        let isAboveControls = !isAdjustmentBarAtTop && chrome.controlsVisible && adjustmentBar?.bar != .zoom
+        return isAboveControls ? PlayerControlsMetrics.adjustmentBarBottomInset : 40
     }
 
     // MARK: Subtitle search
