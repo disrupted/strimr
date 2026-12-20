@@ -87,6 +87,7 @@ struct ProfileSwitcherView: View {
                 }
             }
             .padding(48)
+            .frame(maxWidth: .infinity, alignment: .trailing)
             .focusSection()
         }
         .transition(.opacity)
