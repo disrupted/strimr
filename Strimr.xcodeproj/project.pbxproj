@@ -89,6 +89,7 @@
 		E9C449F82EF322DE00D2895B /* Exceptions for "Shared" folder in "Strimr-tvOS" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Features/Artwork/ArtworkPickerView.swift,
 				Features/Downloads/DownloadActivity.swift,
 				Features/Downloads/DownloadItemMenuItems.swift,
 				Features/Downloads/DownloadManager.swift,
@@ -118,12 +119,14 @@
 				Features/LiveTV/Recordings/DVRRuleEditView.swift,
 				Features/LiveTV/Recordings/LiveTVRecordingsView.swift,
 				Features/LiveTV/WhatsOn/LiveTVHeroView.swift,
+				Features/Match/MatchSearchView.swift,
 				Features/MediaDetail/CastSection.swift,
 				Features/MediaDetail/DetailFactsSection.swift,
 				Features/MediaDetail/DetailHeroTitle.swift,
 				Features/MediaDetail/DetailPlaybackCard.swift,
 				Features/MediaDetail/DetailRoundActionLabel.swift,
 				Features/MediaDetail/ExtrasSection.swift,
+				Features/MediaDetail/MediaDeletionView.swift,
 				Features/MediaDetail/MediaDetailTrackSelectionView.swift,
 				Features/MediaDetail/OtherEditionsButton.swift,
 				Features/MediaDetail/PlayProgressIcon.swift,
@@ -156,6 +159,7 @@
 				Features/Settings/SettingsRowDescription.swift,
 				Features/Settings/SettingsSubtitlesView.swift,
 				Features/Settings/SettingsView.swift,
+				Features/SubtitleSearch/SubtitleSearchView.swift,
 				Library/Player/PictureInPictureCoordinator.swift,
 				Offline/Artwork/CachedArtworkService.swift,
 				Offline/OfflineCoordinator.swift,

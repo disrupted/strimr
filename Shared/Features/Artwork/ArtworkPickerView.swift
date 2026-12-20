@@ -68,9 +68,6 @@ struct ArtworkPickerView: View {
             .padding(.vertical, 8)
         }
         .scrollIndicators(.hidden)
-        #if os(tvOS)
-            .focusSection()
-        #endif
     }
 
     @ViewBuilder
@@ -113,25 +110,12 @@ struct ArtworkPickerView: View {
                 .padding(.horizontal, horizontalMargin)
                 .padding(.vertical, gridVerticalPadding)
             }
-            #if os(tvOS)
-            // tvOS modals let scroll views overflow so focused tiles can grow; the grid must still not scroll over
-            // the kind picker and the title above it.
-            .mask {
-                Rectangle()
-                    .padding(.horizontal, -40)
-            }
-            .focusSection()
-            #endif
         }
     }
 
     /// Leaves room for the focus lift of the first and last rows, which the tvOS mask would cut.
     private var gridVerticalPadding: CGFloat {
-        #if os(tvOS)
-            28
-        #else
-            12
-        #endif
+        12
     }
 
     @ViewBuilder
@@ -195,26 +179,16 @@ struct ArtworkPickerView: View {
     #endif
 
     private var horizontalMargin: CGFloat {
-        #if os(tvOS)
-            24
-        #else
-            LayoutMetrics.pageMargin
-        #endif
+        LayoutMetrics.pageMargin
     }
 
     private var tileSpacing: CGFloat {
-        #if os(tvOS)
-            32
-        #else
-            16
-        #endif
+        16
     }
 
     private var tileWidth: CGFloat {
         let posterWidth: CGFloat
-        #if os(tvOS)
-            posterWidth = 170
-        #elseif os(macOS)
+        #if os(macOS)
             posterWidth = 140
         #else
             posterWidth = 104
@@ -236,11 +210,7 @@ private struct ArtworkOptionTile: View {
     private let shape = RoundedRectangle(cornerRadius: LayoutMetrics.cardCornerRadius, style: .continuous)
 
     private var selectionLineWidth: CGFloat {
-        #if os(tvOS)
-            4
-        #else
-            3
-        #endif
+        3
     }
 
     var body: some View {

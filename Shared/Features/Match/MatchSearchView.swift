@@ -17,14 +17,12 @@ struct MatchSearchView: View {
                     appliedContent
                 } else {
                     searchContent
-                    #if !os(tvOS)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("common.actions.cancel") { dismiss() }
                                     .disabled(isApplying)
                             }
                         }
-                    #endif
                 }
             }
             .taskModalTitle(verbatim: title)
@@ -41,13 +39,10 @@ struct MatchSearchView: View {
         #endif
         // The server would still apply the match after the screen closed.
         .interactiveDismissDisabled(isApplying)
-        #if os(tvOS)
-            .onExitCommand(perform: isApplying ? {} : nil)
-        #endif
-            .task {
-                guard !viewModel.hasSearched else { return }
-                await viewModel.search()
-            }
+        .task {
+            guard !viewModel.hasSearched else { return }
+            await viewModel.search()
+        }
     }
 
     private var isApplying: Bool {
@@ -72,32 +67,12 @@ struct MatchSearchView: View {
     }
 
     private var searchContent: some View {
-        #if os(tvOS)
-            HStack(alignment: .top, spacing: 40) {
-                VStack(alignment: .leading, spacing: 28) {
-                    searchFields
-                }
-                .padding(24)
-                .frame(width: 500)
-                .focusSection()
-                Divider()
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        results
-                    }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .focusSection()
+        List {
+            Section {
+                searchFields
             }
-        #else
-            List {
-                Section {
-                    searchFields
-                }
-                results
-            }
-        #endif
+            results
+        }
     }
 
     @ViewBuilder
@@ -105,7 +80,7 @@ struct MatchSearchView: View {
         TextField("media.match.titleField", text: $viewModel.title)
             .onSubmit(search)
         TextField("media.match.yearField", text: $viewModel.year)
-        #if os(iOS) || os(tvOS)
+        #if os(iOS)
             .keyboardType(.numberPad)
         #endif
             .onSubmit(search)
@@ -165,11 +140,7 @@ private struct MatchCandidateRow: View {
     let isApplying: Bool
 
     private var posterWidth: CGFloat {
-        #if os(tvOS)
-            80
-        #else
-            48
-        #endif
+        48
     }
 
     var body: some View {
@@ -216,32 +187,49 @@ private struct MatchCandidateRow: View {
     /// List buttons draw their label in the tint, and focused tvOS buttons turn white, where only hierarchical
     /// styles stay legible.
     private var primaryStyle: AnyShapeStyle {
-        #if os(tvOS)
-            AnyShapeStyle(.primary)
-        #else
-            AnyShapeStyle(Color.textPrimary)
-        #endif
+        AnyShapeStyle(Color.textPrimary)
     }
 
     private var secondaryStyle: AnyShapeStyle {
-        #if os(tvOS)
-            AnyShapeStyle(.secondary)
-        #else
-            AnyShapeStyle(Color.textSecondary)
-        #endif
+        AnyShapeStyle(Color.textSecondary)
     }
 
     private var accentStyle: AnyShapeStyle {
-        #if os(tvOS)
-            AnyShapeStyle(.secondary)
-        #else
-            AnyShapeStyle(Color.selectionAccent)
-        #endif
+        AnyShapeStyle(Color.selectionAccent)
     }
 
     private var detail: String? {
         let parts = [candidate.year.map(String.init), candidate.provider.map(MetadataProviderName.displayName)]
             .compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " • ")
+    }
+}
+
+/// The match search, then the artwork picker in the same presentation when the user wants a new poster for the new
+/// match: presenting it once the search closed could fail when the view that opened the search is gone.
+struct MatchSearchFlow: View {
+    let search: MatchSearchViewModel
+    let title: String
+    let makeArtworkPicker: (() -> ArtworkPickerViewModel?)?
+    /// Runs after the match or the artwork changed.
+    let onChange: () -> Void
+    @State private var artworkPicker: ArtworkPickerViewModel?
+
+    var body: some View {
+        if let artworkPicker {
+            ArtworkPickerView(viewModel: artworkPicker)
+                .onChange(of: artworkPicker.changeCount) { onChange() }
+        } else {
+            MatchSearchView(
+                viewModel: search,
+                title: title,
+                onChoosePoster: makeArtworkPicker.map { make in { artworkPicker = make() } },
+            )
+            .onChange(of: search.appliedCandidate) {
+                if search.appliedCandidate != nil {
+                    onChange()
+                }
+            }
+        }
     }
 }

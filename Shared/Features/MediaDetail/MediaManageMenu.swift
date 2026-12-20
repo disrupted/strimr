@@ -322,32 +322,3 @@ private struct MediaManagePresentation: ViewModifier {
         onEdited?()
     }
 }
-
-/// The match search, then the artwork picker in the same presentation when the user wants a new poster for the new
-/// match: presenting it once the search closed could fail when the view that opened the search is gone.
-private struct MatchSearchFlow: View {
-    let search: MatchSearchViewModel
-    let title: String
-    let makeArtworkPicker: (() -> ArtworkPickerViewModel?)?
-    /// Runs after the match or the artwork changed.
-    let onChange: () -> Void
-    @State private var artworkPicker: ArtworkPickerViewModel?
-
-    var body: some View {
-        if let artworkPicker {
-            ArtworkPickerView(viewModel: artworkPicker)
-                .onChange(of: artworkPicker.changeCount) { onChange() }
-        } else {
-            MatchSearchView(
-                viewModel: search,
-                title: title,
-                onChoosePoster: makeArtworkPicker.map { make in { artworkPicker = make() } },
-            )
-            .onChange(of: search.appliedCandidate) {
-                if search.appliedCandidate != nil {
-                    onChange()
-                }
-            }
-        }
-    }
-}
