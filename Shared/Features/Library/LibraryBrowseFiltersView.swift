@@ -72,11 +72,7 @@ struct LibraryBrowseFiltersView: View {
     }
 
     private static var leadsWithReset: Bool {
-        #if os(tvOS)
-            true
-        #else
-            false
-        #endif
+        false
     }
 
     private var resetSection: some View {
@@ -123,12 +119,7 @@ struct LibraryBrowseFiltersView: View {
 
     @ViewBuilder
     private var jellyfinRows: some View {
-        #if os(tvOS)
-            // A form picker opens an empty page in the tvOS panel, so the choices get the same list as the others.
-            jellyfinOptionsLink(.watchStatus)
-        #else
-            watchStatusPicker
-        #endif
+        watchStatusPicker
 
         ForEach([LibraryBrowseControlsViewModel.JellyfinFilter.inProgress, .favorites]) { filter in
             Toggle(
@@ -279,15 +270,11 @@ private struct OptionsSearch: ViewModifier {
     @Binding var text: String
 
     func body(content: Content) -> some View {
-        #if os(tvOS)
+        if isEnabled {
+            content.searchable(text: $text, prompt: Text("library.browse.filters.search"))
+        } else {
             content
-        #else
-            if isEnabled {
-                content.searchable(text: $text, prompt: Text("library.browse.filters.search"))
-            } else {
-                content
-            }
-        #endif
+        }
     }
 }
 
@@ -341,9 +328,7 @@ private struct FilterOptionRow: View {
             }
             .contentShape(Rectangle())
         }
-        #if !os(tvOS)
         .buttonStyle(.plain)
-        #endif
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -352,11 +337,6 @@ private extension View {
     /// The navigation stack clips its pages, so on tvOS the list sits a little inside it, unclipped, leaving room
     /// for focused rows to grow.
     func focusRoom() -> some View {
-        #if os(tvOS)
-            scrollClipDisabled()
-                .padding(.horizontal, 12)
-        #else
-            self
-        #endif
+        self
     }
 }

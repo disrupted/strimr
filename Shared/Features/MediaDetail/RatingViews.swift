@@ -50,38 +50,38 @@ extension UserRating {
     }
 }
 
-struct RatingStarsView: View {
-    /// Half stars, 0 when unrated.
-    let value: Int
-    let starSize: CGFloat
-    let spacing: CGFloat
+#if !os(tvOS)
+    struct RatingStarsView: View {
+        /// Half stars, 0 when unrated.
+        let value: Int
+        let starSize: CGFloat
+        let spacing: CGFloat
 
-    var body: some View {
-        HStack(spacing: spacing) {
-            ForEach(0 ..< RatingStarsLayout.starCount, id: \.self) { index in
-                star(RatingStarsLayout.fill(ofStar: index, value: value))
-                    .font(.system(size: starSize * 0.9, weight: .semibold))
-                    .frame(width: starSize, height: starSize)
+        var body: some View {
+            HStack(spacing: spacing) {
+                ForEach(0 ..< RatingStarsLayout.starCount, id: \.self) { index in
+                    star(RatingStarsLayout.fill(ofStar: index, value: value))
+                        .font(.system(size: starSize * 0.9, weight: .semibold))
+                        .frame(width: starSize, height: starSize)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+
+        @ViewBuilder
+        private func star(_ fill: RatingStarsLayout.Fill) -> some View {
+            let image = Image(systemName: fill.systemImage)
+            switch fill {
+            case .empty:
+                image.foregroundStyle(.textTertiary)
+            case .half:
+                image.foregroundStyle(.selectionAccent, .textTertiary)
+            case .full:
+                image.foregroundStyle(.selectionAccent)
             }
         }
-        .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private func star(_ fill: RatingStarsLayout.Fill) -> some View {
-        let image = Image(systemName: fill.systemImage)
-        switch fill {
-        case .empty:
-            image.foregroundStyle(.textTertiary)
-        case .half:
-            image.foregroundStyle(.selectionAccent, .textTertiary)
-        case .full:
-            image.foregroundStyle(.selectionAccent)
-        }
-    }
-}
-
-#if !os(tvOS)
     /// Five stars set by tapping or dragging across them, adjustable by half a star with VoiceOver.
     struct RatingControl: View {
         let value: Int

@@ -102,6 +102,7 @@
 				Features/Home/HomeView.swift,
 				Features/Library/FolderTreeView.swift,
 				Features/Library/LibraryBrowseControlsView.swift,
+				Features/Library/LibraryBrowseFiltersView.swift,
 				Features/Library/LibraryBrowseView.swift,
 				Features/Library/LibraryBrowseViewModel.swift,
 				Features/Library/LibraryCollectionsViewModel.swift,
