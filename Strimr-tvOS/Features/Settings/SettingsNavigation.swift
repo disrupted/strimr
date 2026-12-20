@@ -57,6 +57,14 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         }
     }
 
+    static let groups: [[SettingsCategory]] = [
+        [.parental, .accounts, .profiles],
+        [.playback, .player, .audio, .subtitles],
+        [.appearance, .homeNavigation],
+        [.accountPreferences, .integrations],
+        [.privacy, .about],
+    ]
+
     var id: String {
         rawValue
     }

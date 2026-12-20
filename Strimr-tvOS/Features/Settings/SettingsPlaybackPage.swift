@@ -30,7 +30,7 @@ extension SettingsPages {
                     .picker(
                         "quality",
                         title: String(localized: "settings.playback.quality"),
-                        subtitle: String(localized: "settings.playback.quality.footer"),
+                        footnote: String(localized: "settings.playback.quality.footer"),
                         selection: viewModel.qualityPresetBinding,
                         options: Array(TranscodeQualityPreset.displayOrder),
                         optionTitle: \.title,
@@ -38,7 +38,7 @@ extension SettingsPages {
                     .picker(
                         "readAhead",
                         title: String(localized: "settings.playback.readAhead"),
-                        subtitle: String(localized: "settings.playback.readAhead.footer"),
+                        footnote: String(localized: "settings.playback.readAhead.footer"),
                         selection: viewModel.readAheadBinding,
                         options: PlaybackReadAhead.allCases,
                         optionTitle: \.title,
@@ -46,7 +46,7 @@ extension SettingsPages {
                     hasLiveTV ? .toggle(
                         "transcodeLiveTV",
                         title: String(localized: "settings.playback.transcodeLiveTV"),
-                        subtitle: String(localized: "settings.playback.transcodeLiveTV.footer"),
+                        footnote: String(localized: "settings.playback.transcodeLiveTV.footer"),
                         isOn: viewModel.transcodeLiveTVBinding,
                     ) : nil,
                 ]),
@@ -95,7 +95,7 @@ extension SettingsPages {
                     hasLiveTV ? .toggle(
                         "autoSkipCommercials",
                         title: String(localized: "settings.playback.autoSkipCommercials"),
-                        subtitle: String(localized: "settings.playback.autoSkipCommercials.footer"),
+                        footnote: String(localized: "settings.playback.autoSkipCommercials.footer"),
                         isOn: viewModel.autoSkipCommercialsBinding,
                     ) : nil,
                 ]),

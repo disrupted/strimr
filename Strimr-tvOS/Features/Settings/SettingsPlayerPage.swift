@@ -48,13 +48,13 @@ extension SettingsPages {
                     .toggle(
                         "scrubThumbnails",
                         title: String(localized: "settings.playback.scrubThumbnails"),
-                        subtitle: String(localized: "settings.playback.scrubThumbnails.description"),
+                        footnote: String(localized: "settings.playback.scrubThumbnails.description"),
                         isOn: viewModel.showScrubThumbnailPreviewsBinding,
                     ),
                     SettingsRow.toggle(
                         "generateScrubThumbnails",
                         title: String(localized: "settings.playback.generateMissingScrubThumbnails"),
-                        subtitle: String(localized: "settings.playback.generateMissingScrubThumbnails.description"),
+                        footnote: String(localized: "settings.playback.generateMissingScrubThumbnails.description"),
                         isOn: viewModel.generateMissingScrubThumbnailPreviewsBinding,
                     )
                     .disabled(!viewModel.showsScrubThumbnailPreviews),
@@ -68,7 +68,7 @@ extension SettingsPages {
                     .toggle(
                         "infoWhenPaused",
                         title: String(localized: "settings.playback.showInfoWhenPaused"),
-                        subtitle: String(localized: "settings.playback.showInfoWhenPaused.description"),
+                        footnote: String(localized: "settings.playback.showInfoWhenPaused.description"),
                         isOn: viewModel.showInfoWhenPausedBinding,
                     ),
                 ]),

@@ -109,6 +109,7 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
         super.viewDidLoad()
         view.backgroundColor = .clear
         setViewController(sidebar, for: .primary)
+        sidebar.navigationController?.isNavigationBarHidden = true
         let back = UITapGestureRecognizer(target: self, action: #selector(returnToSidebar))
         back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
         back.delegate = self
@@ -156,6 +157,7 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
         self.category = category
         let stack = stacks[category] ?? {
             let stack = UINavigationController(rootViewController: rootController(for: category))
+            stack.isNavigationBarHidden = true
             stacks[category] = stack
             return stack
         }()
@@ -201,36 +203,86 @@ enum SettingsListLayout {
     /// Half the gutter between the columns, on each side of it: a focused row grows past its bounds.
     static let columnSpacing: CGFloat = 40
 
-    /// Below the navigation bar: in a split view column the bar does not scroll away, and rows would pass under its
-    /// title.
+    /// Replaces the navigation bar title, which sits centered over each column, away from its rows.
+    @discardableResult
     static func install(
-        _ collectionView: UICollectionView,
+        _ scrollView: UIScrollView,
         in controller: UIViewController,
         column: UISplitViewController.Column,
-    ) {
-        collectionView.translatesAutoresizingMaskIntoConstraints = false
-        collectionView.contentInsetAdjustmentBehavior = .never
-        collectionView.clipsToBounds = false
-        let clip = UIView()
-        clip.clipsToBounds = true
+    ) -> UILabel {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.clipsToBounds = false
+        let title = UILabel()
+        title.text = controller.title
+        title.font = .systemFont(ofSize: 48, weight: .bold)
+        title.textColor = .label
+        title.translatesAutoresizingMaskIntoConstraints = false
+        let clip = FadingClipView(scrollView: scrollView)
         clip.translatesAutoresizingMaskIntoConstraints = false
-        clip.addSubview(collectionView)
+        clip.addSubview(scrollView)
+        controller.view.addSubview(title)
         controller.view.addSubview(clip)
         let guide = controller.view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            clip.topAnchor.constraint(equalTo: guide.topAnchor),
+            title.topAnchor.constraint(equalTo: guide.topAnchor, constant: 24),
+            title.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor, constant: 30),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: scrollView.trailingAnchor),
+            clip.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 24),
             clip.bottomAnchor.constraint(equalTo: controller.view.bottomAnchor),
             clip.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),
             clip.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
-            collectionView.topAnchor.constraint(equalTo: clip.topAnchor),
-            collectionView.bottomAnchor.constraint(equalTo: clip.bottomAnchor),
-            collectionView.leadingAnchor.constraint(
+            scrollView.topAnchor.constraint(equalTo: clip.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: clip.bottomAnchor),
+            scrollView.leadingAnchor.constraint(
                 equalTo: guide.leadingAnchor, constant: column == .secondary ? columnSpacing : 0,
             ),
-            collectionView.trailingAnchor.constraint(
+            scrollView.trailingAnchor.constraint(
                 equalTo: guide.trailingAnchor, constant: column == .primary ? -columnSpacing : 0,
             ),
         ])
+        return title
+    }
+}
+
+private final class FadingClipView: UIView {
+    private static let fadeHeight: CGFloat = 80
+    private let fade = CAGradientLayer()
+    private var offset: NSKeyValueObservation?
+    private var fadesTop = false
+
+    init(scrollView: UIScrollView) {
+        super.init(frame: .zero)
+        clipsToBounds = true
+        layer.mask = fade
+        offset = scrollView.observe(\.contentOffset) { [weak self] scrollView, _ in
+            MainActor.assumeIsolated {
+                let fadesTop = scrollView.contentOffset.y + scrollView.adjustedContentInset.top > 1
+                guard let self, fadesTop != self.fadesTop else { return }
+                self.fadesTop = fadesTop
+                self.updateFade()
+            }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateFade()
+    }
+
+    private func updateFade() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        let edge = NSNumber(value: Double(Self.fadeHeight / max(bounds.height, Self.fadeHeight * 2)))
+        fade.colors = [fadesTop ? UIColor.clear : .black, .black, .black, .clear].map(\.cgColor)
+        fade.locations = [0, edge, NSNumber(value: 1 - edge.doubleValue), 1]
+        CATransaction.commit()
     }
 }
 
@@ -242,6 +294,7 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
     private(set) var categories: [SettingsCategory] = []
     private var selected: SettingsCategory?
     private var footer: String?
+    private var sectionCount = 0
 
     init(context: SettingsContext, onSelect: @escaping (SettingsCategory) -> Void) {
         self.context = context
@@ -275,8 +328,13 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
         footer = session.profiles.count > 1
             ? session.activeProfile.map { String(localized: "settings.profileScope.footer \($0.name)") } : nil
         var snapshot = NSDiffableDataSourceSnapshot<Int, SettingsCategory>()
-        snapshot.appendSections([0])
-        snapshot.appendItems(categories)
+        for (index, group) in SettingsCategory.groups.enumerated() {
+            let items = group.filter(categories.contains)
+            guard !items.isEmpty else { continue }
+            snapshot.appendSections([index])
+            snapshot.appendItems(items, toSection: index)
+        }
+        sectionCount = snapshot.numberOfSections
         dataSource.apply(snapshot, animatingDifferences: false)
         if let selected, !categories.contains(selected), let first = categories.first {
             select(first)
@@ -316,11 +374,14 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
     }
 
     private func makeCollectionView() -> UICollectionView {
-        let layout = UICollectionViewCompositionalLayout { [weak self] _, environment in
+        let layout = UICollectionViewCompositionalLayout { [weak self] index, environment in
             var configuration = UICollectionLayoutListConfiguration(appearance: .grouped)
             configuration.backgroundColor = .clear
-            configuration.footerMode = self?.footer == nil ? .none : .supplementary
-            return .list(using: configuration, layoutEnvironment: environment)
+            let isLast = index == (self?.sectionCount ?? 0) - 1
+            configuration.footerMode = self?.footer == nil || !isLast ? .none : .supplementary
+            let section = NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
+            section.contentInsets.top += index == 0 ? 0 : 32
+            return section
         }
         let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collectionView.backgroundColor = .clear

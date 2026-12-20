@@ -84,7 +84,7 @@ extension SettingsPages {
                 .toggle(
                     "selectsAudioByLanguage",
                     title: String(localized: "settings.accountPreferences.selectsAudioByLanguage"),
-                    subtitle: String(localized: "settings.accountPreferences.selectsAudioByLanguage.footer"),
+                    footnote: String(localized: "settings.accountPreferences.selectsAudioByLanguage.footer"),
                     isOn: viewModel.selectsAudioByLanguage,
                 ),
             ]),

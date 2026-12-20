@@ -11,19 +11,19 @@ extension SettingsPages {
                     .toggle(
                         "lossless",
                         title: String(localized: "settings.playback.losslessAudio"),
-                        subtitle: String(localized: "settings.playback.losslessAudio.footer"),
+                        footnote: String(localized: "settings.playback.losslessAudio.footer"),
                         isOn: viewModel.losslessAudioBinding,
                     ),
                     viewModel.isSpatialAudioAvailable ? .toggle(
                         "spatial",
                         title: String(localized: "settings.playback.spatialAudio"),
-                        subtitle: String(localized: "settings.playback.spatialAudio.footer"),
+                        footnote: String(localized: "settings.playback.spatialAudio.footer"),
                         isOn: viewModel.spatialAudioBinding,
                     ) : nil,
                     .toggle(
                         "rememberTracks",
                         title: String(localized: "settings.playback.rememberTrackSelections"),
-                        subtitle: String(localized: "settings.playback.rememberTrackSelections.footer"),
+                        footnote: String(localized: "settings.playback.rememberTrackSelections.footer"),
                         isOn: viewModel.rememberTrackSelectionsBinding,
                     ),
                 ]),
@@ -35,13 +35,13 @@ extension SettingsPages {
                         .toggle(
                             "nightMode",
                             title: String(localized: "settings.playback.nightMode"),
-                            subtitle: String(localized: "settings.playback.nightMode.footer"),
+                            footnote: String(localized: "settings.playback.nightMode.footer"),
                             isOn: viewModel.nightModeBinding,
                         ),
                         .picker(
                             "dialogueBoost",
                             title: String(localized: "settings.playback.dialogueBoost"),
-                            subtitle: String(localized: "settings.playback.dialogueBoost.footer"),
+                            footnote: String(localized: "settings.playback.dialogueBoost.footer"),
                             selection: viewModel.dialogueBoostBinding,
                             options: DialogueBoost.allCases,
                             optionTitle: \.title,

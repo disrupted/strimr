@@ -60,21 +60,14 @@ private final class LicenseTextController: UIViewController {
         label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(label)
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(scrollView)
+        SettingsListLayout.install(scrollView, in: self, column: .secondary)
         let content = scrollView.contentLayoutGuide
         NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            scrollView.leadingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: SettingsListLayout.columnSpacing,
-            ),
-            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             label.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
             label.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -60),
-            label.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            label.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            label.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -32),
+            label.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 30),
+            label.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -30),
+            label.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -60),
         ])
     }
 }

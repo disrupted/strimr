@@ -24,7 +24,7 @@ extension SettingsPages {
                     .toggle(
                         "mergeNextUp",
                         title: String(localized: "settings.interface.mergeNextUp"),
-                        subtitle: String(localized: "settings.interface.mergeNextUp.footer"),
+                        footnote: String(localized: "settings.interface.mergeNextUp.footer"),
                         isOn: Binding(
                             get: { interface.mergesNextUpIntoContinueWatching },
                             set: settings.setMergesNextUpIntoContinueWatching,

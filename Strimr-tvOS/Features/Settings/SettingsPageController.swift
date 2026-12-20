@@ -37,6 +37,7 @@ struct SettingsRow {
     var id: String
     var title: String
     var subtitle: String?
+    var footnote: String?
     var symbol: String?
     var tint: UIColor?
     var image: UIImage?
@@ -48,30 +49,44 @@ struct SettingsRow {
     /// Moves the row by an offset among the movable rows of its section.
     var move: (@MainActor (Int) -> Void)?
 
-    static func toggle(_ id: String, title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> SettingsRow {
-        SettingsRow(id: id, title: title, subtitle: subtitle, kind: .toggle(isOn))
+    static func toggle(
+        _ id: String,
+        title: String,
+        subtitle: String? = nil,
+        footnote: String? = nil,
+        isOn: Binding<Bool>,
+    ) -> SettingsRow {
+        SettingsRow(id: id, title: title, subtitle: subtitle, footnote: footnote, kind: .toggle(isOn))
     }
 
     static func link(
         _ id: String,
         title: String,
         subtitle: String? = nil,
+        footnote: String? = nil,
         value: String? = nil,
         destination: @escaping @MainActor () -> UIViewController,
     ) -> SettingsRow {
-        SettingsRow(id: id, title: title, subtitle: subtitle, kind: .link(value: value, destination: destination))
+        SettingsRow(
+            id: id,
+            title: title,
+            subtitle: subtitle,
+            footnote: footnote,
+            kind: .link(value: value, destination: destination),
+        )
     }
 
     static func button(
         _ id: String,
         title: String,
         subtitle: String? = nil,
+        footnote: String? = nil,
         value: String? = nil,
         disclosure: Bool = true,
         perform: @escaping @MainActor () -> Void,
     ) -> SettingsRow {
         SettingsRow(
-            id: id, title: title, subtitle: subtitle,
+            id: id, title: title, subtitle: subtitle, footnote: footnote,
             kind: .button(value: value, disclosure: disclosure, perform: perform),
         )
     }
@@ -80,34 +95,55 @@ struct SettingsRow {
         _ id: String,
         title: String,
         subtitle: String? = nil,
+        footnote: String? = nil,
         destructive: Bool = false,
         perform: @escaping @MainActor () -> Void,
     ) -> SettingsRow {
-        SettingsRow(id: id, title: title, subtitle: subtitle, kind: .action(destructive: destructive, perform: perform))
+        SettingsRow(
+            id: id,
+            title: title,
+            subtitle: subtitle,
+            footnote: footnote,
+            kind: .action(destructive: destructive, perform: perform),
+        )
     }
 
     static func adjust(
         _ id: String,
         title: String,
         subtitle: String? = nil,
+        footnote: String? = nil,
         value: String,
         step: @escaping @MainActor (Int) -> Void,
     ) -> SettingsRow {
-        SettingsRow(id: id, title: title, subtitle: subtitle, kind: .adjust(value: value, step: step))
+        SettingsRow(
+            id: id,
+            title: title,
+            subtitle: subtitle,
+            footnote: footnote,
+            kind: .adjust(value: value, step: step),
+        )
     }
 
     static func text(
         _ id: String,
         title: String,
         subtitle: String? = nil,
+        footnote: String? = nil,
         text: Binding<String>,
         field: TextField = TextField(),
     ) -> SettingsRow {
-        SettingsRow(id: id, title: title, subtitle: subtitle, kind: .text(text, field: field))
+        SettingsRow(id: id, title: title, subtitle: subtitle, footnote: footnote, kind: .text(text, field: field))
     }
 
-    static func info(_ id: String, title: String, subtitle: String? = nil, value: String? = nil) -> SettingsRow {
-        SettingsRow(id: id, title: title, subtitle: subtitle, kind: .info(value: value))
+    static func info(
+        _ id: String,
+        title: String,
+        subtitle: String? = nil,
+        footnote: String? = nil,
+        value: String? = nil,
+    ) -> SettingsRow {
+        SettingsRow(id: id, title: title, subtitle: subtitle, footnote: footnote, kind: .info(value: value))
     }
 
     static func note(_ id: String, text: String) -> SettingsRow {
@@ -128,11 +164,12 @@ struct SettingsRow {
         _ id: String,
         title: String,
         subtitle: String? = nil,
+        footnote: String? = nil,
         selection: Binding<Value>,
         options: [Value],
         optionTitle: @escaping (Value) -> String,
     ) -> SettingsRow {
-        .link(id, title: title, subtitle: subtitle, value: optionTitle(selection.wrappedValue)) {
+        .link(id, title: title, subtitle: subtitle, footnote: footnote, value: optionTitle(selection.wrappedValue)) {
             SettingsPageController(title: title) { controller in
                 [SettingsSection("options", rows: options.enumerated().map { index, option in
                     SettingsRow(
@@ -220,6 +257,11 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     var onDidAppear: (@MainActor () -> Void)?
     private var appearTask: Task<Void, Never>?
     private var moving: (id: ItemID, origin: Int)?
+    private var titleLabel: UILabel?
+
+    override var title: String? {
+        didSet { titleLabel?.text = title }
+    }
 
     var isMoving: Bool {
         moving != nil
@@ -302,7 +344,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     override func viewDidLoad() {
         super.viewDidLoad()
         collectionView.delegate = self
-        SettingsListLayout.install(collectionView, in: self, column: .secondary)
+        titleLabel = SettingsListLayout.install(collectionView, in: self, column: .secondary)
         for (press, direction) in [(UIPress.PressType.leftArrow, -1), (.rightArrow, 1)] {
             let recognizer = UITapGestureRecognizer(
                 target: self,
@@ -347,7 +389,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
 
     override func updateProperties() {
         super.updateProperties()
-        let sections = content(self).map(withMoveHint)
+        let sections = content(self).flatMap(splitAtFootnotes).map(withMoveHint)
         var rows: [ItemID: SettingsRow] = [:]
         var snapshot = NSDiffableDataSourceSnapshot<String, ItemID>()
         for section in sections {
@@ -384,6 +426,30 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
             }
         }
         collectionView.collectionViewLayout.invalidateLayout()
+    }
+
+    private func splitAtFootnotes(_ section: SettingsSection) -> [SettingsSection] {
+        guard section.rows.contains(where: { $0.footnote != nil }) else { return [section] }
+        var parts: [SettingsSection] = []
+        var rows: [SettingsRow] = []
+        let close = { (footer: String?) in
+            guard let first = rows.first else { return }
+            let id = parts.isEmpty ? section.id : "\(section.id)#\(first.id)"
+            parts.append(SettingsSection(id, header: parts.isEmpty ? section.header : nil, footer: footer, rows: rows))
+            rows = []
+        }
+        for row in section.rows {
+            rows.append(row)
+            if let footnote = row.footnote {
+                close(footnote)
+            }
+        }
+        if rows.isEmpty, let footer = section.footer, let last = parts.indices.last {
+            parts[last].footer = [parts[last].footer, footer].compactMap(\.self).joined(separator: "\n")
+        } else {
+            close(section.footer)
+        }
+        return parts
     }
 
     private func withMoveHint(_ section: SettingsSection) -> SettingsSection {
@@ -656,12 +722,8 @@ private final class SettingsRowCell: UICollectionViewListCell {
             spinner.startAnimating()
             accessories.insert(.customView(configuration: .init(customView: spinner, placement: .trailing())), at: 0)
         }
-        if case let .action(destructive, _) = row.kind {
-            content.textProperties.alignment = .center
-            content.textProperties.font = .preferredFont(forTextStyle: .headline)
-            if destructive, !state.isFocused {
-                content.textProperties.color = .systemRed
-            }
+        if case let .action(destructive, _) = row.kind, destructive, !state.isFocused {
+            content.textProperties.color = .systemRed
         }
         contentConfiguration = content
         ignoreSafeArea()

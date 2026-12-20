@@ -11,7 +11,7 @@ extension SettingsPages {
                     .picker(
                         "posterSize",
                         title: String(localized: "settings.interface.posterSize"),
-                        subtitle: String(localized: "settings.interface.posterSize.footer"),
+                        footnote: String(localized: "settings.interface.posterSize.footer"),
                         selection: Binding(get: { settings.interface.posterSize }, set: settings.setPosterSize),
                         options: Array(PosterSize.allCases),
                         optionTitle: \.title,
@@ -19,13 +19,13 @@ extension SettingsPages {
                     .toggle(
                         "cardLabels",
                         title: String(localized: "settings.interface.cardLabels"),
-                        subtitle: String(localized: "settings.interface.cardLabels.footer"),
+                        footnote: String(localized: "settings.interface.cardLabels.footer"),
                         isOn: Binding(get: { interface.showsCardLabels }, set: settings.setShowsCardLabels),
                     ),
                     .toggle(
                         "watchStatusBadges",
                         title: String(localized: "settings.interface.watchStatusBadges"),
-                        subtitle: String(localized: "settings.interface.watchStatusBadges.footer"),
+                        footnote: String(localized: "settings.interface.watchStatusBadges.footer"),
                         isOn: Binding(
                             get: { interface.showsWatchStatusBadges }, set: settings.setShowsWatchStatusBadges,
                         ),
@@ -39,7 +39,7 @@ extension SettingsPages {
                         .picker(
                             "spoilerProtection",
                             title: String(localized: "settings.interface.spoilerProtection.title"),
-                            subtitle: String(localized: "settings.interface.spoilerProtection.description"),
+                            footnote: String(localized: "settings.interface.spoilerProtection.description"),
                             selection: Binding(
                                 get: { settings.interface.spoilerProtection }, set: settings.setSpoilerProtection,
                             ),
@@ -72,13 +72,13 @@ extension SettingsPages {
                     .toggle(
                         "titleLogo",
                         title: String(localized: "settings.interface.titleLogo"),
-                        subtitle: String(localized: "settings.interface.titleLogo.footer"),
+                        footnote: String(localized: "settings.interface.titleLogo.footer"),
                         isOn: Binding(get: { interface.showsTitleLogo }, set: settings.setShowsTitleLogo),
                     ),
                     .picker(
                         "themeMusic",
                         title: String(localized: "settings.interface.themeMusic"),
-                        subtitle: String(localized: "settings.interface.themeMusic.footer"),
+                        footnote: String(localized: "settings.interface.themeMusic.footer"),
                         selection: Binding(
                             get: { settings.interface.themeMusicVolume }, set: settings.setThemeMusicVolume,
                         ),
