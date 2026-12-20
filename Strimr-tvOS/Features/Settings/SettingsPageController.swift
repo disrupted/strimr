@@ -323,13 +323,12 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         guard presentedViewController == nil else { return }
         let alert = UIAlertController(title: title, message: message, preferredStyle: style)
         for action in actions {
-            alert
-                .addAction(UIAlertAction(
-                    title: action.title,
-                    style: action.isDestructive ? .destructive : .default,
-                ) { _ in
-                    action.perform()
-                })
+            alert.addAction(UIAlertAction(
+                title: action.title,
+                style: action.isDestructive ? .destructive : .default,
+            ) { [weak self] _ in
+                self?.whenFocusReturns(action.perform)
+            })
         }
         alert.addAction(UIAlertAction(title: String(localized: "common.actions.cancel"), style: .cancel))
         present(alert, animated: true)
@@ -682,9 +681,14 @@ private final class SettingsRowCell: UICollectionViewListCell {
     override func updateConfiguration(using state: UICellConfigurationState) {
         guard let row else { return }
         if case let .content(view) = row.kind {
-            contentConfiguration = UIHostingConfiguration { view }.margins(.all, 0)
+            let isFocused = state.isFocused
+            contentConfiguration = UIHostingConfiguration {
+                view.environment(\.colorScheme, isFocused ? .light : .dark)
+            }
+            .margins(.vertical, isFocused ? 16 : 0)
+            .margins(.horizontal, 0)
             ignoreSafeArea()
-            backgroundConfiguration = .clear()
+            backgroundConfiguration = isFocused ? .listGroupedCell().updated(for: state) : .clear()
             accessories = []
             return
         }

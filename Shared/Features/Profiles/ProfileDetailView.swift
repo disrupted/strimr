@@ -52,7 +52,9 @@ struct ProfileDetailView: View {
         }
         .taskPresentation(isPresented: $isBorrowingConnection, style: .compactModal) {
             TaskModalNavigationView {
-                BorrowConnectionView(profileID: profileID) { isBorrowingConnection = false }
+                BorrowConnectionView(profileID: profileID, sessionManager: sessionManager) {
+                    isBorrowingConnection = false
+                }
             }
         }
         .taskPresentation(isPresented: $isEditingPIN) {

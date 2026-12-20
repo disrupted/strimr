@@ -91,7 +91,7 @@ extension SettingsPages {
         }
         return SettingsPageController(title: registry.serverName(for: server) ?? "") {
             loadAddress()
-        } content: { controller in
+        } content: { _ in
             guard let session = registry.session(for: server) else {
                 return [SettingsSection("missing", rows: [
                     .note("missing", text: String(localized: "settings.server.missing")),
@@ -107,24 +107,12 @@ extension SettingsPages {
             } : nil
             let addressSection = registry.plexResource(for: server).map { _ in
                 SettingsSection("address", footer: String(localized: "settings.server.customAddress.footer"), rows: [
-                    .button(
+                    .link(
                         "address",
                         title: String(localized: "settings.server.customAddress"),
                         value: address.url?.absoluteString ?? String(localized: "settings.server.customAddress.none"),
-                    ) { [weak controller] in
-                        let current = address.url
-                        controller?.presentTask(in: context) { close in
-                            CustomServerAddressView(model: CustomServerAddressModel(
-                                address: current,
-                                save: { url in try await registry.setCustomAddress(url, server: server) },
-                                remove: current == nil ? nil :
-                                    { try await registry.setCustomAddress(nil, server: server) },
-                                onDone: {
-                                    close()
-                                    loadAddress()
-                                },
-                            ))
-                        }
+                    ) {
+                        customAddress(server, current: address.url, registry: registry, onChange: loadAddress)
                     },
                 ])
             }
@@ -145,6 +133,66 @@ extension SettingsPages {
                 addressSection,
             ].compactMap(\.self)
         }
+    }
+
+    private static func customAddress(
+        _ server: ServerIdentity,
+        current: URL?,
+        registry: ServerRegistry,
+        onChange: @escaping @MainActor () -> Void,
+    ) -> UIViewController {
+        weak var page: SettingsPageController?
+        let model = CustomServerAddressModel(
+            address: current,
+            save: { url in try await registry.setCustomAddress(url, server: server) },
+            remove: current == nil ? nil : { try await registry.setCustomAddress(nil, server: server) },
+            onDone: {
+                onChange()
+                page?.navigationController?.popViewController(animated: true)
+            },
+        )
+        let controller = SettingsPageController(title: String(localized: "serverSelection.customAddress.title")) { _ in
+            [
+                SettingsSection(
+                    "address",
+                    footer: String(localized: "serverSelection.customAddress.description"),
+                    rows: [
+                        .text(
+                            "address",
+                            title: String(localized: "serverSelection.customAddress.field"),
+                            text: Binding(get: { model.address }, set: { model.address = $0 }),
+                            field: SettingsRow.TextField(
+                                placeholder: String(localized: "serverSelection.customAddress.placeholder"),
+                                keyboardType: .URL,
+                            ),
+                        ),
+                        model.error.map { error in
+                            SettingsRow.info("error", title: error).symbol(
+                                "exclamationmark.triangle.fill",
+                                tint: .systemRed,
+                            )
+                        },
+                    ],
+                ),
+                SettingsSection("actions", rows: [
+                    SettingsRow.action("connect", title: String(localized: "serverSelection.customAddress.connect")) {
+                        Task { await model.connect() }
+                    }
+                    .loading(model.isWorking)
+                    .disabled(model.isWorking),
+                    model.canRemove ? SettingsRow.action(
+                        "remove",
+                        title: String(localized: "serverSelection.customAddress.remove"),
+                        destructive: true,
+                    ) {
+                        Task { await model.removeAddress() }
+                    }
+                    .disabled(model.isWorking) : nil,
+                ]),
+            ]
+        }
+        page = controller
+        return controller
     }
 }
 

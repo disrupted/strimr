@@ -28,7 +28,7 @@ extension UIViewController {
     }
 
     /// A push before the focus returned from the presentation would leave the focus in the sidebar.
-    private func whenFocusReturns(_ action: @escaping @MainActor () -> Void) {
+    func whenFocusReturns(_ action: @escaping @MainActor () -> Void) {
         guard !isFocusInside else { return action() }
         let once = RunOnce(action)
         Task {

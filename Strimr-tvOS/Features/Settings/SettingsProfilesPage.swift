@@ -268,11 +268,10 @@ private struct ProfileActions {
     }
 
     private func borrowConnection() {
-        controller?.presentTask(in: context, style: .compactModal) { [profileID] close in
-            TaskModalNavigationView {
-                BorrowConnectionView(profileID: profileID, onDone: close)
-            }
-        }
+        controller?.navigationController?.pushViewController(
+            SettingsPages.borrowConnection(profileID, context: context),
+            animated: true,
+        )
     }
 
     func removeConnection(_ link: ProfileLink) {
