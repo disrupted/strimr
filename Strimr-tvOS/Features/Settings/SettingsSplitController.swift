@@ -427,23 +427,3 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
         return dataSource
     }
 }
-
-/// A SwiftUI settings page that is not rebuilt in UIKit yet.
-final class SettingsHostedPage: UIHostingController<AnyView> {
-    init(title: String, context: SettingsContext, @ViewBuilder content: () -> some View) {
-        let navigation = SettingsNavigation(context: context)
-        super.init(rootView: AnyView(
-            content()
-                .environment(navigation)
-                .environment(\.self, context.environment),
-        ))
-        self.title = title
-        navigation.host = self
-        view.backgroundColor = .clear
-    }
-
-    @available(*, unavailable)
-    @MainActor dynamic required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
