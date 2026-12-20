@@ -24,7 +24,10 @@ final class PlayerViewController: UIViewController, DismissReporting {
     private var presentedAlert: PresentedAlert?
     private var subtitleSearch: UIViewController?
     private var appearancePanel: PanelController?
-    private var hiddenTouchStarted = false
+    private var hiddenTouchHandled = false
+    private var pressedDuringTouch = false
+    private let tapRecognizer = UITapGestureRecognizer()
+    private let pressObserver = UITapGestureRecognizer()
     private var wasMenuPresented = false
     private var isBackPressActive = false
     private var notificationObservers: [NSObjectProtocol] = []
@@ -104,6 +107,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
         touch.allowedPressTypes = []
         touch.cancelsTouchesInView = false
         focusAnchor.addGestureRecognizer(touch)
+        configureTapRecognizer()
 
         chrome.isVoiceOverEnabled = UIAccessibility.isVoiceOverRunning
         let center = NotificationCenter.default
@@ -331,18 +335,43 @@ final class PlayerViewController: UIViewController, DismissReporting {
         super.pressesCancelled(presses, with: event)
     }
 
-    /// A finger on the touch surface brings the controls back, as in the system player.
+    // A thumb resting on the touch surface also moves a little, so only a deliberate swipe counts.
     @objc private func handleHiddenTouch(_ recognizer: UIPanGestureRecognizer) {
         switch recognizer.state {
-        case .began:
-            hiddenTouchStarted = true
         case .changed:
-            if hiddenTouchStarted, focusAnchor.isFocused {
-                hiddenTouchStarted = false
-                chrome.handleHiddenControlsMove(up: true)
-            }
+            guard !hiddenTouchHandled, focusAnchor.isFocused else { return }
+            let translation = recognizer.translation(in: view)
+            guard hypot(translation.x, translation.y) >= Self.swipeDistance else { return }
+            hiddenTouchHandled = true
+            chrome.handleHiddenControlsMove(up: translation.y < abs(translation.x))
         default:
-            hiddenTouchStarted = false
+            hiddenTouchHandled = false
+        }
+    }
+
+    private static let swipeDistance: CGFloat = 0.12 * 1920
+
+    private func configureTapRecognizer() {
+        tapRecognizer.addTarget(self, action: #selector(handleTap))
+        tapRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+        tapRecognizer.allowedPressTypes = []
+        tapRecognizer.cancelsTouchesInView = false
+        tapRecognizer.delegate = self
+        view.addGestureRecognizer(tapRecognizer)
+
+        // A click also touches the surface; this only notes the press so the tap can ignore it.
+        pressObserver.allowedTouchTypes = []
+        pressObserver.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        pressObserver.cancelsTouchesInView = false
+        pressObserver.delegate = self
+        view.addGestureRecognizer(pressObserver)
+    }
+
+    @objc private func handleTap() {
+        guard !pressedDuringTouch, presentedViewController == nil else { return }
+        switch currentFocusContext {
+        case .controls, .skip, .anchor: chrome.toggleControlsFromTap()
+        case .prompt: break
         }
     }
 
@@ -370,7 +399,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
             guard let self else { return }
             if chrome.viewModel.isPaused || chrome.isScrubActive {
                 chrome.scrubPan(fraction: fraction)
-            } else {
+            } else if abs(fraction) * 1920 >= Self.swipeDistance {
                 chrome.registerInteraction()
             }
         }
@@ -549,6 +578,30 @@ final class PlayerViewController: UIViewController, DismissReporting {
         }
         appearancePanel = panel
         presentFromFront(panel) { [weak self] in self?.chrome.settingsPanel == .subtitleAppearance }
+    }
+}
+
+extension PlayerViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
+        if recognizer === tapRecognizer {
+            pressedDuringTouch = false
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive _: UIPress) -> Bool {
+        if recognizer === pressObserver {
+            pressedDuringTouch = true
+            return false
+        }
+        return true
+    }
+
+    func gestureRecognizer(
+        _: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer,
+    ) -> Bool {
+        true
     }
 }
 

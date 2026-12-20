@@ -363,6 +363,17 @@ final class PlayerChrome: ChangeObserving {
         }
     }
 
+    func toggleControlsFromTap() {
+        guard controlsVisible else {
+            handleHiddenControlsMove(up: true)
+            return
+        }
+        guard !isShowingTabs, !isMenuPresented, settingsPanel == nil, adjustmentBar == nil, !scrub.isActive,
+              autoScroll == nil
+        else { return }
+        setControlsVisible(false)
+    }
+
     /// Returns whether the pause screen was visible, in which case the input only dismisses it.
     func dismissPauseScreen() -> Bool {
         guard pauseScreen.registerInteraction() else { return false }
