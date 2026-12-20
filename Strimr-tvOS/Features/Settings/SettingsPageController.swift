@@ -233,7 +233,8 @@ struct SettingsRow {
 
     fileprivate var isFocusable: Bool {
         switch kind {
-        case .info, .content: false
+        case .info: isEnabled && move != nil
+        case .content: false
         default: isEnabled
         }
     }
@@ -246,6 +247,13 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         let section: String
         let row: String
     }
+
+    enum Style {
+        case page
+        case panel
+    }
+
+    var style: Style
 
     private let content: @MainActor (SettingsPageController) -> [SettingsSection]
     private lazy var collectionView = makeCollectionView()
@@ -263,7 +271,12 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     private var titleLabel: UILabel?
 
     override var title: String? {
-        didSet { titleLabel?.text = title }
+        didSet {
+            titleLabel?.text = title
+            if style == .panel, isViewLoaded {
+                setNeedsUpdateProperties()
+            }
+        }
     }
 
     var isMoving: Bool {
@@ -272,9 +285,11 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
 
     init(
         title: String,
+        style: Style = .page,
         onAppear: (@MainActor () async -> Void)? = nil,
         content: @escaping @MainActor (SettingsPageController) -> [SettingsSection],
     ) {
+        self.style = style
         self.onAppear = onAppear
         self.content = content
         super.init(nibName: nil, bundle: nil)
@@ -346,7 +361,13 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     override func viewDidLoad() {
         super.viewDidLoad()
         collectionView.delegate = self
-        titleLabel = SettingsListLayout.install(collectionView, in: self, column: .secondary)
+        switch style {
+        case .page:
+            titleLabel = SettingsListLayout.install(collectionView, in: self, column: .secondary)
+        case .panel:
+            collectionView.contentInset = UIEdgeInsets(top: 8, left: 28, bottom: 32, right: 28)
+            PanelList.install(collectionView, in: self)
+        }
         for (press, direction) in [(UIPress.PressType.leftArrow, -1), (.rightArrow, 1)] {
             let recognizer = UITapGestureRecognizer(
                 target: self,
@@ -391,7 +412,10 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
 
     override func updateProperties() {
         super.updateProperties()
-        let sections = content(self).flatMap(splitAtFootnotes).map(withMoveHint)
+        var sections = content(self).flatMap(splitAtFootnotes).map(withMoveHint)
+        if style == .panel, !sections.isEmpty, sections[0].header == nil {
+            sections[0].header = title
+        }
         var rows: [ItemID: SettingsRow] = [:]
         var snapshot = NSDiffableDataSourceSnapshot<String, ItemID>()
         for section in sections {
@@ -474,8 +498,12 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     }
 
     @objc private func pickUp(_ recognizer: UILongPressGestureRecognizer) {
-        guard recognizer.state == .began, !isMoving, let id = focusedID, rows[id]?.move != nil,
-              let origin = movableIDs(in: id.section).firstIndex(of: id) else { return }
+        guard recognizer.state == .began, !isMoving, let id = focusedID else { return }
+        beginMove(id)
+    }
+
+    private func beginMove(_ id: ItemID) {
+        guard rows[id]?.move != nil, let origin = movableIDs(in: id.section).firstIndex(of: id) else { return }
         moving = (id, origin)
         setNeedsUpdateProperties()
     }
@@ -568,7 +596,11 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         case let .toggle(isOn):
             isOn.wrappedValue.toggle()
         case let .link(_, destination):
-            navigationController?.pushViewController(destination(), animated: true)
+            let page = destination()
+            if style == .panel, let page = page as? SettingsPageController {
+                page.style = .panel
+            }
+            navigationController?.pushViewController(page, animated: true)
         case let .button(_, _, perform):
             perform()
         case let .choice(_, select):
@@ -577,7 +609,9 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
             perform()
         case let .text(text, field):
             edit(text, title: row.title, field: field)
-        case .adjust, .info, .content:
+        case .info:
+            beginMove(id)
+        case .adjust, .content:
             break
         }
     }
@@ -764,7 +798,7 @@ private final class SettingsRowCell: UICollectionViewListCell {
                 maintainsFixedSize: true,
             ))]
         case let .info(value):
-            return value.map { [.label(text: $0, options: .init(tintColor: row.valueTint ?? .secondaryLabel))] } ?? []
+            return value.map { [.label(text: $0, options: .init(tintColor: row.valueTint ?? tint))] } ?? []
         case let .text(text, field):
             let value = text.wrappedValue
             guard !value.isEmpty else {

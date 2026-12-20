@@ -147,6 +147,30 @@ private struct LiveTVRecordingFlowModifier: ViewModifier {
         let isScheduled: Bool
     }
 
+    #if os(tvOS)
+        private struct RecordOptions: Identifiable {
+            let program: LiveTVProgram
+            let template: DVRRecordingTemplate
+            let store: LiveTVStore
+
+            var id: LiveTVProgram.ID {
+                program.id
+            }
+        }
+
+        private var recordOptions: Binding<RecordOptions?> {
+            Binding {
+                guard let program = optionsProgram, let recording = viewModel.liveRecording,
+                      let template = recording.template(for: program) else { return nil }
+                return RecordOptions(program: program, template: template, store: recording.store)
+            } set: {
+                if $0 == nil {
+                    optionsProgram = nil
+                }
+            }
+        }
+    #endif
+
     func body(content: Content) -> some View {
         let program = viewModel.liveRecordingProgram
         content
@@ -179,11 +203,17 @@ private struct LiveTVRecordingFlowModifier: ViewModifier {
                     Text(program.showTitle)
                 }
             }
+        #if os(tvOS)
+            .uiKitPresentation(item: recordOptions) { options, _ in
+                DVROptionsPanel.make(program: options.program, template: options.template, store: options.store)
+            }
+        #else
             .taskPresentation(item: $optionsProgram, style: .compactModal) { program in
                 if let recording = viewModel.liveRecording, let template = recording.template(for: program) {
                     LiveTVRecordOptionsView(program: program, template: template, store: recording.store)
                 }
             }
+        #endif
     }
 
     private func handle(_ action: LiveTVRecordingAction) {

@@ -97,7 +97,6 @@ final class LiveTVController: UIViewController {
         var onPlayLive: (LiveTVLaunchContext) -> Void
         var onPlayRecording: (MediaItem) -> Void
         var onOpenLibrary: (String) -> Void
-        var onManageFavorites: () -> Void
     }
 
     var model: Model? {
@@ -132,7 +131,7 @@ final class LiveTVController: UIViewController {
         openRecording: { [weak self] in self?.open($0) },
         playRecording: { [weak self] in self?.model?.onPlayRecording($0) },
         openLibrary: { [weak self] in self?.model?.onOpenLibrary($0) },
-        manageFavorites: { [weak self] in self?.model?.onManageFavorites() },
+        manageFavorites: { [weak self] in self?.manageFavorites() },
     )
 
     init(store: LiveTVStore) {
@@ -310,6 +309,10 @@ final class LiveTVController: UIViewController {
         )
         programPanel = panel
         presenter.present(panel, animated: true)
+    }
+
+    private func manageFavorites() {
+        presenter.present(FavoriteChannelOrderPanel.make(store: store), animated: true)
     }
 
     private func open(_ recording: DVRRecording) {

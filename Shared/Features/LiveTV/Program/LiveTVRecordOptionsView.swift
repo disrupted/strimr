@@ -29,9 +29,7 @@ struct LiveTVRecordOptionsView: View {
                             (true, String(localized: "livetv.recording.mode.series")),
                         ],
                     )
-                    #if !os(tvOS)
                     .pickerStyle(.segmented)
-                    #endif
                 }
                 if !template.libraries.isEmpty {
                     TaskModalPicker(

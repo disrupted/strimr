@@ -6,8 +6,6 @@ struct LiveTVScreenView: View {
     let onPlayRecording: (MediaItem) -> Void
     let onOpenLibrary: (String) -> Void
 
-    @State private var isManagingFavorites = false
-
     var body: some View {
         LiveTVScreen(
             store: store,
@@ -15,13 +13,9 @@ struct LiveTVScreenView: View {
                 onPlayLive: onPlayLive,
                 onPlayRecording: onPlayRecording,
                 onOpenLibrary: onOpenLibrary,
-                onManageFavorites: { isManagingFavorites = true },
             ),
         )
         .ignoresSafeArea()
-        .taskPresentation(isPresented: $isManagingFavorites) {
-            FavoriteChannelOrderView(store: store)
-        }
     }
 }
 

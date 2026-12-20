@@ -1,58 +1,35 @@
 import SwiftUI
 
 struct FavoriteChannelOrderView: View {
-    @Bindable var store: LiveTVStore
+    @State private var model: FavoriteChannelOrderModel
     @Environment(\.dismiss) private var dismiss
-    @State private var favorites: [LiveTVChannel] = []
-    @State private var saveTask: Task<Void, Never>?
+
+    init(store: LiveTVStore) {
+        _model = State(initialValue: FavoriteChannelOrderModel(store: store))
+    }
 
     var body: some View {
         TaskModalNavigationView {
             List {
-                if favorites.isEmpty {
+                if model.favorites.isEmpty {
                     Text("livetv.empty.favorites")
                 }
-                ForEach(Array(favorites.enumerated()), id: \.element.id) { index, channel in
+                ForEach(Array(model.favorites.enumerated()), id: \.element.id) { index, channel in
                     HStack {
                         Image(systemName: "star.fill").foregroundStyle(.yellow)
                         Text(channel.displayTitle)
                         Spacer()
-                        Button("livetv.favorites.moveUp", systemImage: "chevron.up") { move(index, by: -1) }
+                        Button("livetv.favorites.moveUp", systemImage: "chevron.up") { model.move(index, by: -1) }
                             .labelStyle(.iconOnly)
-                            .disabled(index == 0)
-                        Button("livetv.favorites.moveDown", systemImage: "chevron.down") { move(index, by: 1) }
+                            .disabled(!model.canMove(index, by: -1))
+                        Button("livetv.favorites.moveDown", systemImage: "chevron.down") { model.move(index, by: 1) }
                             .labelStyle(.iconOnly)
-                            .disabled(index + 1 == favorites.count)
+                            .disabled(!model.canMove(index, by: 1))
                     }
                 }
             }
             .taskModalTitle("livetv.favorites.manage")
             .taskModalActions { Button("common.done") { dismiss() } }
-            .onAppear { favorites = store.favoriteChannels }
-        }
-    }
-
-    private func move(_ index: Int, by offset: Int) {
-        let destination = index + offset
-        guard favorites.indices.contains(destination) else { return }
-        favorites.swapAt(index, destination)
-        save(favorites)
-    }
-
-    /// Sends only the last order of a burst of moves, and never while an earlier request can still finish after it.
-    private func save(_ reordered: [LiveTVChannel]) {
-        let previous = saveTask
-        previous?.cancel()
-        saveTask = Task {
-            await previous?.value
-            do {
-                try await Task.sleep(for: .milliseconds(400))
-                try await store.reorderFavorites(reordered)
-            } catch {
-                guard !Task.isCancelled, !error.isCancellation else { return }
-                LiveTVErrorReporting.capture(error)
-                favorites = store.favoriteChannels
-            }
         }
     }
 }
