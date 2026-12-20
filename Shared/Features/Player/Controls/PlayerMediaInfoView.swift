@@ -130,17 +130,13 @@ struct PlayerMediaInfoView<Accessory: View>: View {
 
     private var artworkSize: CGSize {
         let width: CGFloat = if isEpisode {
-            #if os(tvOS)
-                420
-            #elseif os(macOS)
+            #if os(macOS)
                 180
             #else
                 160
             #endif
         } else {
-            #if os(tvOS)
-                200
-            #elseif os(macOS)
+            #if os(macOS)
                 100
             #else
                 92
@@ -150,19 +146,11 @@ struct PlayerMediaInfoView<Accessory: View>: View {
     }
 
     private var artworkSpacing: CGFloat {
-        #if os(tvOS)
-            40
-        #else
-            16
-        #endif
+        16
     }
 
     private var ratingIconHeight: CGFloat {
-        #if os(tvOS)
-            24
-        #else
-            16
-        #endif
+        16
     }
 }
 
@@ -176,53 +164,5 @@ extension PlayerMediaInfoView where Accessory == EmptyView {
         self.init(media: media, services: services, layout: layout, summaryLineLimit: summaryLineLimit) {
             EmptyView()
         }
-    }
-}
-
-/// Seeks back to the start without leaving the player, as the info tab of the tvOS system player does.
-struct PlayerRestartButton: View {
-    /// Close to the start, the timeline already gets there in one move.
-    static let minimumPosition: Double = 30
-
-    static func isAvailable(at position: Double) -> Bool {
-        position >= minimumPosition
-    }
-
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label("common.actions.playFromStart", systemImage: "arrow.counterclockwise")
-        }
-        .actionButtonStyle(.secondary)
-    }
-}
-
-extension MediaItem {
-    var playerMetadataText: String? {
-        var items: [String] = []
-
-        if let episodeLabel = tertiaryLabel {
-            items.append(episodeLabel)
-        }
-
-        if let releaseDate {
-            // Release dates are calendar days anchored to UTC midnight; formatting them in the local
-            // time zone would shift them to the previous day west of Greenwich.
-            let style = Date.FormatStyle(date: .long, time: .omitted, timeZone: .gmt)
-            items.append(String(localized: "player.info.releaseDate \(releaseDate.formatted(style))"))
-        } else if let year {
-            items.append(String(year))
-        }
-
-        if let duration, duration > 0 {
-            items.append(duration.mediaDurationText())
-        }
-
-        if let contentRating, !contentRating.isEmpty {
-            items.append(contentRating)
-        }
-
-        return items.isEmpty ? nil : items.joined(separator: " · ")
     }
 }

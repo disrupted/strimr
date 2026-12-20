@@ -111,17 +111,11 @@ struct PauseScreenOverlay: View {
     }
 
     private var detailsSpacing: CGFloat {
-        #if os(tvOS)
-            12
-        #else
-            6
-        #endif
+        6
     }
 
     private var maxDetailsWidth: CGFloat {
-        #if os(tvOS)
-            900
-        #elseif os(macOS)
+        #if os(macOS)
             560
         #else
             520
@@ -129,9 +123,7 @@ struct PauseScreenOverlay: View {
     }
 
     private var horizontalPadding: CGFloat {
-        #if os(tvOS)
-            80
-        #elseif os(macOS)
+        #if os(macOS)
             40
         #else
             24
@@ -139,9 +131,7 @@ struct PauseScreenOverlay: View {
     }
 
     private var bottomPadding: CGFloat {
-        #if os(tvOS)
-            70
-        #elseif os(macOS)
+        #if os(macOS)
             40
         #else
             28

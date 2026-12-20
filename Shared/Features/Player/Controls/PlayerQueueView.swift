@@ -16,10 +16,6 @@ struct PlayerQueueView: View {
     var showsCarouselHeader = true
     var focusesCurrentItemOnAppear = true
 
-    #if os(tvOS)
-        @FocusState private var focusedItemID: UUID?
-    #endif
-
     var body: some View {
         switch layout {
         case .carousel:
@@ -59,12 +55,8 @@ struct PlayerQueueView: View {
                     scrollToCurrentItem(with: proxy, anchor: .leading)
                 }
             }
-            #if os(iOS) || os(tvOS)
+            #if os(iOS)
             .scrollClipDisabled()
-            #endif
-            #if os(tvOS)
-            .focusSection()
-            .defaultFocus($focusedItemID, currentItem?.id)
             #endif
         }
         .padding(.horizontal, 28)
@@ -72,12 +64,6 @@ struct PlayerQueueView: View {
         .padding(.bottom, carouselBottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        #if os(tvOS)
-            .onAppear {
-                guard focusesCurrentItemOnAppear else { return }
-                focusedItemID = currentItem?.id
-            }
-        #endif
     }
 
     private var drawer: some View {
@@ -124,27 +110,17 @@ struct PlayerQueueView: View {
         index: Int,
         layout: PlayerQueueLayout,
     ) -> some View {
-        #if os(tvOS)
-            itemView(item: item, index: index, layout: layout, isFocused: focusedItemID == item.id)
-                .focusable()
-                .focused($focusedItemID, equals: item.id)
-                .onTapGesture {
-                    onSelect(index)
-                }
-                .accessibilityAddTraits(.isButton)
-        #else
-            let button = Button {
-                onSelect(index)
-            } label: {
-                itemView(item: item, index: index, layout: layout, isFocused: false)
-            }
-            switch layout {
-            case .carousel:
-                button.buttonStyle(.cardLift)
-            case .drawer:
-                button.buttonStyle(.plain)
-            }
-        #endif
+        let button = Button {
+            onSelect(index)
+        } label: {
+            itemView(item: item, index: index, layout: layout, isFocused: false)
+        }
+        switch layout {
+        case .carousel:
+            button.buttonStyle(.cardLift)
+        case .drawer:
+            button.buttonStyle(.plain)
+        }
     }
 
     private func itemView(
@@ -176,27 +152,15 @@ struct PlayerQueueView: View {
     }
 
     private var carouselItemSpacing: CGFloat {
-        #if os(tvOS)
-            40
-        #else
-            16
-        #endif
+        16
     }
 
     private var carouselContentHorizontalPadding: CGFloat {
-        #if os(tvOS)
-            36
-        #else
-            2
-        #endif
+        2
     }
 
     private var carouselContentVerticalPadding: CGFloat {
-        #if os(tvOS)
-            28
-        #else
-            4
-        #endif
+        4
     }
 
     private var carouselBottomPadding: CGFloat {
@@ -229,8 +193,6 @@ struct PlayerQueueItemView: View {
         case .carousel:
             #if os(iOS)
                 190
-            #elseif os(tvOS)
-                280
             #else
                 220
             #endif

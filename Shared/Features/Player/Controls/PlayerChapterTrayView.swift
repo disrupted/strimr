@@ -22,27 +22,21 @@ struct PlayerChapterTrayView: View {
             }
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
-            #if os(tvOS)
-                .defaultFocus($focusedChapterID, initialChapterID)
-            #endif
-                .onAppear {
-                    guard let initialChapterID else { return }
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(initialChapterID, anchor: .center)
+            .onAppear {
+                guard let initialChapterID else { return }
+                DispatchQueue.main.async {
+                    proxy.scrollTo(initialChapterID, anchor: .center)
+                }
+            }
+            .onChange(of: focusedChapterID) { _, chapterID in
+                if let chapterID {
+                    withAnimation(Motion.animation(Motion.panel, reduceMotion: reduceMotion)) {
+                        proxy.scrollTo(chapterID, anchor: .center)
                     }
                 }
-                .onChange(of: focusedChapterID) { _, chapterID in
-                    if let chapterID {
-                        withAnimation(Motion.animation(Motion.panel, reduceMotion: reduceMotion)) {
-                            proxy.scrollTo(chapterID, anchor: .center)
-                        }
-                    }
-                }
+            }
         }
         .frame(height: Metrics.trayHeight)
-        #if os(tvOS)
-            .focusSection()
-        #endif
     }
 
     private var initialChapterID: String? {
@@ -56,22 +50,12 @@ struct PlayerChapterTrayView: View {
     @ViewBuilder
     private func chapterCard(_ chapter: MediaChapter) -> some View {
         let isCurrent = currentChapter?.stableID == chapter.stableID
-        #if os(tvOS)
-            cardContent(chapter, isCurrent: isCurrent, isFocused: focusedChapterID == chapter.stableID)
-                .focusable()
-                .focused($focusedChapterID, equals: chapter.stableID)
-                .onTapGesture {
-                    onSelect(chapter)
-                }
-                .accessibilityAddTraits(.isButton)
-        #else
-            Button {
-                onSelect(chapter)
-            } label: {
-                cardContent(chapter, isCurrent: isCurrent, isFocused: false)
-            }
-            .buttonStyle(.cardLift)
-        #endif
+        Button {
+            onSelect(chapter)
+        } label: {
+            cardContent(chapter, isCurrent: isCurrent, isFocused: false)
+        }
+        .buttonStyle(.cardLift)
     }
 
     private func cardContent(_ chapter: MediaChapter, isCurrent: Bool, isFocused: Bool) -> some View {
@@ -118,19 +102,11 @@ struct PlayerChapterTrayView: View {
 }
 
 private enum Metrics {
-    #if os(tvOS)
-        static let usesFocus = true
-        static let artworkWidth: CGFloat = 320
-        static let cardSpacing: CGFloat = 28
-        static let contentPadding: CGFloat = 12
-        static let trayHeight: CGFloat = 270
-    #else
-        static let usesFocus = false
-        static let artworkWidth: CGFloat = 172
-        static let cardSpacing: CGFloat = 14
-        static let contentPadding: CGFloat = 2
-        static let trayHeight: CGFloat = 160
-    #endif
+    static let usesFocus = false
+    static let artworkWidth: CGFloat = 172
+    static let cardSpacing: CGFloat = 14
+    static let contentPadding: CGFloat = 2
+    static let trayHeight: CGFloat = 160
 
     static var artworkHeight: CGFloat {
         artworkWidth * 9 / 16

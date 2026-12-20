@@ -1462,13 +1462,15 @@ struct ExternalSubtitleRegistrationError: LocalizedError {
     }
 #endif
 
-struct PlayerSurfaceView: View {
-    let controller: PlayerController
-    var zoomScale = 1.0
+#if !os(tvOS)
+    struct PlayerSurfaceView: View {
+        let controller: PlayerController
+        var zoomScale = 1.0
 
-    var body: some View {
-        AetherPlayerSurface(engine: controller.engine)
-            .scaleEffect(zoomScale)
-            .clipped()
+        var body: some View {
+            AetherPlayerSurface(engine: controller.engine)
+                .scaleEffect(zoomScale)
+                .clipped()
+        }
     }
-}
+#endif
