@@ -136,6 +136,8 @@
 				Features/MediaDetail/RelatedHubsSection.swift,
 				Features/MediaDetail/SeasonEpisodeComponents.swift,
 				Features/Parental/ParentalControlsEditorView.swift,
+				Features/Parental/ParentalPINChangeView.swift,
+				Features/Player/Controls/PlaybackOffsetBar.swift,
 				Features/Player/Controls/PlayerChapterArtworkView.swift,
 				Features/Player/Controls/PlayerChapterTrayView.swift,
 				Features/Player/Controls/PlayerControlButtonStyle.swift,
@@ -166,8 +168,10 @@
 				Features/Settings/HomeRowsSettingsView.swift,
 				Features/Settings/IntegrationsView.swift,
 				Features/Settings/LibrariesSettingsView.swift,
+				Features/Settings/LibrarySettingsLabel.swift,
 				Features/Settings/NavigationLibrariesSectionView.swift,
 				Features/Settings/SeerrView.swift,
+				Features/Settings/ServerDetailView.swift,
 				Features/Settings/SettingsAboutView.swift,
 				Features/Settings/SettingsAppearanceView.swift,
 				Features/Settings/SettingsAudioView.swift,
@@ -229,6 +233,7 @@
 				Views/Seerr/SeerrSeasonAvailabilityBadgeView.swift,
 				Views/Seerr/SeerrSeasonEpisodesSection.swift,
 				Views/TabRootChrome.swift,
+				Views/TaskModalPicker.swift,
 				Views/Theme/TileButtonStyle.swift,
 			);
 			target = E9C448F22EF3034900D2895B /* Strimr-tvOS */;

@@ -1,93 +1,5 @@
 import SwiftUI
 
-extension PlaybackOffsetKind {
-    var title: String {
-        switch self {
-        case .audio: String(localized: "player.settings.sync.audio")
-        case .subtitles: String(localized: "player.settings.sync.subtitles")
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .audio: "waveform"
-        case .subtitles: "captions.bubble"
-        }
-    }
-
-    /// The value shown next to the menu entry: "Off" at zero.
-    func menuValue(milliseconds: Int) -> String {
-        milliseconds == 0
-            ? String(localized: "player.settings.sync.off")
-            : PlaybackOffsetFormatter.string(milliseconds: milliseconds)
-    }
-
-    func directionLabel(milliseconds: Int) -> String? {
-        switch (self, milliseconds.signum()) {
-        case (.audio, 1): String(localized: "player.settings.sync.audio.later")
-        case (.audio, -1): String(localized: "player.settings.sync.audio.earlier")
-        case (.subtitles, 1): String(localized: "player.settings.sync.subtitles.later")
-        case (.subtitles, -1): String(localized: "player.settings.sync.subtitles.earlier")
-        default: nil
-        }
-    }
-}
-
-extension PlaybackOffsetAvailability {
-    var message: String? {
-        switch self {
-        case .available, .noSubtitleTrack: nil
-        case .unavailableForStream: String(localized: "player.settings.sync.unavailable")
-        case .burnedInSubtitles: String(localized: "player.settings.sync.subtitles.burnedIn")
-        }
-    }
-}
-
-/// An entry of the player menu that opens the sync bar.
-struct PlaybackOffsetMenuItem: Hashable, Identifiable {
-    let kind: PlaybackOffsetKind
-    let milliseconds: Int
-    let availability: PlaybackOffsetAvailability
-
-    var id: PlaybackOffsetKind {
-        kind
-    }
-
-    var value: String {
-        kind.menuValue(milliseconds: milliseconds)
-    }
-
-    var isActive: Bool {
-        milliseconds != 0
-    }
-}
-
-extension PlayerController {
-    func offsetMenuItem(_ kind: PlaybackOffsetKind, burnsSubtitles: Bool) -> PlaybackOffsetMenuItem {
-        switch kind {
-        case .audio:
-            PlaybackOffsetMenuItem(
-                kind: .audio,
-                milliseconds: audioDelayMilliseconds,
-                availability: audioDelayAvailability,
-            )
-        case .subtitles:
-            PlaybackOffsetMenuItem(
-                kind: .subtitles,
-                milliseconds: subtitleDelayMilliseconds,
-                availability: subtitleDelayAvailability(burnsSubtitles: burnsSubtitles),
-            )
-        }
-    }
-
-    func offsetMenuItems(burnsSubtitles: Bool) -> [PlaybackOffsetMenuItem] {
-        [
-            offsetMenuItem(.audio, burnsSubtitles: burnsSubtitles),
-            offsetMenuItem(.subtitles, burnsSubtitles: burnsSubtitles),
-        ]
-    }
-}
-
 /// A dot on the control that leads to subtitle sync, while a subtitle offset is active.
 struct PlaybackOffsetIndicator: View {
     var body: some View {
@@ -168,24 +80,17 @@ struct PlaybackOffsetBar: View {
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
             .videoOverlayGlass(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        #if !os(tvOS)
             // On tvOS the dark scheme already makes text white, and a forced white would stay white on
             // the light focused button background.
             .foregroundStyle(.white)
-        #endif
             .environment(\.colorScheme, .dark)
     }
 
     private var content: some View {
-        #if os(tvOS)
+        ViewThatFits(in: .horizontal) {
+            singleRow
             stackedRows
-                .fixedSize()
-        #else
-            ViewThatFits(in: .horizontal) {
-                singleRow
-                stackedRows
-            }
-        #endif
+        }
     }
 
     private var singleRow: some View {
@@ -206,15 +111,7 @@ struct PlaybackOffsetBar: View {
                 resetButton
                 doneButton
             }
-            #if os(tvOS)
-            // Up/down must reach the other row even when no control sits right above or below,
-            // e.g. when the increase buttons are disabled at the maximum.
-            .focusSection()
-            #endif
             stepper
-            #if os(tvOS)
-                .focusSection()
-            #endif
         }
     }
 
@@ -245,9 +142,7 @@ struct PlaybackOffsetBar: View {
                 .foregroundStyle(.foreground)
         }
         .fontWeight(.semibold)
-        #if !os(tvOS)
-            .actionButtonStyle(.primary)
-        #endif
+        .actionButtonStyle(.primary)
     }
 
     private var caption: String? {
@@ -261,51 +156,27 @@ struct PlaybackOffsetBar: View {
     }
 
     private var spacing: CGFloat {
-        #if os(tvOS)
-            32
-        #else
-            14
-        #endif
+        14
     }
 
     private var rowSpacing: CGFloat {
-        #if os(tvOS)
-            20
-        #else
-            10
-        #endif
+        10
     }
 
     private var headerFont: Font {
-        #if os(tvOS)
-            .callout.weight(.semibold)
-        #else
-            .headline
-        #endif
+        .headline
     }
 
     private var horizontalPadding: CGFloat {
-        #if os(tvOS)
-            36
-        #else
-            16
-        #endif
+        16
     }
 
     private var verticalPadding: CGFloat {
-        #if os(tvOS)
-            24
-        #else
-            10
-        #endif
+        10
     }
 
     private var cornerRadius: CGFloat {
-        #if os(tvOS)
-            28
-        #else
-            18
-        #endif
+        18
     }
 }
 
@@ -320,10 +191,6 @@ struct PlaybackOffsetStepper: View {
     let onStep: (_ direction: Int, _ coarse: Bool) -> Void
     var onReset: (() -> Void)?
 
-    #if os(tvOS)
-        @FocusState private var focusedControl: PlaybackOffsetControl?
-    #endif
-
     var body: some View {
         HStack(spacing: spacing) {
             stepButton(.coarseDecrease)
@@ -335,13 +202,6 @@ struct PlaybackOffsetStepper: View {
                 resetButton(action: onReset)
             }
         }
-        #if os(tvOS)
-        .defaultFocus($focusedControl, prefersInitialFocus ? .fineIncrease : nil)
-        .onAppear {
-            guard prefersInitialFocus else { return }
-            DispatchQueue.main.async { focusedControl = .fineIncrease }
-        }
-        #endif
     }
 
     private var offset: PlaybackOffset {
@@ -392,48 +252,26 @@ struct PlaybackOffsetStepper: View {
             isEnabled: enabled,
             action: { onStep(control.direction, control.isCoarse) },
         )
-        #if os(tvOS)
-        .focused($focusedControl, equals: control)
-        #endif
     }
 
     private func resetButton(action: @escaping () -> Void) -> some View {
         PlaybackOffsetResetButton(isEnabled: isEnabled && milliseconds != 0, action: action)
-        #if os(tvOS)
-            .focused($focusedControl, equals: .reset)
-        #endif
     }
 
     private var spacing: CGFloat {
-        #if os(tvOS)
-            20
-        #else
-            8
-        #endif
+        8
     }
 
     private var valueWidth: CGFloat {
-        #if os(tvOS)
-            200
-        #else
-            96
-        #endif
+        96
     }
 
     private var compactValueWidth: CGFloat {
-        #if os(tvOS)
-            200
-        #else
-            72
-        #endif
+        72
     }
 
     private var valueFont: Font {
-        #if os(tvOS)
-            .title3.weight(.semibold)
-        #else
-            .headline
-        #endif
+        .headline
     }
 }
 
@@ -446,13 +284,9 @@ struct PlaybackOffsetResetButton: View {
             Image(systemName: "arrow.counterclockwise")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.foreground)
-            #if !os(tvOS)
                 .frame(width: 36, height: 36)
-            #endif
         }
-        #if !os(tvOS)
         .buttonStyle(.plain)
-        #endif
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.35)
         .accessibilityLabel(Text("player.settings.sync.reset"))
@@ -479,178 +313,79 @@ enum PlaybackOffsetControl: String, Hashable {
     }
 }
 
-#if os(tvOS)
-    /// Steps once on press, then repeats while the remote's select button is held, faster and faster.
-    private struct PlaybackOffsetStepButton: View {
-        let title: String
-        let accessibilityLabel: String
-        let accessibilityValue: String
-        let isEnabled: Bool
-        let action: () -> Void
+/// Steps once on press, then repeats while held, faster and faster.
+private struct PlaybackOffsetStepButton: View {
+    let title: String
+    let accessibilityLabel: String
+    let accessibilityValue: String
+    let isEnabled: Bool
+    let action: () -> Void
 
-        @State private var repeatTask: Task<Void, Never>?
+    @State private var repeatTask: Task<Void, Never>?
 
-        var body: some View {
-            // Stepping is driven by the press itself, so the release action stays empty.
-            Button {} label: {
-                Text(title)
-                    .font(.headline)
-                    .monospacedDigit()
-                    .frame(minWidth: 72)
-            }
-            .buttonStyle(PlaybackOffsetRepeatButtonStyle { pressed in
-                if pressed {
-                    startIfNeeded()
-                } else {
-                    stop()
-                }
-            })
-            .disabled(!isEnabled)
+    var body: some View {
+        Text(title)
+            .font(.callout.weight(.semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .frame(minWidth: minSize, minHeight: minSize)
+            .background(
+                Color.primary.opacity(repeatTask == nil ? 0.12 : 0.28),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous),
+            )
+            .opacity(isEnabled ? 1 : 0.35)
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in startIfNeeded() }
+                    .onEnded { _ in stop() },
+            )
             .onChange(of: isEnabled) { _, enabled in
                 if !enabled {
                     stop()
                 }
             }
             .onDisappear(perform: stop)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityValue(accessibilityValue)
+            .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 if isEnabled {
                     action()
                 }
             }
-        }
+    }
 
-        private func startIfNeeded() {
-            guard repeatTask == nil, isEnabled else { return }
-            action()
-            repeatTask = Task { @MainActor in
-                var index = 0
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: PlaybackOffsetRepeat.interval(beforeRepeat: index))
-                    guard !Task.isCancelled else { return }
-                    action()
-                    index += 1
-                }
+    private var minSize: CGFloat {
+        #if os(iOS)
+            44
+        #else
+            30
+        #endif
+    }
+
+    private func startIfNeeded() {
+        guard repeatTask == nil, isEnabled else { return }
+        action()
+        repeatTask = Task { @MainActor in
+            var index = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: PlaybackOffsetRepeat.interval(beforeRepeat: index))
+                guard !Task.isCancelled else { return }
+                action()
+                index += 1
             }
         }
-
-        private func stop() {
-            repeatTask?.cancel()
-            repeatTask = nil
-        }
     }
 
-    /// The native style hides `isPressed`, so this one redraws the tvOS focus look itself.
-    private struct PlaybackOffsetRepeatButtonStyle: ButtonStyle {
-        let onPressChanged: (Bool) -> Void
-
-        func makeBody(configuration: Configuration) -> some View {
-            PlaybackOffsetRepeatButtonBody(configuration: configuration, onPressChanged: onPressChanged)
-        }
+    private func stop() {
+        repeatTask?.cancel()
+        repeatTask = nil
     }
-
-    private struct PlaybackOffsetRepeatButtonBody: View {
-        let configuration: ButtonStyleConfiguration
-        let onPressChanged: (Bool) -> Void
-
-        @Environment(\.isFocused) private var isFocused
-        @Environment(\.isEnabled) private var isEnabled
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(isFocused ? Color.black : Color.primary)
-                .padding(.horizontal, 32)
-                .padding(.vertical, 20)
-                .background(
-                    isFocused ? Color.white : Color.primary.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                )
-                .scaleEffect(isFocused && !configuration.isPressed ? 1.1 : 1)
-                .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 14, y: 8)
-                .opacity(isEnabled ? 1 : 0.35)
-                .animation(Motion.focus, value: isFocused)
-                .animation(Motion.focus, value: configuration.isPressed)
-                .onChange(of: configuration.isPressed) { _, pressed in
-                    onPressChanged(pressed)
-                }
-        }
-    }
-#else
-    /// Steps once on press, then repeats while held, faster and faster.
-    private struct PlaybackOffsetStepButton: View {
-        let title: String
-        let accessibilityLabel: String
-        let accessibilityValue: String
-        let isEnabled: Bool
-        let action: () -> Void
-
-        @State private var repeatTask: Task<Void, Never>?
-
-        var body: some View {
-            Text(title)
-                .font(.callout.weight(.semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 8)
-                .frame(minWidth: minSize, minHeight: minSize)
-                .background(
-                    Color.primary.opacity(repeatTask == nil ? 0.12 : 0.28),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous),
-                )
-                .opacity(isEnabled ? 1 : 0.35)
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { _ in startIfNeeded() }
-                        .onEnded { _ in stop() },
-                )
-                .onChange(of: isEnabled) { _, enabled in
-                    if !enabled {
-                        stop()
-                    }
-                }
-                .onDisappear(perform: stop)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(accessibilityLabel)
-                .accessibilityValue(accessibilityValue)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction {
-                    if isEnabled {
-                        action()
-                    }
-                }
-        }
-
-        private var minSize: CGFloat {
-            #if os(iOS)
-                44
-            #else
-                30
-            #endif
-        }
-
-        private func startIfNeeded() {
-            guard repeatTask == nil, isEnabled else { return }
-            action()
-            repeatTask = Task { @MainActor in
-                var index = 0
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: PlaybackOffsetRepeat.interval(beforeRepeat: index))
-                    guard !Task.isCancelled else { return }
-                    action()
-                    index += 1
-                }
-            }
-        }
-
-        private func stop() {
-            repeatTask?.cancel()
-            repeatTask = nil
-        }
-    }
-#endif
+}
 
 /// "Audio offset" in Settings > Playback: the same four buttons, without the bar.
 struct AudioDelaySettingsRow: View {
@@ -660,11 +395,9 @@ struct AudioDelaySettingsRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("settings.playback.audioDelay")
-                #if !os(tvOS)
-                    // Beside the title: next to the steppers it pushes them past an iPhone row's width.
-                    Spacer(minLength: 0)
-                    PlaybackOffsetResetButton(isEnabled: milliseconds != 0, action: reset)
-                #endif
+                // Beside the title: next to the steppers it pushes them past an iPhone row's width.
+                Spacer(minLength: 0)
+                PlaybackOffsetResetButton(isEnabled: milliseconds != 0, action: reset)
             }
             PlaybackOffsetStepper(
                 kind: .audio,
@@ -686,11 +419,7 @@ struct AudioDelaySettingsRow: View {
 
     /// tvOS keeps reset in the stepper so focus can move to it from the buttons.
     private var stepperReset: (() -> Void)? {
-        #if os(tvOS)
-            reset
-        #else
-            nil
-        #endif
+        nil
     }
 
     private func reset() {
