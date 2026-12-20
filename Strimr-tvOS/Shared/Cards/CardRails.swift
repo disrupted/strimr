@@ -37,7 +37,6 @@ struct CardRail: Identifiable {
     var onFocusExplore: ((ExploreItem) -> Void)?
     /// Cards that take focus to be browsed but have no action.
     var artworks: [CardRailArtwork] = []
-    var showsDivider = false
     var placeholders = 0
     var message: CardRailMessage?
     /// The rail scrolls to this card once, and takes focus on it when entered.
@@ -59,7 +58,7 @@ struct CardRail: Identifiable {
     }
 
     fileprivate var hasTitle: Bool {
-        !title.isEmpty || showsDivider
+        !title.isEmpty
     }
 }
 
@@ -239,6 +238,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var railsByID: [String: CardRail] = [:]
     private var mediaByRail: [String: [String: MediaDisplayItem]] = [:]
     private var peopleByRail: [String: [String: CastMember]] = [:]
+    private var captionHeights: [String: CGFloat] = [:]
     private var exploreByRail: [String: [String: ExploreItem]] = [:]
     private var artworksByRail: [String: [String: CardRailArtwork]] = [:]
     private var revealed: [String: String] = [:]
@@ -429,6 +429,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         var newPeopleByRail: [String: [String: CastMember]] = [:]
         var newExploreByRail: [String: [String: ExploreItem]] = [:]
         var newArtworksByRail: [String: [String: CardRailArtwork]] = [:]
+        var newCaptionHeights: [String: CGFloat] = [:]
         var newItems: [Section: [Item]] = [:]
         var changed: [Row] = []
         var relaidOut: [Section] = []
@@ -474,10 +475,16 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             newPeopleByRail[rail.id] = people
             newExploreByRail[rail.id] = explore
             newArtworksByRail[rail.id] = artworks
+            if rail.shape == .round {
+                newCaptionHeights[rail.id] = MediaCardCaptionView.personHeight(
+                    for: rail.people, width: LayoutMetrics.castCardWidth,
+                )
+            }
             if let old {
                 let isRelaidOut = old.title != rail.title || old.subtitle != rail.subtitle
+                    || captionHeights[rail.id] != newCaptionHeights[rail.id]
                     || old.systemImage != rail.systemImage || old.shape != rail.shape
-                    || old.showsDivider != rail.showsDivider || old.showsMessage != rail.showsMessage
+                    || old.showsMessage != rail.showsMessage
                 let hasNewCards = cards != items[section] || media != mediaByRail[rail.id]
                     || people != peopleByRail[rail.id] || explore != exploreByRail[rail.id]
                     || artworks != artworksByRail[rail.id]
@@ -513,6 +520,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         peopleByRail = newPeopleByRail
         exploreByRail = newExploreByRail
         artworksByRail = newArtworksByRail
+        captionHeights = newCaptionHeights
         items = newItems
         lastFocused = lastFocused.filter { newItems[$0.key] != nil }
         offsets = offsets.filter { newItems[$0.key] != nil }
@@ -622,6 +630,12 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         return MediaCardCell.Style(shape: shape, cardWidth: width.rounded(), showsLabels: showsLabels)
     }
 
+    private func style(for rail: CardRail?) -> MediaCardCell.Style {
+        var style = style(for: rail?.shape ?? .portrait)
+        style.captionHeight = rail.flatMap { captionHeights[$0.id] }
+        return style
+    }
+
     private func spacing(for shape: MediaCardCell.Shape) -> CGFloat {
         switch shape {
         case .portrait, .round: LayoutMetrics.railSpacing(for: .portrait)
@@ -673,7 +687,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             section.contentInsets.leading = insets.leading
             section.contentInsets.trailing = insets.trailing
         } else {
-            let style = style(for: rail?.shape ?? .portrait)
+            let style = style(for: rail)
             section = fullWidthSection(height: .absolute(style.cellHeight + LayoutMetrics.railVerticalInset * 2))
             // The cards scroll under the side margins, which the row applies itself.
             section.contentInsetsReference = .none
@@ -681,11 +695,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         section.contentInsets.top = hasTitle ? Self.titleSpacing : 0
         section.contentInsets.bottom = rowSpacing
         guard hasTitle else { return section }
-        let titleHeight = CardRailTitleView.height(
-            hasTitle: rail?.title.isEmpty != true,
-            hasSubtitle: rail?.subtitle != nil,
-            hasDivider: rail?.showsDivider == true,
-        )
+        let titleHeight = CardRailTitleView.height(hasSubtitle: rail?.subtitle != nil)
         let title = NSCollectionLayoutBoundarySupplementaryItem(
             layoutSize: NSCollectionLayoutSize(
                 widthDimension: .fractionalWidth(1),
@@ -804,7 +814,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                     title: rail?.title,
                     subtitle: rail?.subtitle,
                     systemImage: rail?.systemImage,
-                    showsDivider: rail?.showsDivider == true,
                 )
             }
             return view
@@ -819,7 +828,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             section: section,
             content: CardRailContent(
                 items: items[section] ?? [],
-                style: style(for: shape),
+                style: style(for: rail(in: section)),
                 spacing: spacing(for: shape),
                 leading: view.safeAreaInsets.left + insets.leading,
                 trailing: view.safeAreaInsets.right + insets.trailing,
@@ -1395,16 +1404,12 @@ private final class CardRailTitleView: UICollectionReusableView {
     private static let subtitleFont = UIFont.systemFont(ofSize: 20, weight: .regular)
     private static let subtitleSpacing: CGFloat = 2
 
-    private static let dividerRoom: CGFloat = 13
     static let dividerColor = UIColor(white: 1, alpha: 0.15)
 
-    static func height(hasTitle: Bool = true, hasSubtitle: Bool, hasDivider: Bool = false) -> CGFloat {
+    static func height(hasSubtitle: Bool) -> CGFloat {
         let title = font.lineHeight.rounded(.up)
-        let text = !hasTitle ? 0 : hasSubtitle ? title + subtitleSpacing + subtitleFont.lineHeight.rounded(.up) : title
-        return hasDivider ? text + dividerRoom : text
+        return hasSubtitle ? title + subtitleSpacing + subtitleFont.lineHeight.rounded(.up) : title
     }
-
-    private let divider = UIView()
 
     private let icon = UIImageView()
     private let label = UILabel()
@@ -1427,9 +1432,6 @@ private final class CardRailTitleView: UICollectionReusableView {
         stack.alignment = .leading
         stack.spacing = Self.subtitleSpacing
         stack.translatesAutoresizingMaskIntoConstraints = false
-        divider.backgroundColor = Self.dividerColor
-        divider.isHidden = true
-        addSubview(divider)
         addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -1444,13 +1446,7 @@ private final class CardRailTitleView: UICollectionReusableView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        divider.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 1)
-    }
-
-    func configure(title: String?, subtitle: String?, systemImage: String?, showsDivider: Bool) {
-        divider.isHidden = !showsDivider
+    func configure(title: String?, subtitle: String?, systemImage: String?) {
         label.text = title
         titleRow.isHidden = title?.isEmpty != false
         self.subtitle.text = subtitle

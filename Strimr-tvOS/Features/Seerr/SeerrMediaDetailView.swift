@@ -20,6 +20,7 @@ struct SeerrMediaDetailView: View {
 
             CardRails(
                 rails: rails,
+                rowSpacing: DetailHeaderLayout.rowSpacing,
                 header: CardRailsHeader(
                     make: { [viewModel, explore] in
                         SeerrMediaDetailHeaderController(viewModel: viewModel, explore: explore)
@@ -88,7 +89,6 @@ struct SeerrMediaDetailView: View {
                 )
             }
             cast.placeholders = 8
-            cast.showsDivider = true
             rails.append(cast)
         }
         if let collection = viewModel.collection, let parts = collection.parts, parts.count > 1 {
@@ -98,7 +98,6 @@ struct SeerrMediaDetailView: View {
                 items: parts,
                 kind: .movie,
             )
-            rail.showsDivider = true
             rails.append(rail)
         }
         let kind: ExploreItemKind = viewModel.media.mediaType == .tv ? .show : .movie
@@ -109,7 +108,6 @@ struct SeerrMediaDetailView: View {
                 items: section.items(in: viewModel),
                 kind: kind,
             )
-            rail.showsDivider = true
             if rail.exploreItems.isEmpty {
                 if let error = section.errorMessage(in: viewModel) {
                     rail.message = CardRailMessage(text: error, isError: true)

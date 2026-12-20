@@ -15,6 +15,7 @@ struct ExploreCatalogView: View {
 
             CardRails(
                 rails: rails,
+                rowSpacing: DetailHeaderLayout.rowSpacing,
                 header: CardRailsHeader(
                     make: { [viewModel] in ExploreCatalogHeaderController(viewModel: viewModel) },
                     update: { controller, _ in
@@ -37,7 +38,6 @@ struct ExploreCatalogView: View {
     private var rails: [CardRail] {
         guard !viewModel.related.isEmpty else { return [] }
         var rail = CardRail(id: "related", title: String(localized: "explore.detail.related"), items: [])
-        rail.showsDivider = true
         rail.exploreItems = viewModel.related
         rail.onSelectExplore = onSelectItem
         return [rail]
@@ -83,14 +83,15 @@ final class ExploreCatalogHeaderController: UIViewController {
         let stack = UIStackView(arrangedSubviews: [hero, watchlistButton, libraryView])
         stack.axis = .vertical
         stack.alignment = .leading
-        stack.spacing = 32
+        stack.spacing = DetailHeaderLayout.spacing
+        stack.setCustomSpacing(DetailHeaderLayout.actionsSpacing, after: hero)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28),
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -DetailHeaderLayout.bottomSpacing),
             hero.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
             libraryView.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])

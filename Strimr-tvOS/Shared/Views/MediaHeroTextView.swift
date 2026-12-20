@@ -31,6 +31,7 @@ final class MediaHeroTextView: UIView {
     private static let eyebrowFont = UIFont.systemFont(ofSize: 18, weight: .semibold)
     private static let spacing: CGFloat = 12
     private static let progressSpacing: CGFloat = 20
+    private static let titleSpacing: CGFloat = 20
     private static let fadeOut: TimeInterval = 0.15
     private static let fadeIn: TimeInterval = 0.25
     private static let logoCacheLimit = 64
@@ -282,6 +283,7 @@ final class MediaHeroTextView: UIView {
 
     private func updateExpansion() {
         summary.allowsExpansion = onExpandSummary != nil || onExpandCatalogSummary != nil
+        fitSummary()
     }
 
     private func apply(_ content: MediaHeroTextContent) {
@@ -338,8 +340,19 @@ final class MediaHeroTextView: UIView {
         let last = [summary, metaRow, secondaryLabel, titleBox].first { !$0.isHidden }
         for view in [titleBox, secondaryLabel, metaRow, summary] {
             let isLast = view === last && !progressBar.isHidden
-            stack.setCustomSpacing(isLast ? Self.progressSpacing : UIStackView.spacingUseDefault, after: view)
+            stack.setCustomSpacing(isLast ? Self.progressSpacing : spacing(after: view), after: view)
         }
+    }
+
+    private func spacing(after view: UIView) -> CGFloat {
+        if view === titleBox {
+            return Self.titleSpacing
+        }
+        // The platter of a focused summary reaches past its text and would cover the line above.
+        if view === metaRow, summary.allowsExpansion {
+            return Self.spacing + HeroSummaryControl.platterInsets.height
+        }
+        return Self.spacing
     }
 
     private func applyEyebrow(_ eyebrow: String?) {
@@ -564,7 +577,7 @@ private final class HeroSummaryControl: UIControl {
     static let maxLines = 3
     private static let font = UIFont.systemFont(ofSize: 26)
     private static let textColor = UIColor(white: 1, alpha: 0.65)
-    private static let platterInset: CGFloat = 16
+    static let platterInsets = CGSize(width: 16, height: 12)
 
     static var lineHeight: CGFloat {
         font.lineHeight
@@ -681,7 +694,7 @@ private final class HeroSummaryControl: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        platter.frame = bounds.insetBy(dx: -Self.platterInset, dy: -Self.platterInset)
+        platter.frame = bounds.insetBy(dx: -Self.platterInsets.width, dy: -Self.platterInsets.height)
         let fullHeight = label.text.map {
             ($0 as NSString).boundingRect(
                 with: CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude),
@@ -732,4 +745,14 @@ private final class HeroSummaryControl: UIControl {
             self.transform = pressed ? CGAffineTransform(scaleX: 0.98, y: 0.98) : .identity
         }
     }
+}
+
+/// Spacing of the headers above the rows of detail pages.
+enum DetailHeaderLayout {
+    static let spacing: CGFloat = 32
+    /// Leaves room under a focused summary, whose platter reaches past its text.
+    static let actionsSpacing: CGFloat = 40
+    /// With the room each row keeps for its focused cards, sections are as far apart as the header is from the first.
+    static let bottomSpacing: CGFloat = 56
+    static let rowSpacing: CGFloat = 16
 }

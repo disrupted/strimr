@@ -97,7 +97,7 @@ enum LayoutMetrics {
 
     static var castAvatarSize: CGFloat {
         #if os(tvOS)
-            176
+            200
         #elseif os(macOS)
             112
         #else

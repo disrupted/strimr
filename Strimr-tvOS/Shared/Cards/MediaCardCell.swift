@@ -66,6 +66,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         var shape = Shape.portrait
         var cardWidth: CGFloat
         var showsLabels = true
+        var captionHeight: CGFloat?
 
         var artSize: CGSize {
             Self.artSize(width: cardWidth, shape: shape)
@@ -73,7 +74,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
 
         var cellHeight: CGFloat {
             guard showsLabels || shape.alwaysShowsLabels else { return artSize.height }
-            return artSize.height + shape.labelSpacing + shape.captionLayout.height
+            return artSize.height + shape.labelSpacing + (captionHeight ?? shape.captionLayout.height)
         }
 
         static func artSize(width: CGFloat, shape: Shape) -> CGSize {
@@ -669,6 +670,26 @@ final class MediaCardCaptionView: UIView {
             case .person: title * 2 + personLineSpacing + metadata * 2
             }
         }
+    }
+
+    /// The captions of a row of people only take the lines its longest name and role need.
+    static func personHeight(for people: [CastMember], width: CGFloat) -> CGFloat {
+        let title = titleFont.lineHeight.rounded(.up)
+        let metadata = metadataFont.lineHeight.rounded(.up)
+        func lines(_ text: String, _ font: UIFont) -> CGFloat {
+            let height = (text as NSString).boundingRect(
+                with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                options: .usesLineFragmentOrigin,
+                attributes: [.font: font],
+                context: nil,
+            ).height
+            return min(2, max(1, (height / font.lineHeight).rounded()))
+        }
+        let nameLines = people.map { lines($0.name, titleFont) }.max() ?? 1
+        let roles = people.compactMap(\.character).filter { !$0.isEmpty }
+        let roleLines = people.isEmpty ? 1 : roles.map { lines($0, metadataFont) }.max() ?? 0
+        let roleHeight = roleLines > 0 ? personLineSpacing + metadata * roleLines : 0
+        return title * nameLines + roleHeight
     }
 
     enum Line { case secondary, tertiary }

@@ -130,14 +130,15 @@ final class MediaDetailHeaderController: UIViewController {
         ])
         stack.axis = .vertical
         stack.alignment = .leading
-        stack.spacing = 32
+        stack.spacing = DetailHeaderLayout.spacing
+        stack.setCustomSpacing(DetailHeaderLayout.actionsSpacing, after: hero)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28),
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -DetailHeaderLayout.bottomSpacing),
             hero.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
             playButton.heightAnchor.constraint(equalToConstant: Self.roundSize),
             seasonScroll.widthAnchor.constraint(equalTo: stack.widthAnchor),

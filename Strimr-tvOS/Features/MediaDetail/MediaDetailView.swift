@@ -56,6 +56,7 @@ struct MediaDetailView: View {
 
             CardRails(
                 rails: rails,
+                rowSpacing: DetailHeaderLayout.rowSpacing,
                 header: CardRailsHeader(
                     make: { MediaDetailHeaderController(viewModel: viewModel) },
                     update: { controller, context in
@@ -328,7 +329,6 @@ struct MediaDetailView: View {
             cast.people = viewModel.cast
             cast.onSelectPerson = onSelectPerson
             cast.placeholders = 8
-            cast.showsDivider = true
             rails.append(cast)
         }
         if !viewModel.extras.isEmpty {
@@ -339,12 +339,10 @@ struct MediaDetailView: View {
             )
             extras.shape = .landscape
             extras.onSelect = { onPlay($0.id, .clip) }
-            extras.showsDivider = true
             rails.append(extras)
         }
         if viewModel.relatedHubs.isEmpty || viewModel.relatedHubsErrorMessage != nil {
             var status = CardRail(id: "related", title: "", items: [])
-            status.showsDivider = true
             status.message = if let error = viewModel.relatedHubsErrorMessage {
                 CardRailMessage(text: error, isError: true)
             } else if viewModel.isLoadingRelatedHubs {
@@ -354,9 +352,8 @@ struct MediaDetailView: View {
             }
             rails.append(status)
         } else {
-            for (index, hub) in viewModel.relatedHubs.enumerated() {
+            for hub in viewModel.relatedHubs {
                 var rail = CardRail(id: "hub-\(hub.id)", title: hub.title, items: hub.items)
-                rail.showsDivider = index == 0
                 if hub.canShowViewAll {
                     rail.onViewAll = { coordinator.showHubDetail(hub) }
                 }
