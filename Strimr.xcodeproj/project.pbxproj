@@ -97,6 +97,7 @@
 				Features/Downloads/DownloadRowViews.swift,
 				Features/Downloads/DownloadSpeedMeter.swift,
 				Features/Explore/ExploreView.swift,
+				Features/Home/AutoAdvanceProgressCapsule.swift,
 				Features/Home/HomeRowSectionView.swift,
 				Features/Home/HomeView.swift,
 				Features/Library/LibraryBrowseView.swift,
