@@ -66,7 +66,9 @@ private final class LicenseTextController: UIViewController {
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.leadingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: SettingsListLayout.columnSpacing,
+            ),
             scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             label.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
             label.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -60),

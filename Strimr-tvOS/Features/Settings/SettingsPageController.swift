@@ -302,7 +302,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     override func viewDidLoad() {
         super.viewDidLoad()
         collectionView.delegate = self
-        SettingsListLayout.install(collectionView, in: self)
+        SettingsListLayout.install(collectionView, in: self, column: .secondary)
         for (press, direction) in [(UIPress.PressType.leftArrow, -1), (.rightArrow, 1)] {
             let recognizer = UITapGestureRecognizer(
                 target: self,

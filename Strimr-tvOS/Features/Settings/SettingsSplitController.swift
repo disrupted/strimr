@@ -87,9 +87,7 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
 
     private var stacks: [SettingsCategory: UINavigationController] = [:]
     private var category: SettingsCategory?
-    private var focusesDetail = false
     private var wasFocusInDetail = false
-    private var restoresDetailFocus = false
 
     init(context: SettingsContext) {
         self.context = context
@@ -121,7 +119,6 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
     /// The tab view is rebuilding: the next focus update returns to where the user was.
     func detach() {
         guard parent != nil else { return }
-        restoresDetailFocus = wasFocusInDetail
         willMove(toParent: nil)
         view.removeFromSuperview()
         removeFromParent()
@@ -138,22 +135,20 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         guard let next = context.nextFocusedView, next.isDescendant(of: view) else { return }
-        restoresDetailFocus = false
         wasFocusInDetail = category.flatMap { stacks[$0] }.map { next.isDescendant(of: $0.view) } ?? false
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if focusesDetail || restoresDetailFocus, let category, let stack = stacks[category] {
+        if wasFocusInDetail, let category, let stack = stacks[category] {
             return [stack]
         }
         return [sidebar]
     }
 
     func moveFocus(toDetail: Bool) {
-        focusesDetail = toDetail
+        wasFocusInDetail = toDetail
         setNeedsFocusUpdate()
         updateFocusIfNeeded()
-        focusesDetail = false
     }
 
     private func show(_ category: SettingsCategory) {
@@ -203,9 +198,16 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
 }
 
 enum SettingsListLayout {
+    /// Half the gutter between the columns, on each side of it: a focused row grows past its bounds.
+    static let columnSpacing: CGFloat = 40
+
     /// Below the navigation bar: in a split view column the bar does not scroll away, and rows would pass under its
     /// title.
-    static func install(_ collectionView: UICollectionView, in controller: UIViewController) {
+    static func install(
+        _ collectionView: UICollectionView,
+        in controller: UIViewController,
+        column: UISplitViewController.Column,
+    ) {
         collectionView.translatesAutoresizingMaskIntoConstraints = false
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.clipsToBounds = false
@@ -222,8 +224,12 @@ enum SettingsListLayout {
             clip.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
             collectionView.topAnchor.constraint(equalTo: clip.topAnchor),
             collectionView.bottomAnchor.constraint(equalTo: clip.bottomAnchor),
-            collectionView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-            collectionView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            collectionView.leadingAnchor.constraint(
+                equalTo: guide.leadingAnchor, constant: column == .secondary ? columnSpacing : 0,
+            ),
+            collectionView.trailingAnchor.constraint(
+                equalTo: guide.trailingAnchor, constant: column == .primary ? -columnSpacing : 0,
+            ),
         ])
     }
 }
@@ -256,7 +262,7 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
     override func viewDidLoad() {
         super.viewDidLoad()
         collectionView.delegate = self
-        SettingsListLayout.install(collectionView, in: self)
+        SettingsListLayout.install(collectionView, in: self, column: .primary)
     }
 
     override func updateProperties() {
@@ -283,8 +289,8 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
         onSelect(category)
         guard isViewLoaded else { return }
         var snapshot = dataSource.snapshot()
-        let changed = [previous, category].compactMap(\.self).filter { snapshot.indexOfItem($0) != nil }
-        snapshot.reconfigureItems(changed)
+        let changed = Set([previous, category].compactMap(\.self)).filter { snapshot.indexOfItem($0) != nil }
+        snapshot.reconfigureItems(Array(changed))
         dataSource.apply(snapshot, animatingDifferences: false)
     }
 
