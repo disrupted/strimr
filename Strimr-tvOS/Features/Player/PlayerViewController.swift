@@ -25,6 +25,9 @@ final class PlayerViewController: UIViewController, DismissReporting {
     private var subtitleSearch: UIViewController?
     private var appearancePanel: PanelController?
     private var adjustmentBar: PlayerAdjustmentBarController?
+    private var promptController: PlayerPromptController?
+    private var channelPanel: PanelController?
+    private let pauseScreenView = PlayerPauseScreenView()
     private var adjustmentBarTop: NSLayoutConstraint?
     private var adjustmentBarBottom: NSLayoutConstraint?
     private var hiddenTouchHandled = false
@@ -104,6 +107,8 @@ final class PlayerViewController: UIViewController, DismissReporting {
         focusAnchor.isFocusEnabled = { [weak self] in self?.currentFocusContext == .anchor }
         embed(controls)
         configureSkipButton()
+        pauseScreenView.alpha = 0
+        view.addSubview(pauseScreenView)
         embed(promptLayer)
         configureTransportBar()
 
@@ -170,7 +175,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
         videoContainer.frame = bounds
         videoView.bounds = CGRect(origin: .zero, size: bounds.size)
         videoView.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        for layer in [videoLayer.view, focusAnchor, controls.view, promptLayer.view] {
+        for layer in [videoLayer.view, focusAnchor, controls.view, pauseScreenView, promptLayer.view] {
             layer?.frame = bounds
         }
         if chrome.videoAreaSize != bounds.size {
@@ -218,7 +223,10 @@ final class PlayerViewController: UIViewController, DismissReporting {
             }
         }
 
+        updatePauseScreen()
         updateAdjustmentBar()
+        updatePrompt()
+        updateLiveChannels()
         updateAlert()
         updateSubtitleSearch()
         updateAppearancePanel()
@@ -226,8 +234,8 @@ final class PlayerViewController: UIViewController, DismissReporting {
 
     private var currentFocusContext: FocusContext {
         let session = chrome.session
-        if chrome.adjustmentBar != nil || chrome.isShowingLiveChannels
-            || session.nextEpisodePresentation.isPresented || session.sleepTimer.isPromptPresented
+        if chrome.adjustmentBar != nil || session.nextEpisodePresentation.isPresented
+            || session.sleepTimer.isPromptPresented
         {
             return .prompt
         }
@@ -247,7 +255,11 @@ final class PlayerViewController: UIViewController, DismissReporting {
         case .controls: [controls]
         case .skip: [skipButton]
         case .anchor: [focusAnchor]
-        case .prompt: [adjustmentBar.flatMap { $0.bar == chrome.adjustmentBar ? $0 : nil } ?? promptLayer]
+        case .prompt: [
+                promptController.flatMap { $0.prompt == wantedPrompt ? $0 : nil }
+                    ?? adjustmentBar.flatMap { $0.bar == chrome.adjustmentBar ? $0 : nil }
+                    ?? promptLayer,
+            ]
         }
     }
 
@@ -539,6 +551,98 @@ final class PlayerViewController: UIViewController, DismissReporting {
     private func alertDidClose() {
         presentedAlert = nil
         chrome.session.alert = nil
+    }
+
+    // MARK: Pause screen
+
+    private func updatePauseScreen() {
+        let viewModel = chrome.viewModel
+        let content = chrome.pauseScreen.isPresented ? viewModel.media.map { media in
+            PlayerPauseScreenView.Content(
+                media: media,
+                position: viewModel.position,
+                duration: viewModel.duration,
+                playbackRate: chrome.session.playbackRate,
+                showsEndsAtTime: chrome.settings.showEndsAtTime,
+                isLive: viewModel.isLivePlayback,
+                hidesSummary: media.shouldHideSpoilerSummary(
+                    at: environment[SettingsManager.self]?.interface.spoilerProtection ?? .off,
+                ),
+            )
+        } : nil
+        if let content {
+            pauseScreenView.show(content)
+        }
+        let alpha: CGFloat = content == nil ? 0 : 1
+        guard pauseScreenView.alpha != alpha else { return }
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.35) {
+            self.pauseScreenView.alpha = alpha
+        } completion: { [weak self] _ in
+            guard let self, pauseScreenView.alpha == 0 else { return }
+            pauseScreenView.show(nil)
+        }
+    }
+
+    // MARK: Prompts
+
+    private var wantedPrompt: PlayerPrompt? {
+        let session = chrome.session
+        if session.sleepTimer.isPromptPresented {
+            return .sleepTimer
+        }
+        if session.nextEpisodePresentation.isPresented, chrome.viewModel.artworkServices != nil {
+            return .nextEpisode
+        }
+        return nil
+    }
+
+    private func updatePrompt() {
+        let wanted = wantedPrompt
+        if let current = promptController, current.prompt != wanted {
+            promptController = nil
+            current.stop()
+            current.willMove(toParent: nil)
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) {
+                current.view.alpha = 0
+            } completion: { _ in
+                current.view.removeFromSuperview()
+                current.removeFromParent()
+            }
+        }
+        guard let wanted, promptController == nil else { return }
+        let prompt = PlayerPromptController(chrome: chrome, prompt: wanted, settings: environment[SettingsManager.self])
+        addChild(prompt)
+        prompt.view.frame = view.bounds
+        prompt.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        prompt.view.alpha = 0
+        view.addSubview(prompt.view)
+        prompt.didMove(toParent: self)
+        promptController = prompt
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) {
+            prompt.view.alpha = 1
+        }
+    }
+
+    // MARK: Live TV channels
+
+    private func updateLiveChannels() {
+        let isOpen = chrome.isShowingLiveChannels
+        if !isOpen, let channelPanel {
+            self.channelPanel = nil
+            channelPanel.dismiss(animated: true)
+            return
+        }
+        guard isOpen, channelPanel == nil else { return }
+        let panel = LiveTVChannelPanel.make(viewModel: chrome.viewModel) { [weak self] index in
+            self?.chrome.selectLiveChannel(at: index)
+        }
+        panel.onDismiss = { [weak self] in
+            guard let self, channelPanel === panel else { return }
+            channelPanel = nil
+            chrome.liveChannelsDidClose()
+        }
+        channelPanel = panel
+        presentFromFront(panel) { [weak self] in self?.chrome.isShowingLiveChannels == true }
     }
 
     // MARK: Adjustment bar

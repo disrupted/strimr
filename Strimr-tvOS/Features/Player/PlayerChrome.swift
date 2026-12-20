@@ -626,6 +626,18 @@ final class PlayerChrome: ChangeObserving {
         isShowingLiveChannels = true
     }
 
+    func selectLiveChannel(at index: Int) {
+        isShowingLiveChannels = false
+        session.switchLiveChannel(to: index)
+    }
+
+    func liveChannelsDidClose() {
+        guard isShowingLiveChannels else { return }
+        isShowingLiveChannels = false
+        buttonFocusRequest += 1
+        showControls(temporarily: true)
+    }
+
     // MARK: Panels
 
     func openSubtitleSearch() {

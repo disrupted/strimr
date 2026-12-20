@@ -74,7 +74,7 @@ struct PlayerVideoOverlayLayer: View {
     }
 }
 
-/// Drawn over the controls: messages, the pause screen, prompts, panels and adjustment bars.
+/// Drawn over the controls: the clock, messages and the Live TV recording flow.
 struct PlayerPromptLayer: View {
     @Bindable var chrome: PlayerChrome
 
@@ -111,39 +111,7 @@ struct PlayerPromptLayer: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .allowsHitTesting(false)
             }
-
-            if chrome.pauseScreen.isPresented, let media = viewModel.media {
-                PauseScreenOverlay(
-                    media: media,
-                    position: viewModel.position,
-                    duration: viewModel.duration,
-                    playbackRate: session.playbackRate,
-                    showsEndsAtTime: chrome.settings.showEndsAtTime,
-                    isLive: viewModel.isLivePlayback,
-                )
-                .transition(.opacity)
-            }
-
-            if session.nextEpisodePresentation.isPresented, let services = viewModel.artworkServices {
-                NextEpisodeOverlay(
-                    presentation: session.nextEpisodePresentation,
-                    services: services,
-                    onPlay: { await session.startPlayback(using: $0) },
-                    onClose: { session.close() },
-                )
-            }
-
-            if session.sleepTimer.isPromptPresented {
-                SleepTimerPromptOverlay(sleepTimer: session.sleepTimer)
-            }
-
-            LiveTVChannelPanelOverlay(
-                viewModel: viewModel,
-                isPresented: $chrome.isShowingLiveChannels,
-                onSelectChannel: { session.switchLiveChannel(to: $0) },
-            )
         }
-        .animation(Motion.animation(Motion.controls, reduceMotion: reduceMotion), value: chrome.pauseScreen.isPresented)
         .animation(Motion.animation(Motion.controls, reduceMotion: reduceMotion), value: chrome.controlsVisible)
         .liveTVRecordingFlow(
             viewModel: viewModel,
