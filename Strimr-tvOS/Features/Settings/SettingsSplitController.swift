@@ -199,8 +199,8 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
                     ParentalControlsEditorView(profileID: profileID)
                 }
             }
-        case .accounts: return SettingsHostedPage(title: title, context: context) { TVAccountsSettingsView() }
-        case .profiles: return SettingsHostedPage(title: title, context: context) { TVProfilesSettingsView() }
+        case .accounts: return SettingsPages.accounts(context)
+        case .profiles: return SettingsPages.profiles(context)
         case .homeNavigation: return SettingsPages.homeNavigation(context)
         case .accountPreferences: return SettingsPages.accountPreferences(context)
         case .integrations: return SettingsPages.integrations(context)

@@ -67,7 +67,7 @@ struct ProfileDetailView: View {
             }
         }
         .confirmationDialog(
-            linkPendingRemoval.map(title(of:)) ?? "",
+            linkPendingRemoval.map(sessionManager.connectionTitle) ?? "",
             isPresented: Binding(get: { linkPendingRemoval != nil }, set: {
                 if !$0 {
                     linkPendingRemoval = nil
@@ -174,7 +174,7 @@ struct ProfileDetailView: View {
                 }
             }
 
-            let plexAccountIDs = plexAccountIDs(of: profile)
+            let plexAccountIDs = sessionManager.plexAccountIDs(of: profile)
             if plexAccountIDs.count > 1 {
                 Section {
                     Picker("profiles.watchlistAccount", selection: Binding(
@@ -238,37 +238,10 @@ struct ProfileDetailView: View {
 
     private func connectionLabel(_ link: ProfileLink) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title(of: link))
-            Text(subtitle(of: link))
+            Text(sessionManager.connectionTitle(link))
+            Text(sessionManager.connectionSubtitle(link))
                 .font(.cardMetadata)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    private func title(of link: ProfileLink) -> String {
-        switch sessionManager.accountStore.account(id: link.accountID) {
-        case let .plex(account):
-            "Plex · \(account.displayName)"
-        case let .jellyfin(account):
-            account.connection.serverName
-        case nil:
-            link.accountID
-        }
-    }
-
-    private func subtitle(of link: ProfileLink) -> String {
-        switch link.user {
-        case let .plexHome(uuid):
-            sessionManager.profileStore.plexHomeUsers(accountID: link.accountID)
-                .first { $0.uuid == uuid }?.displayName ?? uuid
-        case .jellyfin:
-            sessionManager.accountStore.account(id: link.accountID)?.displayName ?? ""
-        }
-    }
-
-    private func plexAccountIDs(of profile: StrimrProfile) -> [String] {
-        sessionManager.links(for: profile).map(\.accountID).filter {
-            sessionManager.accountStore.account(id: $0)?.provider == .plex
         }
     }
 
@@ -278,6 +251,32 @@ struct ProfileDetailView: View {
         var updated = profile
         updated.name = trimmed
         sessionManager.profileStore.updateLocalProfile(updated)
+    }
+}
+
+extension SessionManager {
+    func connectionTitle(_ link: ProfileLink) -> String {
+        switch accountStore.account(id: link.accountID) {
+        case let .plex(account):
+            "Plex · \(account.displayName)"
+        case let .jellyfin(account):
+            account.connection.serverName
+        case nil:
+            link.accountID
+        }
+    }
+
+    func connectionSubtitle(_ link: ProfileLink) -> String {
+        switch link.user {
+        case let .plexHome(uuid):
+            profileStore.plexHomeUsers(accountID: link.accountID).first { $0.uuid == uuid }?.displayName ?? uuid
+        case .jellyfin:
+            accountStore.account(id: link.accountID)?.displayName ?? ""
+        }
+    }
+
+    func plexAccountIDs(of profile: StrimrProfile) -> [String] {
+        links(for: profile).map(\.accountID).filter { accountStore.account(id: $0)?.provider == .plex }
     }
 }
 

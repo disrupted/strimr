@@ -96,11 +96,11 @@ struct ServerStatusText: View {
     let connectionKind: PlexConnectionKind?
 
     var body: some View {
-        Text(title)
-            .foregroundStyle(color)
+        Text(Self.title(session, connectionKind: connectionKind))
+            .foregroundStyle(Self.color(session, connectionKind: connectionKind))
     }
 
-    private var title: LocalizedStringKey {
+    static func title(_ session: ServerSession, connectionKind: PlexConnectionKind?) -> LocalizedStringResource {
         guard session.isEnabled else { return "settings.accounts.status.disabled" }
         switch session.status {
         case .connecting:
@@ -116,7 +116,7 @@ struct ServerStatusText: View {
         }
     }
 
-    private var color: Color {
+    static func color(_ session: ServerSession, connectionKind: PlexConnectionKind?) -> Color {
         guard session.isEnabled else { return .secondary }
         switch session.status {
         case .ready:
@@ -130,7 +130,7 @@ struct ServerStatusText: View {
 }
 
 extension PlexConnectionKind {
-    var title: LocalizedStringKey {
+    var title: LocalizedStringResource {
         switch self {
         case .local:
             "settings.server.connection.local"

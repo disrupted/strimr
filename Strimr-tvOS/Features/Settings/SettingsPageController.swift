@@ -19,6 +19,7 @@ struct SettingsRow {
     enum Kind {
         case toggle(Binding<Bool>)
         case link(value: String?, destination: @MainActor () -> UIViewController)
+        case button(value: String?, disclosure: Bool, perform: @MainActor () -> Void)
         case choice(isSelected: Bool, select: @MainActor () -> Void)
         case action(destructive: Bool, perform: @MainActor () -> Void)
         case adjust(value: String, step: @MainActor (Int) -> Void)
@@ -38,6 +39,9 @@ struct SettingsRow {
     var subtitle: String?
     var symbol: String?
     var tint: UIColor?
+    var image: UIImage?
+    var valueTint: UIColor?
+    var isChecked = false
     var isEnabled = true
     var isLoading = false
     var kind: Kind
@@ -56,6 +60,20 @@ struct SettingsRow {
         destination: @escaping @MainActor () -> UIViewController,
     ) -> SettingsRow {
         SettingsRow(id: id, title: title, subtitle: subtitle, kind: .link(value: value, destination: destination))
+    }
+
+    static func button(
+        _ id: String,
+        title: String,
+        subtitle: String? = nil,
+        value: String? = nil,
+        disclosure: Bool = true,
+        perform: @escaping @MainActor () -> Void,
+    ) -> SettingsRow {
+        SettingsRow(
+            id: id, title: title, subtitle: subtitle,
+            kind: .button(value: value, disclosure: disclosure, perform: perform),
+        )
     }
 
     static func action(
@@ -142,6 +160,24 @@ struct SettingsRow {
         return row
     }
 
+    func image(_ image: UIImage?) -> SettingsRow {
+        var row = self
+        row.image = image
+        return row
+    }
+
+    func valueTint(_ tint: UIColor?) -> SettingsRow {
+        var row = self
+        row.valueTint = tint
+        return row
+    }
+
+    func checked(_ isChecked: Bool) -> SettingsRow {
+        var row = self
+        row.isChecked = isChecked
+        return row
+    }
+
     func loading(_ isLoading: Bool) -> SettingsRow {
         var row = self
         row.isLoading = isLoading
@@ -181,6 +217,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     private var editedText: Binding<String>?
     private let onAppear: (@MainActor () async -> Void)?
     var onDisappear: (@MainActor () -> Void)?
+    var onDidAppear: (@MainActor () -> Void)?
     private var appearTask: Task<Void, Never>?
     private var moving: (id: ItemID, origin: Int)?
 
@@ -206,6 +243,11 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         appearTask = Task { await onAppear() }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        onDidAppear?()
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         appearTask?.cancel()
@@ -224,6 +266,27 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         alert.addAction(UIAlertAction(title: String(localized: "common.actions.done"), style: .cancel) { _ in
             onDismiss()
         })
+        present(alert, animated: true)
+    }
+
+    func confirm(
+        _ title: String?,
+        message: String? = nil,
+        style: UIAlertController.Style = .alert,
+        actions: [(title: String, isDestructive: Bool, perform: @MainActor () -> Void)],
+    ) {
+        guard presentedViewController == nil else { return }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: style)
+        for action in actions {
+            alert
+                .addAction(UIAlertAction(
+                    title: action.title,
+                    style: action.isDestructive ? .destructive : .default,
+                ) { _ in
+                    action.perform()
+                })
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "common.actions.cancel"), style: .cancel))
         present(alert, animated: true)
     }
 
@@ -438,6 +501,8 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
             isOn.wrappedValue.toggle()
         case let .link(_, destination):
             navigationController?.pushViewController(destination(), animated: true)
+        case let .button(_, _, perform):
+            perform()
         case let .choice(_, select):
             select()
         case let .action(_, perform):
@@ -563,6 +628,12 @@ private final class SettingsRowCell: UICollectionViewListCell {
             content.imageProperties.tintColor = tint
         }
         content.imageProperties.reservedLayoutSize = CGSize(width: 44, height: 0)
+        if let image = row.image {
+            content.image = image
+            content.imageProperties.maximumSize = CGSize(width: 60, height: 60)
+            content.imageProperties.reservedLayoutSize = CGSize(width: 60, height: 60)
+            content.imageProperties.cornerRadius = 10
+        }
         content.secondaryTextProperties.numberOfLines = 0
         content.textToSecondaryTextVerticalPadding = 6
         if !row.isEnabled {
@@ -576,6 +647,9 @@ private final class SettingsRowCell: UICollectionViewListCell {
                 tintColor: state.isFocused ? .black : .label,
             ))]
             : accessories(for: row, focused: state.isFocused)
+        if row.isChecked, !isMoving {
+            accessories.insert(.checkmark(), at: 0)
+        }
         if row.isLoading {
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.color = state.isFocused ? .black : .secondaryLabel
@@ -608,6 +682,9 @@ private final class SettingsRowCell: UICollectionViewListCell {
         case let .link(value, _):
             return (value.map { [UICellAccessory.label(text: $0, options: .init(tintColor: tint))] } ?? [])
                 + [.disclosureIndicator(options: .init(tintColor: tint))]
+        case let .button(value, disclosure, _):
+            return (value.map { [UICellAccessory.label(text: $0, options: .init(tintColor: tint))] } ?? [])
+                + (disclosure ? [.disclosureIndicator(options: .init(tintColor: tint))] : [])
         case let .choice(isSelected, _):
             return isSelected ? [.checkmark()] : []
         case let .adjust(value, _):
@@ -618,7 +695,7 @@ private final class SettingsRowCell: UICollectionViewListCell {
                 maintainsFixedSize: true,
             ))]
         case let .info(value):
-            return value.map { [.label(text: $0, options: .init(tintColor: .secondaryLabel))] } ?? []
+            return value.map { [.label(text: $0, options: .init(tintColor: row.valueTint ?? .secondaryLabel))] } ?? []
         case let .text(text, field):
             let value = text.wrappedValue
             guard !value.isEmpty else {
