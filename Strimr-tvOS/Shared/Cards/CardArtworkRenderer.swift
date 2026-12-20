@@ -12,11 +12,11 @@ nonisolated struct CardArtworkStatus: Hashable, Sendable {
     var hidesSpoiler = false
 
     var showsRow: Bool {
-        progress != nil || label != nil || watched
+        progress != nil || label != nil
     }
 
     var isEmpty: Bool {
-        !showsRow && unwatchedCount == nil && !hidesSpoiler
+        !showsRow && unwatchedCount == nil && !watched && !hidesSpoiler
     }
 
     static func remainingText(duration: TimeInterval?, viewOffset: TimeInterval?) -> String? {
@@ -87,6 +87,8 @@ nonisolated enum CardArtworkRenderer {
             }
             if let count = status.unwatchedCount {
                 drawCount(count, size: size)
+            } else if status.watched, status.progress == nil {
+                drawWatched(size: size)
             }
             if status.hidesSpoiler {
                 drawSpoilerMark()
@@ -100,11 +102,8 @@ nonisolated enum CardArtworkRenderer {
             let text = status.remaining.map { ($0 as NSString).size(withAttributes: attributes).width + 10 } ?? 0
             return 40 + text
         }
-        if let label = status.label {
-            let text = (label as NSString).size(withAttributes: attributes).width
-            return min(size.width - inset * 2, (status.labelSymbol == nil ? 0 : 15 + 8) + text)
-        }
-        return 22
+        let text = ((status.label ?? "") as NSString).size(withAttributes: attributes).width
+        return min(size.width - inset * 2, (status.labelSymbol == nil ? 0 : 15 + 8) + text)
     }
 
     private static func spotEllipse(rowWidth: CGFloat, size: CGSize) -> CGRect {
@@ -200,8 +199,6 @@ nonisolated enum CardArtworkRenderer {
                 x += symbol.size.width + 8
             }
             drawText(label, x: x, midY: midY, color: color, maxX: size.width - inset)
-        } else if status.watched, let symbol = symbol("checkmark.circle.fill", pointSize: 20, color: color) {
-            symbol.draw(at: CGPoint(x: x, y: midY - symbol.size.height / 2))
         }
     }
 
@@ -234,6 +231,16 @@ nonisolated enum CardArtworkRenderer {
         UIColor.black.withAlphaComponent(0.55).setFill()
         UIBezierPath(roundedRect: frame, cornerRadius: height / 2).fill()
         text.draw(at: CGPoint(x: frame.midX - textSize.width / 2, y: frame.midY - textSize.height / 2))
+    }
+
+    /// Top right like the unwatched count, clear of the titles most posters carry at the bottom.
+    private static func drawWatched(size: CGSize) {
+        guard let symbol = UIImage(
+            systemName: "checkmark.circle.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold)
+                .applying(UIImage.SymbolConfiguration(paletteColors: [.white, UIColor.black.withAlphaComponent(0.55)])),
+        ) else { return }
+        symbol.draw(at: CGPoint(x: size.width - 12 - symbol.size.width, y: 12))
     }
 
     private static func drawSpoilerMark() {
