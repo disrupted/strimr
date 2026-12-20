@@ -522,7 +522,10 @@ final class PlayerControlsController: UIViewController {
                 }
             }
         }
-        chrome.registerInteraction()
+        // On the device, hiding the controls can briefly put the focus back on the timeline.
+        if chrome.controlsVisible {
+            chrome.registerInteraction()
+        }
     }
 }
 

@@ -97,6 +97,8 @@ final class PlayerViewController: UIViewController, DismissReporting {
         embed(videoLayer)
         videoLayer.view.isUserInteractionEnabled = false
         view.addSubview(focusAnchor)
+        // Focus updates can run before updateProperties, and must already see the anchor the context prefers.
+        focusAnchor.isFocusEnabled = { [weak self] in self?.currentFocusContext == .anchor }
         embed(controls)
         configureSkipButton()
         embed(promptLayer)
@@ -194,7 +196,6 @@ final class PlayerViewController: UIViewController, DismissReporting {
             }
         }
         promptLayer.view.isUserInteractionEnabled = context == .prompt
-        focusAnchor.isFocusEnabled = context == .anchor
 
         let marker = chrome.viewModel.activeSkipMarker
         skipButton.configuration?.title = marker?.skipTitle
@@ -335,7 +336,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
         super.pressesCancelled(presses, with: event)
     }
 
-    // A thumb resting on the touch surface also moves a little, so only a deliberate swipe counts.
+    /// A thumb resting on the touch surface also moves a little, so only a deliberate swipe counts.
     @objc private func handleHiddenTouch(_ recognizer: UIPanGestureRecognizer) {
         switch recognizer.state {
         case .changed:
@@ -607,9 +608,9 @@ extension PlayerViewController: UIGestureRecognizerDelegate {
 
 /// Holds the focus while the controls are hidden, so the player keeps receiving the remote's presses.
 final class PlayerFocusAnchorView: UIView {
-    var isFocusEnabled = false
+    var isFocusEnabled: () -> Bool = { false }
 
     override var canBecomeFocused: Bool {
-        isFocusEnabled
+        isFocusEnabled()
     }
 }
