@@ -38,6 +38,8 @@ final class MediaDetailViewModel {
     private var fallbackPlaybackTarget: MediaDetailPlaybackTarget?
     var heroImageURL: URL?
     var isLoading = false
+    /// Only until the details arrive: the rest of the load would keep an empty cast's placeholders on screen.
+    var isLoadingCast = false
     var errorMessage: String?
     var backdropGradient: [Color] = []
     var seasons: [MediaItem] = []
@@ -1449,6 +1451,7 @@ final class MediaDetailViewModel {
 
     private func loadCommonDetails(preservingExistingContent: Bool) async {
         isLoading = true
+        isLoadingCast = !preservingExistingContent
         errorMessage = nil
         if !preservingExistingContent {
             cast = []
@@ -1462,7 +1465,10 @@ final class MediaDetailViewModel {
             onDeckItem = nil
             fallbackPlaybackTarget = nil
         }
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            isLoadingCast = false
+        }
 
         #if !os(tvOS)
             if !preservingExistingContent, detailTargetID == media.id,
@@ -1498,6 +1504,7 @@ final class MediaDetailViewModel {
                 preservingExistingContent: preservingExistingContent,
             )
             cast = content.cast
+            isLoadingCast = false
             relatedHubs = content.relatedHubs
             relatedHubsErrorMessage = nil
             loadExtras(for: media.mediaItem)

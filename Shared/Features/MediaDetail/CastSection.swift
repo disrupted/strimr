@@ -14,7 +14,7 @@ struct CastSection: View {
     }
 
     var body: some View {
-        if viewModel.isLoading || !viewModel.cast.isEmpty {
+        if viewModel.isLoadingCast || !viewModel.cast.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Divider()
 
