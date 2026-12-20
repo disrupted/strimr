@@ -125,12 +125,7 @@ struct MediaSourceSelectionView: View {
             }
             // Buttons in a list draw their label in the accent color.
             .tint(Color.primary)
-            #if os(tvOS)
-                .scrollClipDisabled()
-                // Room for the focused row to grow below the title's divider.
-                .contentMargins(.top, 24, for: .scrollContent)
-            #endif
-                .taskModalTitle(title)
+            .taskModalTitle(title)
         }
         .presentationDetents([.medium, .large])
         .task { await loadDetails() }
@@ -176,13 +171,8 @@ struct MediaSourceSelectionView: View {
         .padding(.vertical, 4)
     }
 
-    #if os(tvOS)
-        private static let iconSize: CGFloat = 64
-        private static let spacing: CGFloat = 24
-    #else
-        private static let iconSize: CGFloat = 36
-        private static let spacing: CGFloat = 12
-    #endif
+    private static let iconSize: CGFloat = 36
+    private static let spacing: CGFloat = 12
 
     private func libraryLine(for item: MediaItem, details: MediaCopyDetails) -> String? {
         let parts = [details.libraryTitle(for: item, libraryStore: libraryStore), details.bitrateText]

@@ -13,25 +13,28 @@ struct LiveTVGuideGridActions {
 #if os(iOS) || os(tvOS)
     import UIKit
 
-    /// The guide as a virtualized collection view: 300 channels over a day of programs only create the visible cells.
-    struct LiveTVGuideGrid: UIViewControllerRepresentable {
-        let model: LiveTVGuideGridModel
-        let services: MediaServices
-        let scrollRequest: LiveTVGuideScrollRequest?
-        let actions: LiveTVGuideGridActions
+    #if os(iOS)
+        /// The guide as a virtualized collection view: 300 channels over a day of programs only create the visible
+        /// cells.
+        struct LiveTVGuideGrid: UIViewControllerRepresentable {
+            let model: LiveTVGuideGridModel
+            let services: MediaServices
+            let scrollRequest: LiveTVGuideScrollRequest?
+            let actions: LiveTVGuideGridActions
 
-        func makeUIViewController(context _: Context) -> LiveTVGuideGridController {
-            LiveTVGuideGridController(services: services)
-        }
+            func makeUIViewController(context _: Context) -> LiveTVGuideGridController {
+                LiveTVGuideGridController(services: services)
+            }
 
-        func updateUIViewController(_ controller: LiveTVGuideGridController, context _: Context) {
-            controller.actions = actions
-            controller.update(model: model)
-            if let scrollRequest {
-                controller.perform(scrollRequest)
+            func updateUIViewController(_ controller: LiveTVGuideGridController, context _: Context) {
+                controller.actions = actions
+                controller.update(model: model)
+                if let scrollRequest {
+                    controller.perform(scrollRequest)
+                }
             }
         }
-    }
+    #endif
 
     final class LiveTVGuideGridController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
         fileprivate static let rulerKind = "ruler"

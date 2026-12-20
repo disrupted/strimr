@@ -38,24 +38,20 @@ struct MediaHubSection<Content: View>: View {
 
     @ViewBuilder
     private var titleView: some View {
-        #if !os(tvOS)
-            if let onViewAll {
-                Button(action: onViewAll) {
-                    HStack(spacing: 4) {
-                        titleText
-                        Image(systemName: "chevron.right")
-                            .font(.facts.weight(.semibold))
-                            .foregroundStyle(.textTertiary)
-                    }
+        if let onViewAll {
+            Button(action: onViewAll) {
+                HStack(spacing: 4) {
+                    titleText
+                    Image(systemName: "chevron.right")
+                        .font(.facts.weight(.semibold))
+                        .foregroundStyle(.textTertiary)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("hub.viewAll"))
-            } else {
-                titleText
             }
-        #else
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("hub.viewAll"))
+        } else {
             titleText
-        #endif
+        }
     }
 
     private var titleText: some View {

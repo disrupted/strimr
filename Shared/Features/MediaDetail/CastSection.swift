@@ -54,15 +54,9 @@ struct CastCarousel: View {
             }
             .padding(.vertical, LayoutMetrics.railVerticalInset)
         }
-        #if !os(tvOS)
         .padding(.vertical, -LayoutMetrics.railVerticalInset)
-        #endif
         .railBleed(pageMargin: pageMargin)
         .mouseDragScrolling()
-        #if os(tvOS)
-            .scrollClipDisabled()
-            .focusSection()
-        #endif
     }
 }
 
@@ -71,10 +65,7 @@ struct CastCard: View {
     let imageURL: URL?
     let artworkPath: String?
     let onSelect: (() -> Void)?
-    #if os(tvOS)
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @FocusState private var isFocused: Bool
-    #elseif os(macOS)
+    #if os(macOS)
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var isFocused = false
     #endif
@@ -82,35 +73,23 @@ struct CastCard: View {
     private let avatarSize = LayoutMetrics.castAvatarSize
 
     var body: some View {
-        #if os(tvOS)
-            if let onSelect {
-                content
-                    .contentShape(Rectangle())
-                    .focusable()
-                    .focused($isFocused)
-                    .onTapGesture(perform: onSelect)
-            } else {
+        if let onSelect {
+            Button(action: onSelect) {
                 content
             }
-        #else
-            if let onSelect {
-                Button(action: onSelect) {
-                    content
-                }
-                .buttonStyle(.plain)
-                #if os(macOS)
-                    .onHover { isFocused = $0 }
-                #endif
-            } else {
-                content
-            }
-        #endif
+            .buttonStyle(.plain)
+            #if os(macOS)
+                .onHover { isFocused = $0 }
+            #endif
+        } else {
+            content
+        }
     }
 
     private var content: some View {
         VStack(spacing: LayoutMetrics.cardLabelSpacing) {
             avatar
-            #if os(tvOS) || os(macOS)
+            #if os(macOS)
                 .cardFocusStyle(isFocused: isFocused)
             #endif
 
@@ -168,7 +147,7 @@ struct CastCard: View {
             }
         }
         .multilineTextAlignment(.center)
-        #if os(tvOS) || os(macOS)
+        #if os(macOS)
             // Follows the bottom edge of the focused avatar so the lifted photo does not cover its caption.
             .offset(y: isFocused && !reduceMotion ? avatarSize * (CardFocusStyle.focusedScale - 1) / 2 : 0)
             .animation(Motion.animation(Motion.focusScale, reduceMotion: reduceMotion), value: isFocused)
@@ -176,20 +155,12 @@ struct CastCard: View {
     }
 
     private var nameOpacity: Double {
-        #if os(tvOS)
-            isFocused ? 1 : 0.45
-        #else
-            1
-        #endif
+        1
     }
 
     /// Relative to `textSecondary`, matching the unfocused captions of media cards.
     private var characterOpacity: Double {
-        #if os(tvOS)
-            isFocused ? 1 : 0.32 / 0.65
-        #else
-            1
-        #endif
+        1
     }
 }
 
@@ -214,9 +185,6 @@ struct CastSkeleton: View {
                     .frame(width: LayoutMetrics.castCardWidth)
                 }
             }
-            #if os(tvOS)
-            .padding(.vertical, LayoutMetrics.railVerticalInset)
-            #endif
         }
         .scrollDisabled(true)
         .railBleed(pageMargin: pageMargin)

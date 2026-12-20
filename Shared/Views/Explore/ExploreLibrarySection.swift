@@ -29,9 +29,6 @@ struct ExploreLibrarySection: View {
                         copyRow(copy)
                     }
                 }
-                #if os(tvOS)
-                .focusSection()
-                #endif
                 if viewModel.uncheckedServers > 0 {
                     note("explore.detail.uncheckedServers \(viewModel.uncheckedServers)", systemImage: "icloud.slash")
                 }
@@ -71,27 +68,16 @@ struct ExploreLibrarySection: View {
             }
             .padding(14)
             .frame(maxWidth: rowMaxWidth, alignment: .leading)
-            #if !os(tvOS)
-                .background(
-                    RoundedRectangle(cornerRadius: LayoutMetrics.cardCornerRadius, style: .continuous)
-                        .fill(.surfaceSubtle),
-                )
-            #endif
+            .background(
+                RoundedRectangle(cornerRadius: LayoutMetrics.cardCornerRadius, style: .continuous)
+                    .fill(.surfaceSubtle),
+            )
         }
-        #if os(tvOS)
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.roundedRectangle(radius: LayoutMetrics.cardCornerRadius))
-        #else
         .buttonStyle(.plain)
-        #endif
     }
 
     private var rowMaxWidth: CGFloat {
-        #if os(tvOS)
-            900
-        #else
-            560
-        #endif
+        560
     }
 }
 

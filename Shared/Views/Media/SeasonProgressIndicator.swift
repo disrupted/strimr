@@ -5,13 +5,8 @@ import SwiftUI
 struct SeasonProgressIndicator: View {
     let progress: EpisodeProgress
 
-    #if os(tvOS)
-        @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 20
-        private let lineWidth: CGFloat = 3
-    #else
-        @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 12
-        private let lineWidth: CGFloat = 2
-    #endif
+    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 12
+    private let lineWidth: CGFloat = 2
 
     var body: some View {
         Group {

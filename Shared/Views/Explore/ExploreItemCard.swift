@@ -44,11 +44,7 @@ struct ExploreItemCard: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(SettingsManager.self) private var settingsManager
-    #if os(tvOS)
-        @Environment(ExploreFocusModel.self) private var focusModel: ExploreFocusModel?
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @FocusState private var isFocused: Bool
-    #elseif os(macOS)
+    #if os(macOS)
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var isFocused = false
     #endif
@@ -72,7 +68,7 @@ struct ExploreItemCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: LayoutMetrics.cardLabelSpacing) {
             ExploreItemArtworkView(item: item, width: size.width, height: size.height)
-            #if os(tvOS) || os(macOS)
+            #if os(macOS)
                 .cardFocusStyle(isFocused: isFocused)
             #endif
 
@@ -82,16 +78,7 @@ struct ExploreItemCard: View {
         }
         .frame(width: size.width, alignment: .leading)
         .contentShape(Rectangle())
-        #if os(tvOS)
-            .focusable()
-            .focused($isFocused)
-            .onChange(of: isFocused) { _, focused in
-                if focused {
-                    focusModel?.focusedItem = item
-                }
-            }
-            .onPlayPauseCommand(perform: onTap)
-        #elseif os(macOS)
+        #if os(macOS)
             .onHover { isFocused = $0 }
         #endif
             .onTapGesture(perform: onTap)
@@ -111,7 +98,7 @@ struct ExploreItemCard: View {
                 .opacity(metadataOpacity)
                 .lineLimit(1)
         }
-        #if os(tvOS) || os(macOS)
+        #if os(macOS)
         // Follows the bottom edge of the focused artwork so the lifted card does not cover its caption.
         .offset(y: isFocused && !reduceMotion ? size.height * (CardFocusStyle.focusedScale - 1) / 2 : 0)
         .animation(Motion.animation(Motion.focusScale, reduceMotion: reduceMotion), value: isFocused)
@@ -119,28 +106,16 @@ struct ExploreItemCard: View {
     }
 
     private var titleOpacity: Double {
-        #if os(tvOS)
-            isFocused ? 1 : 0.45
-        #else
-            1
-        #endif
+        1
     }
 
     private var metadataOpacity: Double {
-        #if os(tvOS)
-            isFocused ? 1 : 0.32 / 0.65
-        #else
-            1
-        #endif
+        1
     }
 }
 
 struct ExploreCarousel: View {
     @Environment(\.railPageMargin) private var pageMargin
-    #if os(tvOS)
-        @FocusState private var focusedItemID: String?
-        @State private var lastFocusedItemID: String?
-    #endif
 
     let items: [ExploreItem]
     let showsLabels: Bool
@@ -167,93 +142,16 @@ struct ExploreCarousel: View {
                     ExploreItemCard(item: item, showsLabels: showsLabels) {
                         onSelect(item)
                     }
-                    #if os(tvOS)
-                    .focused($focusedItemID, equals: item.id)
-                    #endif
                 }
-                #if os(tvOS)
-                    if let onViewAll {
-                        // Moving back from "View all" lands on the last card, which must not be redirected.
-                        ExploreViewAllCard(action: onViewAll) { lastFocusedItemID = items.last?.id }
-                    }
-                #endif
             }
             .padding(.vertical, LayoutMetrics.railVerticalInset)
         }
-        #if !os(tvOS)
         // Gives the lifted card room inside the clipping scroll view without moving the rail.
         .padding(.vertical, -LayoutMetrics.railVerticalInset)
-        #endif
         .railBleed(pageMargin: pageMargin)
         .mouseDragScrolling()
-        #if os(tvOS)
-            .scrollClipDisabled()
-            .focusSection()
-            .onChange(of: focusedItemID) { oldID, newID in
-                guard let newID else { return }
-                // `defaultFocus` is ignored when entering a focus section with the remote, so redirect by hand.
-                if oldID == nil, let target = entryItemID, target != newID {
-                    focusedItemID = target
-                    return
-                }
-                lastFocusedItemID = newID
-            }
-        #endif
     }
-
-    #if os(tvOS)
-        private var entryItemID: String? {
-            if let lastFocusedItemID, items.contains(where: { $0.id == lastFocusedItemID }) {
-                return lastFocusedItemID
-            }
-            return items.first?.id
-        }
-    #endif
 }
-
-#if os(tvOS)
-    /// The "View all" card that ends library rails, for the portrait Explore cards.
-    private struct ExploreViewAllCard: View {
-        let action: () -> Void
-        let onFocus: () -> Void
-
-        @Environment(\.horizontalSizeClass) private var sizeClass
-        @Environment(SettingsManager.self) private var settingsManager
-        @FocusState private var isFocused: Bool
-
-        var body: some View {
-            let size = LayoutMetrics.cardSize(
-                for: .portrait,
-                sizeClass: sizeClass,
-                posterScale: settingsManager.interface.posterSize.scale,
-            )
-            VStack(spacing: 12) {
-                Image(systemName: "rectangle.stack.badge.plus")
-                    .font(.system(size: 56, weight: .semibold))
-                Text("hub.viewAll")
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                    .multilineTextAlignment(.center)
-            }
-            .foregroundStyle(.textSecondary)
-            .frame(width: size.width, height: size.height)
-            .background(.surfaceSubtle)
-            .mediaArtworkStyle(borderColor: .strokeSubtle)
-            .cardFocusStyle(isFocused: isFocused)
-            .focusable()
-            .focused($isFocused)
-            .onChange(of: isFocused) { _, isFocused in
-                if isFocused {
-                    onFocus()
-                }
-            }
-            .onPlayPauseCommand(perform: action)
-            .onTapGesture(perform: action)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-        }
-    }
-#endif
 
 /// A search result, laid out like a library search result.
 struct ExploreSearchRow: View {
