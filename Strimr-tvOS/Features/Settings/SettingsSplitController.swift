@@ -52,14 +52,42 @@ private struct SettingsSplit: UIViewControllerRepresentable {
     let cache: SettingsNavigationCache
     let makeContext: (EnvironmentValues) -> SettingsContext
 
-    func makeUIViewController(context: Context) -> SettingsSplitController {
-        let settingsContext = makeContext(context.environment)
-        return cache.controller(profileID: settingsContext.sessionManager.activeProfile?.id) {
-            SettingsSplitController(context: settingsContext)
-        }
+    func makeUIViewController(context: Context) -> SettingsSplitHost {
+        SettingsSplitHost(cache: cache, context: makeContext(context.environment))
     }
 
-    func updateUIViewController(_: SettingsSplitController, context _: Context) {}
+    func updateUIViewController(_: SettingsSplitHost, context _: Context) {}
+}
+
+/// Rebuilding the tab view can make a second host before the first one leaves: the one on screen takes Settings.
+private final class SettingsSplitHost: UIViewController {
+    private let cache: SettingsNavigationCache
+    private let context: SettingsContext
+
+    init(cache: SettingsNavigationCache, context: SettingsContext) {
+        self.cache = cache
+        self.context = context
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        let split = cache.controller(profileID: context.sessionManager.activeProfile?.id) { [context] in
+            SettingsSplitController(context: context)
+        }
+        guard split.parent !== self else { return }
+        split.detach()
+        addChild(split)
+        split.view.frame = view.bounds
+        split.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(split.view)
+        split.didMove(toParent: self)
+    }
 }
 
 /// Keeps Settings alive while it is open, so rebuilding the tab view (switching the tab bar placement
@@ -71,7 +99,6 @@ final class SettingsNavigationCache {
 
     func controller(profileID: String?, make: () -> SettingsSplitController) -> SettingsSplitController {
         if let controller, self.profileID == profileID {
-            controller.detach()
             return controller
         }
         let controller = make()
