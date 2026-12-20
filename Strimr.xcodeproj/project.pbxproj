@@ -169,6 +169,7 @@
 				Features/Settings/SettingsRowDescription.swift,
 				Features/Settings/SettingsSubtitlesView.swift,
 				Features/Settings/SettingsView.swift,
+				Features/Settings/TrackerSettingsView.swift,
 				Features/SubtitleSearch/SubtitleSearchView.swift,
 				Library/Player/PictureInPictureCoordinator.swift,
 				Offline/Artwork/CachedArtworkService.swift,

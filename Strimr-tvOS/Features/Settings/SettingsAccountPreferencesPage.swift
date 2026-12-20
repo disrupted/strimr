@@ -23,7 +23,7 @@ extension SettingsPages {
                 return [SettingsSection(
                     "empty",
                     header: String(localized: "settings.accountPreferences.empty.title"),
-                    rows: [.info("empty", title: String(localized: "settings.accountPreferences.empty.message"))],
+                    rows: [.note("empty", text: String(localized: "settings.accountPreferences.empty.message"))],
                 )]
             }
             if targets.count == 1, let target = targets.first {

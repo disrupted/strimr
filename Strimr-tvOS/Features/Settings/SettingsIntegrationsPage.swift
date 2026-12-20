@@ -26,9 +26,7 @@ extension SettingsPages {
                         title: service.displayName,
                         subtitle: TrackerCoordinator.shared.state(for: service).statusText,
                     ) {
-                        SettingsHostedPage(title: service.displayName, context: context) {
-                            TrackerSettingsView(service: service)
-                        }
+                        tracker(service, context: context)
                     }
                     .symbol("arrow.triangle.2.circlepath")
                 }),

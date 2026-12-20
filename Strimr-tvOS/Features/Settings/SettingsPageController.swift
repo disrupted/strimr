@@ -37,6 +37,7 @@ struct SettingsRow {
     var title: String
     var subtitle: String?
     var symbol: String?
+    var tint: UIColor?
     var isEnabled = true
     var isLoading = false
     var kind: Kind
@@ -89,6 +90,16 @@ struct SettingsRow {
         SettingsRow(id: id, title: title, subtitle: subtitle, kind: .info(value: value))
     }
 
+    static func note(_ id: String, text: String) -> SettingsRow {
+        .content(id) {
+            Text(verbatim: text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28)
+        }
+    }
+
     static func content(_ id: String, @ViewBuilder content: () -> some View) -> SettingsRow {
         SettingsRow(id: id, title: "", kind: .content(AnyView(content())))
     }
@@ -129,9 +140,10 @@ struct SettingsRow {
         return row
     }
 
-    func symbol(_ name: String) -> SettingsRow {
+    func symbol(_ name: String, tint: UIColor? = nil) -> SettingsRow {
         var row = self
         row.symbol = name
+        row.tint = tint
         return row
     }
 
@@ -159,6 +171,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     private let editor = KeyboardField()
     private var editedText: Binding<String>?
     private let onAppear: (@MainActor () async -> Void)?
+    var onDisappear: (@MainActor () -> Void)?
     private var appearTask: Task<Void, Never>?
 
     init(
@@ -183,6 +196,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         super.viewDidDisappear(animated)
         appearTask?.cancel()
         appearTask = nil
+        onDisappear?()
     }
 
     var isTopPage: Bool {
@@ -417,6 +431,9 @@ private final class SettingsRowCell: UICollectionViewListCell {
         content.text = row.title
         content.secondaryText = row.subtitle
         content.image = row.symbol.flatMap { UIImage(systemName: $0) }
+        if let tint = row.tint, !state.isFocused {
+            content.imageProperties.tintColor = tint
+        }
         content.imageProperties.reservedLayoutSize = CGSize(width: 44, height: 0)
         content.secondaryTextProperties.numberOfLines = 0
         content.textToSecondaryTextVerticalPadding = 6

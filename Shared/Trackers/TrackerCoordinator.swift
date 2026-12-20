@@ -8,6 +8,22 @@ struct TrackerAccountState: Equatable {
     var issue: TrackerIssue?
 }
 
+extension TrackerAccountState {
+    /// Short status for the integrations list.
+    var statusText: String {
+        if isConnected {
+            if let username = settings.username {
+                return username
+            }
+            return String(localized: "integrations.trackers.connected")
+        }
+        if settings.needsReconnect {
+            return String(localized: "integrations.trackers.reconnectNeeded")
+        }
+        return String(localized: "integrations.trackers.notConnected")
+    }
+}
+
 /// A connected account, kept by the playbacks that began with it even after a profile switch.
 @MainActor
 final class TrackerBinding {

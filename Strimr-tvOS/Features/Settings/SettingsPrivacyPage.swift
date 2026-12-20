@@ -20,7 +20,7 @@ extension SettingsPages {
                     ],
                 ),
                 SettingsSection("trackers", rows: [
-                    .info("trackers", title: String(localized: "settings.privacy.trackers")),
+                    .note("trackers", text: String(localized: "settings.privacy.trackers")),
                 ]),
                 SettingsSection("policy", header: String(localized: "settings.privacy.policy"), rows: [
                     .content("policy") { QRCodeLink(url: AppInfo.privacyPolicyURL) },
