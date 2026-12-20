@@ -137,10 +137,10 @@ struct ProfileSwitcherView: View {
             viewModel.choose(choice)
         } label: {
             VStack(spacing: 28) {
+                // No matched flight to the other stages: the system focus effect would not move with the avatar.
                 ProfileAvatarView(
                     choice: choice,
                     isSwitching: viewModel.switchingID == choice.id,
-                    namespace: namespace,
                 )
                 .hoverEffect(.highlight)
                 HStack(spacing: 12) {
