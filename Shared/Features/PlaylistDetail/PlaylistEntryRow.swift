@@ -6,10 +6,6 @@ struct PlaylistEntryRow: View {
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(MediaServices.self) private var scopedServices: MediaServices?
     @Environment(\.horizontalSizeClass) private var sizeClass
-    #if os(tvOS)
-        @Environment(MediaFocusModel.self) private var focusModel
-        @FocusState private var isFocused: Bool
-    #endif
 
     let entry: PlaylistEntry
     let position: Int
@@ -27,11 +23,7 @@ struct PlaylistEntryRow: View {
     }
 
     private var isHighlighted: Bool {
-        #if os(tvOS)
-            isFocused
-        #else
-            false
-        #endif
+        false
     }
 
     var body: some View {
@@ -45,18 +37,8 @@ struct PlaylistEntryRow: View {
         .modifier(MediaListRowHighlight(isFocused: isHighlighted))
         .contentShape(Rectangle())
         .offlineAvailability(of: media)
-        #if os(tvOS)
-            .focusable()
-            .focused($isFocused)
-            .onChange(of: isFocused) { _, focused in
-                if focused, let playableItem = media.playableItem {
-                    focusModel.focus(playableItem)
-                }
-            }
-            .onPlayPauseCommand { onTap?() }
-        #endif
-            .modifier(TapAction(action: onTap))
-            .accessibilityElement(children: .combine)
+        .modifier(TapAction(action: onTap))
+        .accessibilityElement(children: .combine)
     }
 
     /// As wide as the highest number, so titles stay aligned without pushing short lists off the margin.

@@ -5,11 +5,7 @@ struct PlaylistHeaderDetails: View {
     let viewModel: PlaylistDetailViewModel
 
     private var spacing: CGFloat {
-        #if os(tvOS)
-            12
-        #else
-            8
-        #endif
+        8
     }
 
     private var factsText: String? {
@@ -40,20 +36,6 @@ struct PlaylistHeaderDetails: View {
                     .lineLimit(4)
             }
         }
-    }
-}
-
-/// Rename and delete, shared by the playlist page and the menus of playlist cards.
-struct PlaylistManagementMenuItems: View {
-    let isDisabled: Bool
-    let onRename: () -> Void
-    let onDelete: () -> Void
-
-    var body: some View {
-        Button("playlist.rename.menuTitle", systemImage: "pencil", action: onRename)
-            .disabled(isDisabled)
-        Button("playlist.delete.menuTitle", systemImage: "trash", role: .destructive, action: onDelete)
-            .disabled(isDisabled)
     }
 }
 
