@@ -22,26 +22,14 @@ struct PlayProgressIcon: View {
     }
 
     private var lineWidth: CGFloat {
-        #if os(tvOS)
-            3
-        #else
-            4
-        #endif
+        4
     }
 
     private var size: CGFloat {
-        #if os(tvOS)
-            36
-        #else
-            30
-        #endif
+        30
     }
 
     private var glyphFont: Font {
-        #if os(tvOS)
-            .system(size: 18, weight: .semibold)
-        #else
-            .title3.weight(.semibold)
-        #endif
+        .title3.weight(.semibold)
     }
 }
