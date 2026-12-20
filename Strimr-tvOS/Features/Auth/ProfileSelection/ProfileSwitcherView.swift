@@ -6,6 +6,12 @@ struct ProfileSwitcherView: View {
     @State private var isShowingProfiles = false
     @FocusState private var focusedUserID: String?
     @Namespace private var namespace
+    @Environment(SettingsManager.self) private var settingsManager
+    @Environment(SessionManager.self) private var sessionManager
+    @Environment(ServerRegistry.self) private var registry
+    @Environment(SeerrStore.self) private var seerrStore
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(ExploreSourceRegistry.self) private var exploreRegistry
 
     init(viewModel: ProfileSwitcherViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -31,16 +37,17 @@ struct ProfileSwitcherView: View {
         .onChange(of: viewModel.preferredProfileID, initial: true) { _, _ in
             viewModel.choosePreferredProfile()
         }
-        // Keeps a navigation stack: profiles are pushed from the list.
-        .taskPresentation(isPresented: $isShowingProfiles, style: .compactModal, onDismiss: viewModel.refreshChoices) {
-            NavigationStack { ProfilesSettingsView() }
+        .uiKitPresentation(isPresented: $isShowingProfiles, onDismiss: viewModel.refreshChoices) { environment in
+            SettingsPanel.make(SettingsPages.profiles(settingsContext(environment)))
         }
-        .taskPresentation(
-            item: $viewModel.profileNeedingConnection,
-            style: .compactModal,
-            onDismiss: viewModel.refreshChoices,
-        ) { profile in
-            TaskModalNavigationView { ProfileDetailView(profileID: profile.id, startsWithNewConnection: true) }
+        .uiKitPresentation(item: $viewModel.profileNeedingConnection) { _ in
+            viewModel.refreshChoices()
+        } make: { profile, environment in
+            SettingsPanel.make(SettingsPages.profile(
+                profile.id,
+                context: settingsContext(environment),
+                startsWithNewConnection: true,
+            ))
         }
         .onChange(of: focusedUserID) { _, id in
             if let id {
@@ -56,6 +63,18 @@ struct ProfileSwitcherView: View {
                 focusedUserID = viewModel.highlightedID
             }
         }
+    }
+
+    private func settingsContext(_ environment: EnvironmentValues) -> SettingsContext {
+        SettingsContext(
+            environment: environment,
+            settingsManager: settingsManager,
+            sessionManager: sessionManager,
+            registry: registry,
+            seerrStore: seerrStore,
+            libraryStore: libraryStore,
+            exploreRegistry: exploreRegistry,
+        )
     }
 
     private var picker: some View {

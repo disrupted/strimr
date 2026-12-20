@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 extension SettingsPages {
-    static func profiles(_ context: SettingsContext) -> UIViewController {
+    static func profiles(_ context: SettingsContext) -> SettingsPageController {
         let session = context.sessionManager
         let avatars = ProfileAvatars()
         return SettingsPageController(title: String(localized: SettingsCategory.profiles.title)) { controller in
@@ -95,11 +95,11 @@ extension SettingsPages {
         }
     }
 
-    private static func profile(
+    static func profile(
         _ profileID: String,
         context: SettingsContext,
         startsWithNewConnection: Bool = false,
-    ) -> UIViewController {
+    ) -> SettingsPageController {
         let session = context.sessionManager
         let settings = context.settingsManager
         let page = SettingsPageController(title: "") { controller in

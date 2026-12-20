@@ -16,6 +16,30 @@ extension View {
     }
 }
 
+extension View {
+    func uiKitPresentation(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        make: @escaping (EnvironmentValues) -> any DismissReporting,
+    ) -> some View {
+        uiKitPresentation(
+            item: Binding {
+                isPresented.wrappedValue ? PresentedFlag() : nil
+            } set: {
+                isPresented.wrappedValue = $0 != nil
+            },
+            onDismiss: { _ in onDismiss?() },
+            make: { _, environment in make(environment) },
+        )
+    }
+}
+
+private struct PresentedFlag: Identifiable {
+    var id: Int {
+        0
+    }
+}
+
 private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable {
     @Binding var item: Item?
     let onDismiss: ((Item) -> Void)?

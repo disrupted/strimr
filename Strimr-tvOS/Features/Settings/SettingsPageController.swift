@@ -253,7 +253,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         case panel
     }
 
-    var style: Style
+    var style = Style.page
 
     private let content: @MainActor (SettingsPageController) -> [SettingsSection]
     private lazy var collectionView = makeCollectionView()
@@ -273,7 +273,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     override var title: String? {
         didSet {
             titleLabel?.text = title
-            if style == .panel, isViewLoaded {
+            if style == .panel, isViewLoaded, title != oldValue {
                 setNeedsUpdateProperties()
             }
         }
@@ -285,11 +285,9 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
 
     init(
         title: String,
-        style: Style = .page,
         onAppear: (@MainActor () async -> Void)? = nil,
         content: @escaping @MainActor (SettingsPageController) -> [SettingsSection],
     ) {
-        self.style = style
         self.onAppear = onAppear
         self.content = content
         super.init(nibName: nil, bundle: nil)
@@ -361,6 +359,9 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
     override func viewDidLoad() {
         super.viewDidLoad()
         collectionView.delegate = self
+        if let root = navigationController?.viewControllers.first as? SettingsPageController, root.style == .panel {
+            style = .panel
+        }
         switch style {
         case .page:
             titleLabel = SettingsListLayout.install(collectionView, in: self, column: .secondary)
@@ -596,11 +597,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         case let .toggle(isOn):
             isOn.wrappedValue.toggle()
         case let .link(_, destination):
-            let page = destination()
-            if style == .panel, let page = page as? SettingsPageController {
-                page.style = .panel
-            }
-            navigationController?.pushViewController(page, animated: true)
+            navigationController?.pushViewController(destination(), animated: true)
         case let .button(_, _, perform):
             perform()
         case let .choice(_, select):

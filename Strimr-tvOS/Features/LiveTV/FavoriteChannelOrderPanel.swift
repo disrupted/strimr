@@ -3,10 +3,7 @@ import UIKit
 enum FavoriteChannelOrderPanel {
     static func make(store: LiveTVStore) -> PanelController {
         let model = FavoriteChannelOrderModel(store: store)
-        let page = SettingsPageController(
-            title: String(localized: "livetv.favorites.manage"),
-            style: .panel,
-        ) { _ in
+        return SettingsPanel.make(SettingsPageController(title: String(localized: "livetv.favorites.manage")) { _ in
             let favorites = model.favorites
             guard !favorites.isEmpty else {
                 return [SettingsSection("empty", rows: [
@@ -22,9 +19,6 @@ enum FavoriteChannelOrderPanel {
                 .symbol("star.fill", tint: .systemYellow)
                 .movable { offset in model.move(channelID: channel.id, by: offset) }
             })]
-        }
-        let navigation = UINavigationController(rootViewController: page)
-        navigation.setNavigationBarHidden(true, animated: false)
-        return PanelController(content: navigation, placement: .side)
+        })
     }
 }
