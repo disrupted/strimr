@@ -380,11 +380,11 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         let pickUp = UILongPressGestureRecognizer(target: self, action: #selector(pickUp(_:)))
         pickUp.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
         collectionView.addGestureRecognizer(pickUp)
-        for (press, action) in [
-            (UIPress.PressType.upArrow, #selector(moveUp)),
-            (.downArrow, #selector(moveDown)),
-            (.menu, #selector(cancelMove)),
-        ] {
+        var moveControls = [(UIPress.PressType.upArrow, #selector(moveUp)), (.downArrow, #selector(moveDown))]
+        if style == .panel {
+            moveControls.append((.menu, #selector(cancelMove)))
+        }
+        for (press, action) in moveControls {
             let recognizer = UITapGestureRecognizer(target: self, action: action)
             recognizer.allowedPressTypes = [NSNumber(value: press.rawValue)]
             recognizer.delegate = self
@@ -529,7 +529,7 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
         setNeedsUpdateProperties()
     }
 
-    @objc private func cancelMove() {
+    @objc func cancelMove() {
         guard let moving else { return }
         if let index = movableIDs(in: moving.id.section).firstIndex(of: moving.id), index != moving.origin {
             rows[moving.id]?.move?(moving.origin - index)

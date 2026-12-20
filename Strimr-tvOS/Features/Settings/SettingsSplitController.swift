@@ -18,6 +18,7 @@ struct SettingsScreen: View {
     @Environment(SeerrStore.self) private var seerrStore
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(ExploreSourceRegistry.self) private var exploreRegistry
+    @Environment(\.dismiss) private var dismiss
     let cache: SettingsNavigationCache
 
     var body: some View {
@@ -36,6 +37,12 @@ struct SettingsScreen: View {
             .ignoresSafeArea()
         }
         .background(Color("Background").ignoresSafeArea())
+        // The stack that pushed Settings takes Back before the UIKit page stacks would see it.
+        .onExitCommand {
+            if !cache.goBack() {
+                dismiss()
+            }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
     }
@@ -77,9 +84,13 @@ final class SettingsNavigationCache {
         controller = nil
         profileID = nil
     }
+
+    func goBack() -> Bool {
+        controller?.goBack() ?? false
+    }
 }
 
-final class SettingsSplitController: UISplitViewController, UIGestureRecognizerDelegate {
+final class SettingsSplitController: UISplitViewController {
     private let context: SettingsContext
     private lazy var sidebar = SettingsSidebarController(context: context) { [weak self] category in
         self?.show(category)
@@ -110,10 +121,6 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
         view.backgroundColor = .clear
         setViewController(sidebar, for: .primary)
         sidebar.navigationController?.isNavigationBarHidden = true
-        let back = UITapGestureRecognizer(target: self, action: #selector(returnToSidebar))
-        back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
-        back.delegate = self
-        view.addGestureRecognizer(back)
         sidebar.select(sidebar.categories.first ?? .playback)
     }
 
@@ -158,21 +165,27 @@ final class SettingsSplitController: UISplitViewController, UIGestureRecognizerD
         let stack = stacks[category] ?? {
             let stack = UINavigationController(rootViewController: rootController(for: category))
             stack.isNavigationBarHidden = true
+            let menu = NSNumber(value: UIPress.PressType.menu.rawValue)
+            for recognizer in stack.view.gestureRecognizers ?? [] where recognizer.allowedPressTypes.contains(menu) {
+                recognizer.isEnabled = false
+            }
             stacks[category] = stack
             return stack
         }()
         setViewController(stack, for: .secondary)
     }
 
-    /// Back from the first page of a category returns to the sidebar before it leaves Settings.
-    @objc private func returnToSidebar() {
-        moveFocus(toDetail: false)
-    }
-
-    func gestureRecognizerShouldBegin(_: UIGestureRecognizer) -> Bool {
-        guard let category, let stack = stacks[category],
-              (stack.topViewController as? SettingsPageController)?.isMoving != true else { return false }
-        return stack.viewControllers.count == 1 && isFocused(in: stack.view)
+    /// Back pops a page of the category, then returns to the sidebar. From the sidebar it leaves Settings.
+    func goBack() -> Bool {
+        guard let category, let stack = stacks[category], isFocused(in: stack.view) else { return false }
+        if let page = stack.topViewController as? SettingsPageController, page.isMoving {
+            page.cancelMove()
+        } else if stack.viewControllers.count > 1 {
+            stack.popViewController(animated: true)
+        } else {
+            moveFocus(toDetail: false)
+        }
+        return true
     }
 
     private func isFocused(in view: UIView) -> Bool {
