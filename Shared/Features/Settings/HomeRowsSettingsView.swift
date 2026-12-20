@@ -5,9 +5,6 @@ struct HomeRowsSettingsView: View {
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(SeerrStore.self) private var seerrStore
     @State private var viewModel: HomeViewModel
-    #if os(tvOS)
-        @Environment(SettingsNavigation.self) private var navigation
-    #endif
 
     init(sessionManager: SessionManager, settingsManager: SettingsManager) {
         _viewModel = State(initialValue: HomeViewModel(
@@ -40,24 +37,11 @@ struct HomeRowsSettingsView: View {
                         set: { settingsManager.setHomeHeroIncludesTrending($0) },
                     ),
                 )
-                #if os(tvOS)
-                .settingsFocus("homeHeroIncludesTrending")
-                #endif
             }
-            #if os(tvOS)
-                heroSizePicker
-            #endif
         } header: {
             Text("settings.interface.homeHero.section")
         } footer: {
-            #if os(tvOS)
-                VStack(alignment: .leading, spacing: 8) {
-                    continueWatchingFooter
-                    Text("settings.interface.heroSize.footer")
-                }
-            #else
-                continueWatchingFooter
-            #endif
+            continueWatchingFooter
         }
     }
 
@@ -68,22 +52,6 @@ struct HomeRowsSettingsView: View {
         }
     }
 
-    #if os(tvOS)
-        private var heroSizePicker: some View {
-            SettingsPicker(
-                "settings.interface.heroSize",
-                selection: Binding(
-                    get: { settingsManager.interface.heroSize },
-                    set: { settingsManager.setHeroSize($0) },
-                ),
-                options: Array(HeroSize.allCases),
-            ) { size in
-                Text(size.title)
-            }
-            .settingsFocus("heroSize")
-        }
-    #endif
-
     private var heroSelection: Binding<HomeHeroSource> {
         Binding(
             get: { settingsManager.interface.homeHero },
@@ -92,32 +60,17 @@ struct HomeRowsSettingsView: View {
     }
 
     private var heroPicker: some View {
-        #if os(tvOS)
-            SettingsPicker(
-                "settings.interface.homeHero",
-                selection: heroSelection,
-                options: Array(HomeHeroSource.allCases),
-            ) { source in
-                Text(source.title)
+        Picker("settings.interface.homeHero", selection: heroSelection) {
+            ForEach(HomeHeroSource.allCases, id: \.self) { source in
+                Text(source.title).tag(source)
             }
-            .settingsFocus("homeHero", isDefault: true)
-        #else
-            Picker("settings.interface.homeHero", selection: heroSelection) {
-                ForEach(HomeHeroSource.allCases, id: \.self) { source in
-                    Text(source.title).tag(source)
-                }
-            }
-        #endif
+        }
     }
 
     private var settingsContainer: some View {
-        #if os(tvOS)
-            SettingsList { sections }
-        #else
-            List { sections }
-                .listStyle(homeRowsListStyle)
-                .navigationTitle("settings.interface.homeRows.title")
-        #endif
+        List { sections }
+            .listStyle(homeRowsListStyle)
+            .navigationTitle("settings.interface.homeRows.title")
     }
 
     @ViewBuilder
@@ -155,98 +108,44 @@ struct HomeRowsSettingsView: View {
             Button("settings.interface.homeRows.restoreDefaults", role: .destructive) {
                 viewModel.resetRowPreferences()
             }
-            #if os(tvOS)
-            .settingsFocus("restoreRows", isDefault: shownRows.isEmpty)
-            #endif
         }
     }
 
     // MARK: - Shown rows
 
     private func shownRowControls(at index: Int, row: HomeRow, count: Int) -> some View {
-        #if os(tvOS)
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title)
-                        .font(.rowTitle)
-                    rowSubtitle(for: row)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                HStack(spacing: 12) {
-                    Button {
-                        viewModel.setRowVisible(row.id, visible: false)
-                    } label: {
-                        tvOSActionLabel("settings.interface.homeRows.hide", systemImage: "eye")
-                    }
-                    .buttonStyle(.bordered)
-                    .settingsFocus("row-\(row.id)-visibility", isDefault: index == 0)
-
-                    Button {
-                        viewModel.setRowStyle(otherStyle(than: viewModel.rowStyle(of: row)), of: row)
-                    } label: {
-                        viewModel.rowStyle(of: row).icon
-                            .accessibilityLabel(Text("settings.interface.homeRows.style"))
-                    }
-                    .buttonStyle(.bordered)
-                    .settingsFocus("row-\(row.id)-style", exitsLeft: false)
-
-                    Button {
-                        viewModel.moveRow(at: index, by: -1)
-                    } label: {
-                        tvOSActionLabel("settings.interface.homeRows.moveUp", systemImage: "arrow.up")
-                    }
-                    .buttonStyle(.bordered)
-                    .foregroundStyle(index == 0 ? .tertiary : .secondary)
-                    .settingsFocus("row-\(row.id)-up", exitsLeft: false)
-                    .disabled(index == 0)
-
-                    Button {
-                        viewModel.moveRow(at: index, by: 1)
-                    } label: {
-                        tvOSActionLabel("settings.interface.homeRows.moveDown", systemImage: "arrow.down")
-                    }
-                    .buttonStyle(.bordered)
-                    .foregroundStyle(index == count - 1 ? .tertiary : .secondary)
-                    .settingsFocus("row-\(row.id)-down", exitsLeft: false)
-                    .disabled(index == count - 1)
-                }
-                .fixedSize()
+        HStack(spacing: 12) {
+            Toggle(isOn: Binding(
+                get: { true },
+                set: { viewModel.setRowVisible(row.id, visible: $0) },
+            )) {
+                rowLabel(row)
             }
-        #else
-            HStack(spacing: 12) {
-                Toggle(isOn: Binding(
-                    get: { true },
-                    set: { viewModel.setRowVisible(row.id, visible: $0) },
-                )) {
-                    rowLabel(row)
-                }
 
-                styleMenu(for: row)
+            styleMenu(for: row)
 
-                Button {
-                    viewModel.moveRow(at: index, by: -1)
-                } label: {
-                    Image(systemName: "arrow.up")
-                }
-                .foregroundStyle(index == 0 ? .tertiary : .secondary)
-                .accessibilityLabel(Text("settings.interface.homeRows.moveUp"))
-                .disabled(index == 0)
-
-                Button {
-                    viewModel.moveRow(at: index, by: 1)
-                } label: {
-                    Image(systemName: "arrow.down")
-                }
-                .foregroundStyle(index == count - 1 ? .tertiary : .secondary)
-                .accessibilityLabel(Text("settings.interface.homeRows.moveDown"))
-                .disabled(index == count - 1)
+            Button {
+                viewModel.moveRow(at: index, by: -1)
+            } label: {
+                Image(systemName: "arrow.up")
             }
-            #if os(iOS)
-            // Otherwise a tap anywhere on the List row triggers every button in it.
-            // Borderless buttons no longer dim when disabled, hence the explicit tertiary style above.
-            .buttonStyle(.borderless)
-            #endif
+            .foregroundStyle(index == 0 ? .tertiary : .secondary)
+            .accessibilityLabel(Text("settings.interface.homeRows.moveUp"))
+            .disabled(index == 0)
+
+            Button {
+                viewModel.moveRow(at: index, by: 1)
+            } label: {
+                Image(systemName: "arrow.down")
+            }
+            .foregroundStyle(index == count - 1 ? .tertiary : .secondary)
+            .accessibilityLabel(Text("settings.interface.homeRows.moveDown"))
+            .disabled(index == count - 1)
+        }
+        #if os(iOS)
+        // Otherwise a tap anywhere on the List row triggers every button in it.
+        // Borderless buttons no longer dim when disabled, hence the explicit tertiary style above.
+        .buttonStyle(.borderless)
         #endif
     }
 
@@ -288,36 +187,15 @@ struct HomeRowsSettingsView: View {
 
     #if !os(macOS)
         private func rowGroupLink(_ group: HomeRowGroup) -> some View {
-            #if os(tvOS)
-                Button {
-                    navigation.push(
-                        group.libraryName ?? String(localized: "settings.interface.homeRows.otherRows"),
-                    ) {
-                        HomeRowGroupSettingsView(viewModel: viewModel, groupID: group.id)
-                    }
+            NavigationLink {
+                HomeRowGroupSettingsView(viewModel: viewModel, groupID: group.id)
+            } label: {
+                LabeledContent {
+                    rowGroupCount(group)
                 } label: {
-                    HStack(spacing: 20) {
-                        rowGroupLabel(group)
-                        Spacer(minLength: 16)
-                        rowGroupCount(group)
-                            .foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right")
-                            .font(.cardMetadata.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
+                    rowGroupLabel(group)
                 }
-                .settingsFocus("group-\(group.id)")
-            #else
-                NavigationLink {
-                    HomeRowGroupSettingsView(viewModel: viewModel, groupID: group.id)
-                } label: {
-                    LabeledContent {
-                        rowGroupCount(group)
-                    } label: {
-                        rowGroupLabel(group)
-                    }
-                }
-            #endif
+            }
         }
 
         private func rowGroupLabel(_ group: HomeRowGroup) -> some View {
@@ -339,35 +217,29 @@ struct HomeRowsSettingsView: View {
 
     // MARK: - Style
 
-    #if os(tvOS)
-        private func otherStyle(than style: HomeRowStyle) -> HomeRowStyle {
-            style == .portrait ? .landscape : .portrait
-        }
-    #else
-        private func styleMenu(for row: HomeRow) -> some View {
-            let style = viewModel.rowStyle(of: row)
-            return Menu {
-                Picker(
-                    "settings.interface.homeRows.style",
-                    selection: Binding(
-                        get: { style },
-                        set: { viewModel.setRowStyle($0, of: row) },
-                    ),
-                ) {
-                    ForEach([HomeRowStyle.portrait, .landscape], id: \.self) { option in
-                        Label(option.title, systemImage: option.systemImage).tag(option)
-                    }
+    private func styleMenu(for row: HomeRow) -> some View {
+        let style = viewModel.rowStyle(of: row)
+        return Menu {
+            Picker(
+                "settings.interface.homeRows.style",
+                selection: Binding(
+                    get: { style },
+                    set: { viewModel.setRowStyle($0, of: row) },
+                ),
+            ) {
+                ForEach([HomeRowStyle.portrait, .landscape], id: \.self) { option in
+                    Label(option.title, systemImage: option.systemImage).tag(option)
                 }
-                .pickerStyle(.inline)
-            } label: {
-                style.icon
             }
-            .menuIndicator(.hidden)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel(Text("settings.interface.homeRows.style"))
-            .accessibilityValue(Text(style.title))
+            .pickerStyle(.inline)
+        } label: {
+            style.icon
         }
-    #endif
+        .menuIndicator(.hidden)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(Text("settings.interface.homeRows.style"))
+        .accessibilityValue(Text(style.title))
+    }
 
     // MARK: - Helpers
 
@@ -394,15 +266,6 @@ struct HomeRowsSettingsView: View {
         guard let server else { return Text(verbatim: libraryName) }
         return Text(verbatim: "\(libraryName) · ") + server
     }
-
-    #if os(tvOS)
-        private func tvOSActionLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-            }
-            .accessibilityLabel(Text(title))
-        }
-    #endif
 }
 
 private extension HomeRowStyle {
@@ -430,15 +293,13 @@ private extension HomeRowStyle {
     }
 }
 
-#if !os(tvOS)
-    private var homeRowsListStyle: some ListStyle {
-        #if os(macOS)
-            .inset
-        #else
-            .insetGrouped
-        #endif
-    }
-#endif
+private var homeRowsListStyle: some ListStyle {
+    #if os(macOS)
+        .inset
+    #else
+        .insetGrouped
+    #endif
+}
 
 /// Every row of one library, turned on and off in place.
 @MainActor
@@ -448,26 +309,19 @@ struct HomeRowGroupSettingsView: View {
 
     var body: some View {
         let group = viewModel.rowGroups.first { $0.id == groupID }
-        #if os(tvOS)
-            SettingsList { section(group) }
-        #else
-            List { section(group) }
-                .listStyle(homeRowsListStyle)
-                .navigationTitle(group.map { Text(HomeRowGroupTitle.key(for: $0)) } ?? Text(verbatim: ""))
-        #endif
+        List { section(group) }
+            .listStyle(homeRowsListStyle)
+            .navigationTitle(group.map { Text(HomeRowGroupTitle.key(for: $0)) } ?? Text(verbatim: ""))
     }
 
     private func section(_ group: HomeRowGroup?) -> some View {
         Section {
             if let group {
-                ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
+                ForEach(group.rows) { row in
                     Toggle(row.title, isOn: Binding(
                         get: { viewModel.isRowVisible(row.id) },
                         set: { viewModel.setRowVisible(row.id, visible: $0) },
                     ))
-                    #if os(tvOS)
-                    .settingsFocus("row-\(row.id)", isDefault: index == 0)
-                    #endif
                 }
             } else {
                 Text("common.empty.nothingToShow")

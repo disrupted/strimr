@@ -10,12 +10,7 @@ extension SettingsPages {
             return [
                 SettingsSection("home", header: String(localized: "settings.interface.homeRows.section"), rows: [
                     .link("homeRows", title: String(localized: "settings.interface.homeRows.title")) {
-                        SettingsHostedPage(
-                            title: String(localized: "settings.interface.homeRows.title"),
-                            context: context,
-                        ) {
-                            HomeRowsSettingsView(sessionManager: context.sessionManager, settingsManager: settings)
-                        }
+                        homeRows(context)
                     },
                     .picker(
                         "continueWatchingAction",

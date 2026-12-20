@@ -156,6 +156,7 @@
 				Features/Seerr/SeerrMediaRequestSheetView.swift,
 				Features/Settings/AccountPreferencesView.swift,
 				Features/Settings/DisplayedLibrariesSectionView.swift,
+				Features/Settings/HomeRowsSettingsView.swift,
 				Features/Settings/IntegrationsView.swift,
 				Features/Settings/LibrariesSettingsView.swift,
 				Features/Settings/NavigationLibrariesSectionView.swift,
