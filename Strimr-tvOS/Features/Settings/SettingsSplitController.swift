@@ -342,8 +342,8 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
             cell.accessibilityTraits = isSelected ? .selected : []
             cell.configurationUpdateHandler = { cell, state in
                 var background = UIBackgroundConfiguration.listGroupedCell().updated(for: state)
-                if isSelected, !state.isFocused {
-                    background.backgroundColor = UIColor.white.withAlphaComponent(0.3)
+                if !state.isFocused {
+                    background.backgroundColor = isSelected ? UIColor.white.withAlphaComponent(0.16) : .clear
                 }
                 cell.backgroundConfiguration = background
             }
