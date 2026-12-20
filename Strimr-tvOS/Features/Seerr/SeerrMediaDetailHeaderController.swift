@@ -33,7 +33,7 @@ final class SeerrMediaDetailHeaderController: UIViewController {
     ].compactMap(\.self))
     private var seasonButtons: [(number: Int, button: UIButton)] = []
     private var heroContent: CatalogHeroTextContent?
-    private let summaryGuide = UIFocusGuide()
+    private var focusTarget: UIView?
 
     init(viewModel: SeerrMediaDetailViewModel, explore: ExploreDetailViewModel?) {
         self.viewModel = viewModel
@@ -49,7 +49,11 @@ final class SeerrMediaDetailHeaderController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        actionRow.arrangedSubviews.first { !$0.isHidden }.map { [$0] } ?? []
+        (focusTarget ?? firstAction).map { [$0] } ?? []
+    }
+
+    private var firstAction: UIView? {
+        actionRow.arrangedSubviews.first { !$0.isHidden }
     }
 
     override func viewDidLoad() {
@@ -73,13 +77,7 @@ final class SeerrMediaDetailHeaderController: UIViewController {
         stack.spacing = 32
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
-        view.addLayoutGuide(summaryGuide)
-        summaryGuide.preferredFocusEnvironments = [hero]
         var constraints = [
-            summaryGuide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            summaryGuide.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            summaryGuide.topAnchor.constraint(equalTo: hero.bottomAnchor),
-            summaryGuide.bottomAnchor.constraint(equalTo: actionRow.topAnchor),
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
@@ -273,10 +271,19 @@ final class SeerrMediaDetailHeaderController: UIViewController {
         (UIApplication.shared.frontController ?? self).present(alert, animated: true)
     }
 
-    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
-        super.didUpdateFocus(in: context, with: coordinator)
-        // The nearest button below the summary may not be the first; the way back up still reaches the summary.
-        let isInHero = context.nextFocusedView?.isDescendant(of: hero) ?? false
-        summaryGuide.preferredFocusEnvironments = isInHero ? preferredFocusEnvironments : [hero]
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        // Focus guides are ignored inside the rails' cells, so the nearest button below the summary would win.
+        guard context.focusHeading == .down,
+              context.previouslyFocusedView?.isDescendant(of: hero) == true,
+              let next = context.nextFocusedView, next.isDescendant(of: actionRow),
+              let first = firstAction, !next.isDescendant(of: first)
+        else { return super.shouldUpdateFocus(in: context) }
+        focusTarget = first
+        DispatchQueue.main.async { [weak self] in
+            self?.setNeedsFocusUpdate()
+            self?.updateFocusIfNeeded()
+            self?.focusTarget = nil
+        }
+        return false
     }
 }
