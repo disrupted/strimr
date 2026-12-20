@@ -281,7 +281,7 @@ private final class LiveTVWhatsOnHeroView: UIView {
         let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
         let context = MediaCardCell.Context(
             style: MediaCardCell.Style(shape: .landscape, cardWidth: 1280), services: services, settings: nil,
-            scale: scale,
+            scale: scale, liftsOnFocus: false,
         )
         backdropTask = Task { [weak self] in
             let image = await MediaCardCell.image(path: path, context: context)

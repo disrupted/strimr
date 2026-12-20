@@ -322,7 +322,7 @@ struct MediaDetailView: View {
         if showsEpisodes {
             rails.append(episodesRail)
         }
-        if viewModel.isLoading || !viewModel.cast.isEmpty {
+        if viewModel.isLoadingCast || !viewModel.cast.isEmpty {
             var cast = CardRail(id: "cast", title: String(localized: "media.detail.cast.title"), items: [])
             cast.shape = .round
             cast.people = viewModel.cast

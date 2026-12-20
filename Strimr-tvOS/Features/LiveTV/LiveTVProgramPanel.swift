@@ -488,7 +488,7 @@ private final class LiveTVProgramHeaderView: UIView {
             artwork.image = nil
             let context = MediaCardCell.Context(
                 style: MediaCardCell.Style(shape: .landscape, cardWidth: Self.artworkWidth), services: services,
-                settings: nil, scale: scale,
+                settings: nil, scale: scale, liftsOnFocus: false,
             )
             loadTask = Task { [weak self] in
                 let image = await MediaCardCell.image(path: path, context: context)
@@ -502,7 +502,7 @@ private final class LiveTVProgramHeaderView: UIView {
             logo.image = nil
             let context = MediaCardCell.Context(
                 style: MediaCardCell.Style(shape: .landscape, cardWidth: 72), services: services, settings: nil,
-                scale: scale,
+                scale: scale, liftsOnFocus: false,
             )
             logoTask = Task { [weak self] in
                 let image = await MediaCardCell.image(path: logoPath, context: context)

@@ -59,7 +59,7 @@ nonisolated enum CardArtworkRenderer {
         focused: Bool,
     ) -> UIImage {
         let format = UIGraphicsImageRendererFormat.preferred()
-        format.scale = scale
+        format.scale = scale * ArtworkPixelSize.focusScale
         format.opaque = true
         format.preferredRange = .standard
         return UIGraphicsImageRenderer(size: size, format: format).image { context in

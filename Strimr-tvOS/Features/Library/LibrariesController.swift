@@ -474,7 +474,7 @@ private final class LibraryTileCell: UICollectionViewCell {
     }
 
     private var pixelSize: ArtworkPixelSize? {
-        ArtworkPixelSize(displaySize: bounds.size, scale: scale)
+        ArtworkPixelSize(liftedSize: bounds.size, scale: scale)
     }
 
     private func image(for artwork: ArtworkResource) async -> UIImage? {

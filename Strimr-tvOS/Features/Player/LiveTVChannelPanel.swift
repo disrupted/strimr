@@ -167,6 +167,7 @@ private final class LiveTVChannelListController: UIViewController, UICollectionV
             services: viewModel.artworkServices,
             settings: nil,
             scale: scale,
+            liftsOnFocus: false,
         )
         imageTasks[path] = Task { [weak self] in
             let image = await MediaCardCell.image(path: path, context: context)

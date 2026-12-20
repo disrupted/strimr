@@ -96,6 +96,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         let services: MediaServices?
         let settings: SettingsManager?
         let scale: CGFloat
+        var liftsOnFocus = true
     }
 
     private static var placeholders: [String: UIImage] = [:]
@@ -413,7 +414,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     }
 
     static func image(url: URL?, context: Context) async -> UIImage? {
-        guard let url, let pixelSize = ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
+        guard let url, let pixelSize = pixelSize(for: context)
         else { return nil }
         return await ArtworkResourceView.uiImage(for: .url(url), pixelSize: pixelSize)
     }
@@ -489,9 +490,15 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         }
     }
 
+    private static func pixelSize(for context: Context) -> ArtworkPixelSize? {
+        context.liftsOnFocus
+            ? ArtworkPixelSize(liftedSize: context.style.artSize, scale: context.scale)
+            : ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
+    }
+
     static func image(path: String?, context: Context) async -> UIImage? {
         guard let path, let services = context.services,
-              let pixelSize = ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale),
+              let pixelSize = pixelSize(for: context),
               let resource = try? await services.artwork.artwork(
                   path: path,
                   width: pixelSize.width,
@@ -504,7 +511,9 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     /// The focus effect follows the transparent corners, so a round photo is drawn round rather than masked.
     private static func circular(_ image: UIImage, side: CGFloat) -> UIImage {
         let bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        return UIGraphicsImageRenderer(size: bounds.size).image { _ in
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale *= ArtworkPixelSize.focusScale
+        return UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
             UIBezierPath(ovalIn: bounds).addClip()
             let scale = max(side / image.size.width, side / image.size.height)
             let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
@@ -538,7 +547,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     /// The artwork decoded at the card's pixel size. Also used to load artwork ahead of the scroll.
     static func image(for media: MediaDisplayItem, context: Context) async -> UIImage? {
         guard let model = imageModel(for: media, context: context),
-              let pixelSize = ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
+              let pixelSize = pixelSize(for: context)
         else { return nil }
         await model.load()
         guard let resource = model.resource else { return nil }

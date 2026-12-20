@@ -385,7 +385,7 @@ private final class LiveTVGuideBannerView: UIView {
         let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
         let context = MediaCardCell.Context(
             style: MediaCardCell.Style(shape: .landscape, cardWidth: Self.imageWidth), services: services,
-            settings: nil, scale: scale,
+            settings: nil, scale: scale, liftsOnFocus: false,
         )
         imageTask = Task { [weak self] in
             let loaded = await MediaCardCell.image(path: path, context: context)

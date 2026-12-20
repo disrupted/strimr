@@ -363,7 +363,7 @@ private final class ArtworkOptionCell: UICollectionViewCell {
         loadedKey = key
         loadTask?.cancel()
         imageView.image = MediaCardCell.placeholder(size: size)
-        guard let pixelSize = ArtworkPixelSize(displaySize: size, scale: scale) else { return }
+        guard let pixelSize = ArtworkPixelSize(liftedSize: size, scale: scale) else { return }
         let url = option.previewURL
         loadTask = Task { [weak self] in
             guard var image = await ArtworkResourceView.uiImage(for: .url(url), pixelSize: pixelSize),
@@ -381,6 +381,7 @@ private final class ArtworkOptionCell: UICollectionViewCell {
     private static func fitted(_ logo: UIImage, in size: CGSize) -> UIImage {
         let format = UIGraphicsImageRendererFormat.preferred()
         format.opaque = true
+        format.scale *= ArtworkPixelSize.focusScale
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             MediaCardCell.placeholder(size: size).draw(at: .zero)
             let box = CGRect(origin: .zero, size: size).insetBy(dx: size.width * 0.1, dy: size.height * 0.15)

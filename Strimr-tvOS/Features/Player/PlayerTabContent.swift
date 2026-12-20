@@ -314,6 +314,7 @@ final class PlayerInfoTabController: UIViewController {
             services: chrome.viewModel.artworkServices,
             settings: environment[SettingsManager.self],
             scale: traitCollection.displayScale,
+            liftsOnFocus: false,
         )
         posterTask = Task { [weak self] in
             let image = await MediaCardCell.image(for: .playable(media), context: context)

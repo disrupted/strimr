@@ -615,7 +615,7 @@ private final class SeerrRequestCardCell: UICollectionViewCell {
         loadTask?.cancel()
         poster.image = nil
         backdrop.image = nil
-        let posterSize = ArtworkPixelSize(displaySize: Self.posterSize, scale: scale)
+        let posterSize = ArtworkPixelSize(liftedSize: Self.posterSize, scale: scale)
         let backdropSize = ArtworkPixelSize(displaySize: CGSize(width: 1280, height: 258), scale: 1)
         loadTask = Task { [weak self] in
             async let posterImage = Self.image(content.posterURL, size: posterSize)
