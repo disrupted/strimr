@@ -19,8 +19,7 @@ private enum MediaFileInfoLayout {
         static let streamSpacing: CGFloat = 16
         static let streamPadding: CGFloat = 16
         static let streamListSpacing: CGFloat = 14
-        static let disclosureSpacing: CGFloat = 20
-        static let nestedLabelVerticalPadding: CGFloat = 4
+        static let disclosureSpacing: CGFloat = 14
         static let partVerticalPadding: CGFloat = 6
     #else
         static let outerHorizontalPadding: CGFloat = 24
@@ -41,7 +40,6 @@ private enum MediaFileInfoLayout {
         static let streamPadding: CGFloat = 12
         static let streamListSpacing: CGFloat = 10
         static let disclosureSpacing: CGFloat = 0
-        static let nestedLabelVerticalPadding: CGFloat = 0
         static let partVerticalPadding: CGFloat = 4
     #endif
 }
@@ -438,6 +436,9 @@ private struct MediaFileInfoDisclosureCard<Content: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded: Bool
+    #if os(tvOS)
+        @FocusState private var isHeaderFocused: Bool
+    #endif
 
     init(
         titleKey: LocalizedStringKey,
@@ -461,9 +462,23 @@ private struct MediaFileInfoDisclosureCard<Content: View>: View {
                         isExpanded.toggle()
                     }
                 } label: {
-                    disclosureLabel
+                    if style == .nested {
+                        disclosureLabel
+                            .padding(MediaFileInfoLayout.streamPadding)
+                            .background(
+                                .surfaceSubtle,
+                                in: RoundedRectangle(
+                                    cornerRadius: MediaArtworkMetrics.compactCornerRadius,
+                                    style: .continuous,
+                                ),
+                            )
+                            .overlay { focusOutline(cornerRadius: MediaArtworkMetrics.compactCornerRadius) }
+                    } else {
+                        disclosureLabel
+                    }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(FileInfoDisclosureButtonStyle())
+                .focused($isHeaderFocused)
 
                 if isExpanded {
                     content()
@@ -486,7 +501,21 @@ private struct MediaFileInfoDisclosureCard<Content: View>: View {
                     .fill(.surfaceSubtle)
             }
         }
+        #if os(tvOS)
+        .overlay {
+            if style == .card {
+                focusOutline(cornerRadius: LayoutMetrics.cardCornerRadius)
+            }
+        }
+        #endif
     }
+
+    #if os(tvOS)
+        private func focusOutline(cornerRadius: CGFloat) -> some View {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(isHeaderFocused ? Color.white.opacity(0.8) : .clear, lineWidth: 2)
+        }
+    #endif
 
     private var disclosureLabel: some View {
         HStack(spacing: MediaFileInfoLayout.nestedLabelSpacing) {
@@ -502,11 +531,17 @@ private struct MediaFileInfoDisclosureCard<Content: View>: View {
             #endif
         }
         .contentShape(Rectangle())
-        #if os(tvOS)
-            .padding(.vertical, style == .nested ? MediaFileInfoLayout.nestedLabelVerticalPadding : 0)
-        #endif
     }
 }
+
+#if os(tvOS)
+    /// Focus shows as the outline the reading cards use; the system platter overflows the tightly stacked rows.
+    private struct FileInfoDisclosureButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+        }
+    }
+#endif
 
 private struct MediaFileInfoStreamView: View {
     let stream: MediaFileStream
