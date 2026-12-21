@@ -116,6 +116,7 @@ enum PlayerMenus {
         var showsStatistics: Bool
         var canSwitchPreviousChannel = false
         var canSwitchNextChannel = false
+        var canRestart = false
         var onSelectRate: (Float) -> Void = { _ in }
         var onSelectQuality: (TranscodeQualityPreset) -> Void = { _ in }
         var onSelectVersion: (String) -> Void = { _ in }
@@ -126,6 +127,7 @@ enum PlayerMenus {
         var onToggleStatistics: () -> Void = {}
         var onPreviousChannel: () -> Void = {}
         var onNextChannel: () -> Void = {}
+        var onRestart: () -> Void = {}
     }
 
     static func subtitles(_ input: Subtitles) -> [PlayerMenuSection] {
@@ -292,9 +294,18 @@ enum PlayerMenus {
             ]
         }
 
+        let restart = input.canRestart && !input.isLive ? [PlayerMenuOption(
+            id: "restart",
+            title: String(localized: "common.actions.playFromStart"),
+            systemImage: "arrow.counterclockwise",
+            kind: .action,
+            perform: input.onRestart,
+        )] : []
+
         return sections([
             PlayerMenuSection(id: "channels", options: channels),
             PlayerMenuSection(id: "playback", options: playback),
+            PlayerMenuSection(id: "restart", options: restart),
         ])
     }
 

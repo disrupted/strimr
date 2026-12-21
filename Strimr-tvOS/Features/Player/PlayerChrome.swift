@@ -865,6 +865,7 @@ final class PlayerChrome: ChangeObserving {
             showsStatistics: showsStatistics,
             canSwitchPreviousChannel: viewModel.canSwitchToPreviousLiveChannel,
             canSwitchNextChannel: viewModel.canSwitchToNextLiveChannel,
+            canRestart: PlayerRestartButton.isAvailable(at: viewModel.position),
             onSelectRate: { [weak self] in
                 self?.session.setPlaybackRate($0)
                 self?.showControls(temporarily: true)
@@ -878,6 +879,7 @@ final class PlayerChrome: ChangeObserving {
             onToggleStatistics: { [weak self] in self?.showsStatistics.toggle() },
             onPreviousChannel: { [session] in session.switchLiveChannel(by: -1) },
             onNextChannel: { [session] in session.switchLiveChannel(by: 1) },
+            onRestart: { [weak self] in self?.restartFromBeginning() },
         ))
     }
 

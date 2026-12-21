@@ -9,16 +9,19 @@ final class DetailSummaryController: UIViewController, DismissReporting {
     var onDismiss: (() -> Void)?
 
     private let summary: String
-    private let backdrop: UIViewController
+    private let backdrop: UIViewController?
     private let showHero: (MediaHeroTextView) -> Void
     private let hero = MediaHeroTextView()
     private let text = SummaryScrollView()
 
-    convenience init(media: MediaItem, logoPath: String?, environment: EnvironmentValues) {
+    /// - Parameter overVideo: shows the playing video, blurred, behind the text instead of the artwork.
+    convenience init(media: MediaItem, logoPath: String?, environment: EnvironmentValues, overVideo: Bool = false) {
         let interface = environment[SettingsManager.self]?.interface
         self.init(
             summary: media.summary ?? "",
-            backdrop: MediaHeroBackgroundView(media: media).environment(\.self, environment),
+            backdrop: overVideo ? nil : UIHostingController(
+                rootView: MediaHeroBackgroundView(media: media).environment(\.self, environment),
+            ),
         ) { hero in
             hero.show(
                 MediaHeroTextContent(
@@ -28,7 +31,7 @@ final class DetailSummaryController: UIViewController, DismissReporting {
                     reservesLines: false,
                     namesStandardEdition: false,
                     userRating: nil,
-                    spoilerProtection: interface?.spoilerProtection ?? .off,
+                    spoilerProtection: overVideo ? .off : interface?.spoilerProtection ?? .off,
                     showsTitleLogo: interface?.showsTitleLogo ?? true,
                 ),
                 services: environment[ServerRegistry.self]?.services(
@@ -40,17 +43,20 @@ final class DetailSummaryController: UIViewController, DismissReporting {
     }
 
     convenience init(catalog: CatalogHeroTextContent, backdrop: some View, environment: EnvironmentValues) {
-        self.init(summary: catalog.summary ?? "", backdrop: backdrop.environment(\.self, environment)) { hero in
+        self.init(
+            summary: catalog.summary ?? "",
+            backdrop: UIHostingController(rootView: backdrop.environment(\.self, environment)),
+        ) { hero in
             hero.show(catalog: catalog)
         }
     }
 
-    private init(summary: String, backdrop: some View, showHero: @escaping (MediaHeroTextView) -> Void) {
+    private init(summary: String, backdrop: UIViewController?, showHero: @escaping (MediaHeroTextView) -> Void) {
         self.summary = summary
-        self.backdrop = UIHostingController(rootView: backdrop)
+        self.backdrop = backdrop
         self.showHero = showHero
         super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .fullScreen
+        modalPresentationStyle = backdrop == nil ? .overFullScreen : .fullScreen
         modalTransitionStyle = .crossDissolve
         overrideUserInterfaceStyle = .dark
     }
@@ -73,19 +79,25 @@ final class DetailSummaryController: UIViewController, DismissReporting {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(resource: .background)
+        if let backdrop {
+            view.backgroundColor = UIColor(resource: .background)
+            backdrop.view.backgroundColor = .clear
+            addChild(backdrop)
+            backdrop.view.frame = view.bounds
+            backdrop.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(backdrop.view)
+            backdrop.didMove(toParent: self)
 
-        backdrop.view.backgroundColor = .clear
-        addChild(backdrop)
-        backdrop.view.frame = view.bounds
-        backdrop.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(backdrop.view)
-        backdrop.didMove(toParent: self)
-
-        let dim = UIView(frame: view.bounds)
-        dim.backgroundColor = UIColor.black.withAlphaComponent(0.6)
-        dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(dim)
+            let dim = UIView(frame: view.bounds)
+            dim.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+            dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(dim)
+        } else {
+            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+            blur.frame = view.bounds
+            blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(blur)
+        }
 
         hero.hidesSummary = true
         text.setText(summary)

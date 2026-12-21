@@ -51,6 +51,8 @@ final class PlayerControlsController: UIViewController {
     private var shownTab: PlayerInfoTab?
 
     private(set) var selectedTab = PlayerInfoTab.info
+    private var isExpanded = false
+    private var isAnimatingTabs = false
     private var lastFocusedButton: UIView?
     private var handledButtonFocusRequest = 0
     private var focusTarget: (any UIFocusEnvironment)?
@@ -169,7 +171,7 @@ final class PlayerControlsController: UIViewController {
         tabsRow.alignment = .center
 
         tabContainer.translatesAutoresizingMaskIntoConstraints = false
-        tabContainer.heightAnchor.constraint(equalToConstant: 330).isActive = true
+        tabContainer.heightAnchor.constraint(equalToConstant: PlayerInfoTabController.height).isActive = true
 
         stack.axis = .vertical
         stack.alignment = .fill
@@ -230,7 +232,8 @@ final class PlayerControlsController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        gradient.frame = CGRect(x: 0, y: view.bounds.height - 520, width: view.bounds.width, height: 520)
+        let height = max(520, view.bounds.height - stack.frame.minY + 180)
+        gradient.frame = CGRect(x: 0, y: view.bounds.height - height, width: view.bounds.width, height: height)
     }
 
     // MARK: Updates
@@ -261,7 +264,7 @@ final class PlayerControlsController: UIViewController {
             isAtLiveEdge: chrome.playerController.isAtLiveEdge,
         )
         goLiveButton.superview?.isHidden = !live || isAtLiveEdge || chrome.isShowingTabs
-        transportBar.isHidden = live || chrome.isShowingTabs
+        transportBar.isHidden = live
         transportBar.apply(PlayerTransportState(
             position: chrome.timelinePosition,
             duration: viewModel.duration,
@@ -282,8 +285,9 @@ final class PlayerControlsController: UIViewController {
         ))
 
         let isScrubbing = chrome.isScrubbing
-        titleRow.alpha = isScrubbing ? 0 : 1
-        titleRow.isHidden = chrome.isShowingTabs
+        if !isAnimatingTabs {
+            titleRow.alpha = isScrubbing || isExpanded ? 0 : 1
+        }
         updateTabs(isScrubbing: isScrubbing)
         updateFocusGuides()
 
@@ -366,21 +370,48 @@ final class PlayerControlsController: UIViewController {
         tabsRow.alpha = isScrubbing ? 0 : 1
         tabsRow.isUserInteractionEnabled = !isScrubbing
 
-        let isExpanded = chrome.isShowingTabs
+        let expand = chrome.isShowingTabs
         if !tabs.contains(selectedTab) {
             selectedTab = .info
         }
         for (tab, button) in tabButtons {
-            (button as? PlayerTabButton)?.isChosen = isExpanded && tab == selectedTab
+            (button as? PlayerTabButton)?.isChosen = expand && tab == selectedTab
         }
-        tabContainer.isHidden = !isExpanded
-        if isExpanded {
+        if expand {
             showTabContent(selectedTab)
-        } else if tabContent != nil {
-            let hadFocus = hasFocus
-            removeTabContent()
-            if hadFocus {
-                DispatchQueue.main.async { [weak self] in self?.focusDefault() }
+        }
+        guard expand != isExpanded else { return }
+        isExpanded = expand
+        if !expand, hasFocus {
+            DispatchQueue.main.async { [weak self] in self?.focusDefault() }
+        }
+        animateTabs(expand: expand)
+    }
+
+    /// The title row gives way and the content rises from below, while the timeline and the tabs move up.
+    private func animateTabs(expand: Bool) {
+        let content = tabContainer
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let offset = CGAffineTransform(translationX: 0, y: reduceMotion ? 0 : 60)
+        if expand {
+            content.alpha = 0
+            content.transform = offset
+        }
+        isAnimatingTabs = true
+        view.layoutIfNeeded()
+        UIView.animate(reduceMotion ? Motion.crossfade : Motion.panel) {
+            self.titleRow.isHidden = expand
+            self.titleRow.alpha = expand || self.chrome.isScrubbing ? 0 : 1
+            content.isHidden = !expand
+            content.alpha = expand ? 1 : 0
+            content.transform = expand ? .identity : offset
+            self.view.layoutIfNeeded()
+        } completion: { [weak self] in
+            guard let self, isExpanded == expand else { return }
+            isAnimatingTabs = false
+            content.transform = .identity
+            if !expand {
+                removeTabContent()
             }
         }
     }
@@ -466,12 +497,13 @@ final class PlayerControlsController: UIViewController {
         return tabButtons.values.contains { $0 === previous }
     }
 
-    /// Nothing above the open tabs can take the focus, so going up closes them. Below, the content may sit off to
-    /// the side, such as the info tab's button.
+    /// Going up from the open tabs closes them. Below, the content may sit off to the side, such as the info tab's
+    /// summary.
     private func focusMovementDidFail(_ context: UIFocusUpdateContext) {
         if isLeavingTabsUpward(context) {
             chrome.setTabsPresented(false)
         } else if chrome.isShowingTabs, context.focusHeading.contains(.down), let content = tabContent,
+                  Self.containsFocusableView(content.view),
                   let previous = context.previouslyFocusedView, tabButtons.values.contains(where: { $0 === previous })
         {
             moveFocus(to: content)
@@ -483,9 +515,23 @@ final class PlayerControlsController: UIViewController {
         }
     }
 
+    private static func containsFocusableView(_ view: UIView) -> Bool {
+        guard !view.isHidden, view.alpha > 0 else { return false }
+        return view.canBecomeFocused || view.subviews.contains(where: containsFocusableView)
+    }
+
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         if isLeavingTabsUpward(context) {
             chrome.setTabsPresented(false)
+            return false
+        }
+        // Up from the content goes back to its own tab, never to the timeline or the tab that happens to be above.
+        if let content = tabContent, context.focusHeading.contains(.up),
+           context.previouslyFocusedView?.isDescendant(of: content.view) == true,
+           let next = context.nextFocusedView, !next.isDescendant(of: content.view),
+           let tab = tabButtons[selectedTab], next !== tab
+        {
+            DispatchQueue.main.async { [weak self] in self?.moveFocus(to: tab) }
             return false
         }
         // Entering the tab content through its controller lands on its preferred card, such as the current chapter.

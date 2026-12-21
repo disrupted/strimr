@@ -199,18 +199,25 @@ final class PlayerCardRowController: UIViewController, UICollectionViewDelegate 
     }
 }
 
-/// The playing item's details, beside a way back to its start.
+/// The playing item's details: its poster, title and facts, and a summary that opens in full.
 final class PlayerInfoTabController: UIViewController {
+    static let height: CGFloat = 281
+
+    private static let posterHeight: CGFloat = 225
+    private static let padding: CGFloat = 28
+    private static let secondaryText = UIColor(white: 1, alpha: 0.65)
+
     private let chrome: PlayerChrome
     private let environment: EnvironmentValues
     private let card = UIVisualEffectView(effect: UIGlassEffect())
     private let poster = UIImageView()
-    private let text = MediaHeroTextView()
-    private let restartButton = UIButton(configuration: .bordered())
-    private var posterKey: String?
+    private let eyebrowLabel = UILabel()
+    private let titleLabel = UILabel()
+    private let factsLabel = UILabel()
+    private let factsRow = UIStackView()
+    private let summary = HeroSummaryControl()
+    private var shownMedia: MediaItem?
     private var posterTask: Task<Void, Never>?
-
-    private static let posterWidth: CGFloat = 180
 
     init(chrome: PlayerChrome, environment: EnvironmentValues) {
         self.chrome = chrome
@@ -240,24 +247,33 @@ final class PlayerInfoTabController: UIViewController {
         poster.layer.cornerCurve = .continuous
         poster.backgroundColor = UIColor(white: 0.12, alpha: 1)
 
-        var restart = UIButton.Configuration.bordered()
-        restart.title = String(localized: "common.actions.playFromStart")
-        restart.image = UIImage(systemName: "arrow.counterclockwise")
-        restart.imagePadding = 12
-        restart.cornerStyle = .capsule
-        restartButton.configuration = restart
-        restartButton.addAction(
-            UIAction { [weak self] _ in self?.chrome.restartFromBeginning() },
-            for: .primaryActionTriggered,
-        )
-        restartButton.setContentHuggingPriority(.required, for: .horizontal)
-        restartButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        eyebrowLabel.font = .systemFont(ofSize: 24, weight: .medium)
+        eyebrowLabel.textColor = Self.secondaryText
+        titleLabel.font = .systemFont(ofSize: 44, weight: .bold)
+        titleLabel.textColor = .white
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.accessibilityTraits = .header
+        factsLabel.font = .systemFont(ofSize: 24)
+        factsLabel.textColor = Self.secondaryText
+        factsLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        factsRow.spacing = 14
+        factsRow.alignment = .center
+        summary.allowsExpansion = true
+        summary.lineLimit = 2
+        summary.addAction(UIAction { [weak self] _ in self?.showFullSummary() }, for: .primaryActionTriggered)
 
-        let row = UIStackView(arrangedSubviews: [poster, text, restartButton])
+        let column = UIStackView(arrangedSubviews: [eyebrowLabel, titleLabel, factsRow, summary])
+        column.axis = .vertical
+        column.alignment = .leading
+        column.spacing = 8
+        column.setCustomSpacing(12, after: titleLabel)
+        // The platter of a focused summary reaches past its text and would cover the facts.
+        column.setCustomSpacing(12 + HeroSummaryControl.platterInsets.height, after: factsRow)
+
+        let row = UIStackView(arrangedSubviews: [poster, column])
         row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 32
-        row.setCustomSpacing(48, after: text)
+        row.alignment = .top
+        row.spacing = 36
         row.translatesAutoresizingMaskIntoConstraints = false
         card.contentView.addSubview(row)
         NSLayoutConstraint.activate([
@@ -265,52 +281,63 @@ final class PlayerInfoTabController: UIViewController {
             card.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             card.topAnchor.constraint(equalTo: view.topAnchor),
             card.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            row.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 28),
-            row.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -40),
-            row.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 28),
-            row.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -28),
-            poster.widthAnchor.constraint(equalToConstant: Self.posterWidth),
-            poster.heightAnchor.constraint(equalTo: poster.widthAnchor, multiplier: 1.5),
-            text.heightAnchor.constraint(lessThanOrEqualTo: row.heightAnchor),
+            row.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: Self.padding),
+            row.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -48),
+            row.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: Self.padding),
+            poster.heightAnchor.constraint(equalToConstant: Self.posterHeight),
+            poster.widthAnchor.constraint(equalTo: poster.heightAnchor, multiplier: 2 / 3),
+            factsRow.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
+            summary.widthAnchor.constraint(equalTo: column.widthAnchor),
         ])
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        text.maxHeight = card.bounds.height - 56
     }
 
     override func updateProperties() {
         super.updateProperties()
-        let viewModel = chrome.viewModel
-        guard let media = viewModel.media else { return }
-        text.show(
-            MediaHeroTextContent(
-                media: media,
-                logoPath: nil,
-                badges: [],
-                reservesLines: false,
-                namesStandardEdition: false,
-                userRating: nil,
-                spoilerProtection: .off,
-                showsTitleLogo: false,
-                eyebrow: media.type == .episode ? media.grandparentTitle : nil,
-            ),
-            services: viewModel.artworkServices,
-            animated: false,
-        )
-        restartButton.isHidden = !PlayerRestartButton.isAvailable(at: viewModel.position)
+        guard let media = chrome.viewModel.media, media != shownMedia else { return }
+        shownMedia = media
+        let isEpisode = media.type == .episode
+
+        let eyebrow = isEpisode ? [media.grandparentTitle, media.tertiaryLabel].compactMap(\.self) : []
+        eyebrowLabel.text = eyebrow.joined(separator: " \u{00B7} ")
+        eyebrowLabel.isHidden = eyebrow.isEmpty
+        let title = isEpisode ? media.title.trimmingCharacters(in: .whitespaces) : ""
+        titleLabel.text = title.isEmpty ? media.primaryLabel : title
+
+        let facts = MediaFactsFormatter.facts(for: media)
+        let tokens = facts.tokens.filter { !isEpisode || $0 != media.tertiaryLabel }
+        factsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if !tokens.isEmpty {
+            factsLabel.text = tokens.joined(separator: " \u{00B7} ")
+            factsRow.addArrangedSubview(factsLabel)
+        }
+        if let rating = facts.contentRating {
+            let badge = HeroBadgeView(text: rating)
+            badge.accessibilityLabel = String(localized: "media.detail.contentRating \(rating)")
+            factsRow.addArrangedSubview(badge)
+        }
+        factsRow.isHidden = factsRow.arrangedSubviews.isEmpty
+
+        summary.setText(media.summary.flatMap { $0.isEmpty ? nil : $0 })
         loadPoster(for: media)
+    }
+
+    private func showFullSummary() {
+        guard let media = shownMedia else { return }
+        let controller = DetailSummaryController(
+            media: media,
+            logoPath: media.preferredLogoPath,
+            environment: environment,
+            overVideo: true,
+        )
+        presentFromFront(controller) { true }
     }
 
     private func loadPoster(for media: MediaItem) {
         let key = media.id
-        guard posterKey != key else { return }
-        posterKey = key
         posterTask?.cancel()
         poster.image = nil
         let context = MediaCardCell.Context(
-            style: MediaCardCell.Style(shape: .portrait, cardWidth: Self.posterWidth),
+            style: MediaCardCell.Style(shape: .portrait, cardWidth: Self.posterHeight * 2 / 3),
             services: chrome.viewModel.artworkServices,
             settings: environment[SettingsManager.self],
             scale: traitCollection.displayScale,
@@ -318,12 +345,12 @@ final class PlayerInfoTabController: UIViewController {
         )
         posterTask = Task { [weak self] in
             let image = await MediaCardCell.image(for: .playable(media), context: context)
-            guard !Task.isCancelled, let self, posterKey == key else { return }
+            guard !Task.isCancelled, let self, shownMedia?.id == key else { return }
             poster.image = image
         }
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        restartButton.isHidden ? [] : [restartButton]
+        [summary]
     }
 }

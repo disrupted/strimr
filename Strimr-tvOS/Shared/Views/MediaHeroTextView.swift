@@ -496,7 +496,7 @@ final class MediaHeroTextView: UIView {
     }
 }
 
-private final class HeroBadgeView: UIView {
+final class HeroBadgeView: UIView {
     private static let font = UIFont.systemFont(ofSize: 18, weight: .bold)
     private static let verticalPadding: CGFloat = 3
 
@@ -573,7 +573,7 @@ private final class HeroProgressBar: UIView {
 }
 
 /// A summary that takes focus once it no longer fits its lines, with a "More" hint that opens it in full.
-private final class HeroSummaryControl: UIControl {
+final class HeroSummaryControl: UIControl {
     static let maxLines = 3
     private static let font = UIFont.systemFont(ofSize: 26)
     private static let textColor = UIColor(white: 1, alpha: 0.65)

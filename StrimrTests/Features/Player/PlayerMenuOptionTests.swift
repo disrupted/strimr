@@ -81,6 +81,18 @@ struct PlayerMenuOptionTests {
         #expect(PlayerMenus.more(more()).option(id: "sleepTimer") != nil)
     }
 
+    @Test func `play from start comes last, so the menu never opens on it`() {
+        var input = more()
+        input.canRestart = true
+        let sections = PlayerMenus.more(input)
+
+        #expect(sections.last?.options.map(\.id) == ["restart"])
+        #expect(sections.initialFocusOption?.id == "speed")
+        #expect(PlayerMenus.more(more()).option(id: "restart") == nil)
+        input.isLive = true
+        #expect(PlayerMenus.more(input).option(id: "restart") == nil)
+    }
+
     @Test func `the current speed is checked`() {
         var input = more()
         input.playbackRate = 1.5
