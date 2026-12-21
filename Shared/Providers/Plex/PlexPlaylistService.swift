@@ -53,11 +53,13 @@ final class PlexPlaylistService: MediaPlaylistService {
     }
 
     static func entries(from items: [PlexItem], server: ServerIdentity) -> [PlaylistEntry] {
-        PlaylistEntry.entries(items.compactMap { item in
-            guard let entryID = item.playlistItemID,
+        // Smart playlists list their items without IDs; the stand-in can never match an entry a server edit could hit.
+        let isSmart = !items.contains { $0.playlistItemID != nil }
+        return PlaylistEntry.entries(items.compactMap { item in
+            guard let entryID = item.playlistItemID.map(String.init) ?? (isSmart ? "rating-\(item.ratingKey)" : nil),
                   let media = MediaDisplayItem(plexItem: item, server: server)
             else { return nil }
-            return (String(entryID), media)
+            return (entryID, media)
         })
     }
 

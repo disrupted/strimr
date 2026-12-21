@@ -15,6 +15,14 @@ struct PlexPlaylistMappingTests {
         #expect(entries.map(\.media.type) == [.movie, .episode])
     }
 
+    @Test func `lists the items of smart playlists, which come without playlist item IDs`() throws {
+        let response = try Fixtures.decode(PlexItemMediaContainer.self, from: "plex-smart-playlist-items")
+        let entries = PlexPlaylistService.entries(from: response.mediaContainer.metadata ?? [], server: server)
+
+        #expect(entries.map(\.media.id) == ["201", "202"])
+        #expect(entries.map(\.entryID) == ["rating-201", "rating-202"])
+    }
+
     @Test func `reads smart playlists as such`() throws {
         let response = try Fixtures.decode(PlexItemMediaContainer.self, from: "plex-playlists")
         let playlists = (response.mediaContainer.metadata ?? []).map { PlaylistMediaItem(plexItem: $0, server: server) }

@@ -1,0 +1,37 @@
+{
+  "MediaContainer": {
+    "size": 2,
+    "totalSize": 2,
+    "leafCount": 2,
+    "playlistType": "video",
+    "ratingKey": "600",
+    "smart": true,
+    "title": "Latest Episodes",
+    "Metadata": [
+      {
+        "ratingKey": "201",
+        "key": "/library/metadata/201",
+        "guid": "plex://episode/5d7768000000000000000201",
+        "librarySectionID": 2,
+        "type": "episode",
+        "title": "Newest",
+        "grandparentTitle": "Example Show",
+        "parentIndex": 1,
+        "index": 2,
+        "duration": 1800000
+      },
+      {
+        "ratingKey": "202",
+        "key": "/library/metadata/202",
+        "guid": "plex://episode/5d7768000000000000000202",
+        "librarySectionID": 2,
+        "type": "episode",
+        "title": "Older",
+        "grandparentTitle": "Example Show",
+        "parentIndex": 1,
+        "index": 1,
+        "duration": 1800000
+      }
+    ]
+  }
+}
