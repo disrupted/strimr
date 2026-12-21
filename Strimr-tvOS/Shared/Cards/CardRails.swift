@@ -77,6 +77,7 @@ struct CardRailsGrid {
     var isLoading = false
     var targetCardWidth: CGFloat
     var resetID = 0
+    var sectionIndex: LibrarySectionIndex?
     var onSelectFolder: ((LibraryBrowseFolderItem) -> Void)?
     var onIndexAppeared: ((Int) -> Void)?
 }
@@ -160,8 +161,8 @@ private nonisolated enum CardRailRow: Hashable {
     case message(rail: String)
     case gridDivider
     case gridHeader
-    case gridEntry(String)
-    case gridPlaceholder(Int)
+    /// By position, so a card still loading can hold focus and turns into the loaded card in place.
+    case gridItem(Int)
 }
 
 private nonisolated enum CardRailItem: Hashable {
@@ -253,7 +254,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var isFocusInHeader = false
     private var prefetches: [Item: Task<Void, Never>] = [:]
     private var grid: CardRailsGrid?
-    private var gridEntries: [String: LibraryBrowseItem] = [:]
+    private var gridEntries: [LibraryBrowseItem?] = []
+    private var gridRowCount = 0
     private var gridStyle = MediaCardCell.Style(cardWidth: 200)
     private var gridColumnCount = 1
     private var gridHeaderController: UIViewController?
@@ -261,6 +263,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var gridPrefetches: [String: Task<Void, Never>] = [:]
     private var focusRegion = CardRailsFocusRegion.outside
     private var focusedGridIndex: Int?
+    private var isFocusInIndex = false
     private lazy var collectionView: UICollectionView = CardCollectionView(
         frame: .zero, collectionViewLayout: makeLayout(),
     )
@@ -560,24 +563,16 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         if wasShown != (grid != nil) {
             view.setNeedsLayout()
         }
+        dataSource.sectionIndex = grid?.sectionIndex
+        collectionView.indexDisplayMode = grid?.sectionIndex == nil ? .alwaysHidden : .automatic
         guard let grid else {
-            gridEntries = [:]
+            gridEntries = []
+            gridRowCount = 0
             return
         }
-        var entries: [String: LibraryBrowseItem] = [:]
-        var rows: [Row] = []
-        rows.reserveCapacity(grid.entries.count)
-        for (index, entry) in grid.entries.enumerated() {
-            guard let entry, entries.updateValue(entry, forKey: entry.id) == nil else {
-                rows.append(.gridPlaceholder(index))
-                continue
-            }
-            rows.append(.gridEntry(entry.id))
-            if let previous = gridEntries[entry.id], previous != entry {
-                changed.append(.gridEntry(entry.id))
-            }
-        }
-        gridEntries = entries
+        let previous = gridEntries
+        gridEntries = grid.entries
+        var rows = grid.entries.indices.map(Row.gridItem)
         if snapshot.sectionIdentifiers.contains(where: { $0 != .header }) {
             snapshot.appendSections([.gridDivider])
             snapshot.appendItems([.gridDivider])
@@ -588,9 +583,20 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         }
         snapshot.appendSections([.grid])
         if rows.isEmpty, grid.isLoading {
-            rows = (0 ..< Self.gridSkeletonCount).map(Row.gridPlaceholder)
+            rows = (0 ..< Self.gridSkeletonCount).map(Row.gridItem)
         }
         snapshot.appendItems(rows, toSection: .grid)
+        // Positions keep their cells across sources and placeholders, so every one showing something else reloads.
+        for index in 0 ..< min(rows.count, gridRowCount)
+            where Self.entry(in: previous, at: index) != Self.entry(in: gridEntries, at: index)
+        {
+            changed.append(.gridItem(index))
+        }
+        gridRowCount = rows.count
+    }
+
+    private static func entry(in entries: [LibraryBrowseItem?], at index: Int) -> LibraryBrowseItem? {
+        entries.indices.contains(index) ? entries[index] : nil
     }
 
     private func reconfigureRows() {
@@ -759,8 +765,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     // MARK: Cells
 
-    private func makeDataSource() -> UICollectionViewDiffableDataSource<Section, Row> {
-        let dataSource = UICollectionViewDiffableDataSource<Section, Row>(
+    private func makeDataSource() -> CardRailsDataSource {
+        let dataSource = CardRailsDataSource(
             collectionView: collectionView,
         ) { [weak self] collectionView, indexPath, row in
             switch row {
@@ -782,7 +788,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                 let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "divider", for: indexPath)
                 cell.contentView.backgroundColor = CardRailTitleView.dividerColor
                 return cell
-            case .gridEntry, .gridPlaceholder:
+            case .gridItem:
                 let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
                 if let self, let cell = cell as? MediaCardCell {
                     configureGrid(cell, with: row)
@@ -972,8 +978,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                 tile: MediaCardCell.Tile(symbol: "folder.fill", title: folder.title),
                 context: gridContext(for: nil),
             )
+            cell.menu = nil
         case nil:
             cell.configure(media: nil, context: gridContext(for: nil))
+            cell.menu = nil
         }
     }
 
@@ -987,8 +995,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     }
 
     private func gridEntry(for row: Row?) -> LibraryBrowseItem? {
-        guard case let .gridEntry(id) = row else { return nil }
-        return gridEntries[id]
+        guard case let .gridItem(index) = row, gridEntries.indices.contains(index) else { return nil }
+        return gridEntries[index]
     }
 
     private func gridEntry(at indexPath: IndexPath) -> LibraryBrowseItem? {
@@ -1076,7 +1084,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     /// Rows only hold the cards that take focus; the grid's cards are items of this view.
     func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-        gridEntry(at: indexPath) != nil
+        guard case let .gridItem(index) = dataSource.itemIdentifier(for: indexPath) else { return false }
+        return gridEntries.indices.contains(index)
     }
 
     fileprivate func canFocus(_ item: Item) -> Bool {
@@ -1145,6 +1154,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         } else {
             .outside
         }
+        isFocusInIndex = region == .outside && next?.isDescendant(of: collectionView) == true
         let isInRows = region == .rails || region == .grid || region == .gridHeader
         if hidesTabBar, let tabBarController, tabBarController.isTabBarHidden != isInRows {
             tabBarController.setTabBarHidden(isInRows, animated: true)
@@ -1156,6 +1166,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if isFocusInIndex, let top = gridHeaderOffset(), scrollView.contentOffset.y < top {
+            scrollView.contentOffset.y = top
+        }
         guard scrollView === collectionView, headerController != nil, let onHeaderScroll else { return }
         onHeaderScroll(CardScroll.headerScrollProgress(in: collectionView), UIView.inheritedAnimationDuration)
     }
@@ -1169,6 +1182,13 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         withVelocity _: CGPoint,
         targetContentOffset: UnsafeMutablePointer<CGPoint>,
     ) {
+        // The fast-scroll index has focus: rows have no say, and it never leaves the grid.
+        if isFocusInIndex {
+            if let top = gridHeaderOffset() {
+                targetContentOffset.pointee.y = max(targetContentOffset.pointee.y, top)
+            }
+            return
+        }
         if isFocusInHeader {
             targetContentOffset.pointee.y = -scrollView.adjustedContentInset.top
             return
@@ -1220,8 +1240,40 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
 /// A scroll view can take focus itself on tvOS, which leaves no card highlighted and no way to move on.
 final class CardCollectionView: UICollectionView {
+    /// Without index titles, the fast-scroll index shows empty and jumps between sections.
+    override init(frame: CGRect, collectionViewLayout layout: UICollectionViewLayout) {
+        super.init(frame: frame, collectionViewLayout: layout)
+        indexDisplayMode = .alwaysHidden
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
     override var canBecomeFocused: Bool {
         false
+    }
+}
+
+/// Feeds the fast-scroll index with the first letters of a grid sorted by title.
+private final class CardRailsDataSource: UICollectionViewDiffableDataSource<CardRailSection, CardRailRow> {
+    var sectionIndex: LibrarySectionIndex?
+
+    override func indexTitles(for _: UICollectionView) -> [String]? {
+        sectionIndex?.sections.map(\.title)
+    }
+
+    override func collectionView(
+        _ collectionView: UICollectionView,
+        indexPathForIndexTitle _: String,
+        at index: Int,
+    ) -> IndexPath {
+        guard let grid = self.index(for: .grid), let sections = sectionIndex?.sections,
+              sections.indices.contains(index)
+        else { return IndexPath(item: 0, section: 0) }
+        let count = collectionView.numberOfItems(inSection: grid)
+        return IndexPath(item: min(sections[index].startIndex, max(count - 1, 0)), section: grid)
     }
 }
 

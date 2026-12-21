@@ -218,6 +218,7 @@ private struct LibraryPage: View {
                 isLoading: browse.isLoading || !loadedSources.contains(.browse),
                 targetCardWidth: width,
                 resetID: browse.scrollResetID,
+                sectionIndex: browse.sectionIndex.flatMap { $0.isUsable ? $0 : nil },
                 onSelectFolder: browse.enterFolder,
                 onIndexAppeared: browse.itemAppeared,
             )
