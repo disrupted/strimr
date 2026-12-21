@@ -298,7 +298,8 @@ struct DownloadedMediaMetadata: Codable, Hashable {
         switch type {
         case .episode:
             if let grandparentTitle, let parentIndex, let index {
-                return "\(grandparentTitle) • S\(parentIndex)E\(index)"
+                return "\(grandparentTitle) · "
+                    + String(localized: "media.labels.seasonEpisode \(String(parentIndex)) \(String(index))")
             }
             return grandparentTitle ?? parentTitle
         case .movie:

@@ -12023,19 +12023,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S%1$@ · E%2$@"
+            "value" : "S%1$@ E%2$@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S%1$@ · E%2$@"
+            "value" : "S%1$@ E%2$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第%1$@季 · 第%2$@集"
+            "value" : "第%1$@季第%2$@集"
           }
         }
       }

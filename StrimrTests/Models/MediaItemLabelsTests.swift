@@ -15,7 +15,7 @@ struct MediaItemLabelsTests {
             episodeNumber: 2,
         )
 
-        #expect(episode.episodeTitleLabel == "S1 · E2 · Pilot")
+        #expect(episode.episodeTitleLabel == "S1 E2 · Pilot")
     }
 
     @Test func `episode label never groups the digits of date-based numbering`() {
@@ -28,7 +28,7 @@ struct MediaItemLabelsTests {
             episodeNumber: 12345,
         )
 
-        #expect(episode.episodeTitleLabel == "S2026 · E12345 · Pilot")
+        #expect(episode.episodeTitleLabel == "S2026 E12345 · Pilot")
     }
 
     @Test func `episode label without a title keeps season and episode`() {
@@ -41,7 +41,7 @@ struct MediaItemLabelsTests {
             episodeNumber: 2,
         )
 
-        #expect(episode.episodeTitleLabel == "S1 · E2")
+        #expect(episode.episodeTitleLabel == "S1 E2")
     }
 
     @Test func `episode label without numbering falls back to the title`() {

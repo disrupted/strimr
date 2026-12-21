@@ -678,7 +678,7 @@ final class MediaDetailViewModel {
             : String(localized: "common.actions.play")
     }
 
-    /// One-line title for compact play buttons: "Play S2 · E1" on a series or season, "Resume" or "Play" otherwise.
+    /// One-line title for compact play buttons: "Play S2 E1" on a series or season, "Resume" or "Play" otherwise.
     var primaryActionCompactTitle: String {
         guard [.show, .season].contains(media.type), let episode = primaryPlaybackTarget?.item.tertiaryLabel else {
             return primaryActionTitle
