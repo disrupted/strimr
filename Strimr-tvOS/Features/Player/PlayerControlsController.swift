@@ -176,7 +176,7 @@ final class PlayerControlsController: UIViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         [titleRow, transportBar, goLiveRow, tabsRow, tabContainer].forEach(stack.addArrangedSubview)
         stack.setCustomSpacing(22, after: titleRow)
-        stack.setCustomSpacing(20, after: transportBar)
+        stack.setCustomSpacing(10, after: transportBar)
         stack.setCustomSpacing(20, after: goLiveRow)
         stack.setCustomSpacing(28, after: tabsRow)
         view.addSubview(stack)
@@ -541,26 +541,27 @@ final class PlayerTabButton: UIButton {
 
     init(title: String) {
         super.init(frame: .zero)
-        var configuration = UIButton.Configuration.plain()
+        var configuration = UIButton.Configuration.glass()
         configuration.title = title
         configuration.cornerStyle = .capsule
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 24, bottom: 10, trailing: 24)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 28, bottom: 14, trailing: 28)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
-            attributes.font = UIFont.systemFont(ofSize: 26, weight: .semibold)
+            attributes.font = UIFont.systemFont(ofSize: 29, weight: .semibold)
             return attributes
         }
         self.configuration = configuration
         configurationUpdateHandler = { button in
             guard let button = button as? PlayerTabButton else { return }
-            var configuration = button.configuration
-            let isHighlighted = button.isFocused || button.isChosen
-            configuration?.background.backgroundColor = button.isFocused
-                ? .white
-                : button.isChosen ? UIColor.white.withAlphaComponent(0.25) : .clear
-            configuration?.baseForegroundColor = button.isFocused
-                ? .black
-                : isHighlighted ? .white : UIColor.white.withAlphaComponent(0.65)
+            var configuration = button.isChosen && !button.isFocused
+                ? UIButton.Configuration.prominentGlass()
+                : UIButton.Configuration.glass()
+            configuration.title = button.configuration?.title
+            configuration.cornerStyle = .capsule
+            configuration.contentInsets = button.configuration?.contentInsets ?? .zero
+            configuration.titleTextAttributesTransformer = button.configuration?.titleTextAttributesTransformer
+            configuration.baseForegroundColor = button.isFocused ? nil : .white
+            button.tintColor = UIColor.white.withAlphaComponent(0.3)
             button.configuration = configuration
         }
         accessibilityTraits.insert(.button)
