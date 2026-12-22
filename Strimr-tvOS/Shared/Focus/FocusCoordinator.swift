@@ -51,26 +51,27 @@ final class FocusCoordinator {
         observers.forEach(NotificationCenter.default.removeObserver)
     }
 
-    /// The view a refused move goes to instead.
+    /// Where a refused move goes instead, or where the focus left the page when it comes back; an empty page itself.
     var target: UIView? {
-        guard let controller, let target = Self.pendingTarget, target.isDescendant(of: controller.view),
-              Self.isAvailable(target) else { return nil }
+        guard let view = controller?.viewIfLoaded, let target = Self.pendingTarget ?? returnTarget(in: view),
+              target.isDescendant(of: view), Self.isAvailable(target) else { return nil }
         return target
     }
 
-    func makePageView() -> UIView {
-        FocusPageView { [weak self] in self?.pageEntry ?? [] }
+    private func returnTarget(in view: UIView) -> UIView? {
+        guard let page = view as? FocusPageView, !page.isInsidePage else { return nil }
+        if page.canBecomeFocused {
+            return page
+        }
+        let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? UIView
+        return focused?.isDescendant(of: view) == true ? nil : lastFocusedInPage
     }
 
-    private var pageEntry: [any UIFocusEnvironment] {
-        guard let controller, let view = controller.viewIfLoaded else { return [] }
-        let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? UIView
-        if focused?.isDescendant(of: view) != true, let last = lastFocusedInPage, last.isDescendant(of: view),
-           Self.isAvailable(last)
-        {
-            return [last]
+    func makePageView(holdsFocusWhenEmpty: Bool = true) -> UIView {
+        FocusPageView(holdsFocusWhenEmpty: holdsFocusWhenEmpty) { [weak self] in
+            guard let controller = self?.controller else { return [] }
+            return controller.preferredFocusEnvironments.filter { $0 !== controller.viewIfLoaded }
         }
-        return controller.preferredFocusEnvironments.filter { $0 !== view }
     }
 
     func allows(_ context: UIFocusUpdateContext) -> Bool {
@@ -157,7 +158,8 @@ final class FocusCoordinator {
     }
 
     private func remember(_ focused: UIView?) {
-        guard let focused, let view = controller?.viewIfLoaded, focused.isDescendant(of: view) else { return }
+        guard let focused, let view = controller?.viewIfLoaded, focused !== view, focused.isDescendant(of: view)
+        else { return }
         lastFocusedInPage = focused
         guard let row = rows().first(where: { $0.contains(focused) }), case let .views(views) = row.content
         else { return }
@@ -299,11 +301,17 @@ final class FocusCoordinator {
     }
 }
 
-/// SwiftUI asks the root view of a hosted controller where the focus goes, never the controller itself.
+/// SwiftUI often asks the root view of a hosted controller where the focus goes, and skips the controller.
+///
+/// It holds the focus while the page has nothing to focus. Without any focus, left does nothing and Menu leaves the
+/// app.
 private final class FocusPageView: UIView {
+    private let holdsFocusWhenEmpty: Bool
     private let entry: () -> [any UIFocusEnvironment]
+    private var handover: Task<Void, Never>?
 
-    init(entry: @escaping () -> [any UIFocusEnvironment]) {
+    init(holdsFocusWhenEmpty: Bool, entry: @escaping () -> [any UIFocusEnvironment]) {
+        self.holdsFocusWhenEmpty = holdsFocusWhenEmpty
         self.entry = entry
         super.init(frame: .zero)
     }
@@ -315,6 +323,33 @@ private final class FocusPageView: UIView {
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         entry()
+    }
+
+    override var canBecomeFocused: Bool {
+        holdsFocusWhenEmpty && !isInsidePage && !hasFocusableContent
+    }
+
+    var isInsidePage: Bool {
+        sequence(first: self, next: \.superview).dropFirst().contains { $0 is FocusPageView }
+    }
+
+    private var hasFocusableContent: Bool {
+        FocusCoordinator.firstFocusable(in: subviews) != nil
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        handover?.cancel()
+        handover = context.nextFocusedView === self ? Task { [weak self] in await self?.handOverFocus() } : nil
+    }
+
+    /// UIKit doesn't report when content becomes focusable.
+    private func handOverFocus() async {
+        while !hasFocusableContent {
+            guard await (try? Task.sleep(for: .milliseconds(100))) != nil else { return }
+        }
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
     }
 }
 

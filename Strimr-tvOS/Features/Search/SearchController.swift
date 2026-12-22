@@ -54,7 +54,7 @@ final class SearchController: UIViewController, UISearchResultsUpdating, UISearc
     }
 
     override func loadView() {
-        view = focusCoordinator.makePageView()
+        view = focusCoordinator.makePageView(holdsFocusWhenEmpty: false)
     }
 
     override func viewDidLoad() {
