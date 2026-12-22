@@ -56,7 +56,7 @@ final class DetailSummaryController: UIViewController, DismissReporting {
         self.backdrop = backdrop
         self.showHero = showHero
         super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = backdrop == nil ? .overFullScreen : .fullScreen
+        modalPresentationStyle = .overFullScreen
         modalTransitionStyle = .crossDissolve
         overrideUserInterfaceStyle = .dark
     }
@@ -75,6 +75,24 @@ final class DetailSummaryController: UIViewController, DismissReporting {
         if isBeingDismissed {
             onDismiss?()
         }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        fadeAsOneImage()
+    }
+
+    /// Faded layer by layer, the backdrop shows the edges of its artwork. UIKit resets this for every transition.
+    private func fadeAsOneImage() {
+        guard backdrop != nil else { return }
+        transitionCoordinator?.animate { [view] _ in
+            view?.layer.allowsGroupOpacity = true
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        fadeAsOneImage()
     }
 
     override func viewDidLoad() {
@@ -126,7 +144,7 @@ final class DetailSummaryController: UIViewController, DismissReporting {
     }
 }
 
-/// Plain text has nothing to move focus to, so the scroll view takes focus while the text overflows.
+/// Plain text has nothing to move focus to, so the scroll view holds it.
 private final class SummaryScrollView: UIScrollView {
     private static let step: CGFloat = 240
 
@@ -170,7 +188,7 @@ private final class SummaryScrollView: UIScrollView {
     }
 
     override var canBecomeFocused: Bool {
-        maxOffset > 0
+        true
     }
 
     private static func direction(of presses: Set<UIPress>) -> CGFloat? {
