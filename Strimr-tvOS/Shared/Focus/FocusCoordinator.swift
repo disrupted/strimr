@@ -69,8 +69,9 @@ final class FocusCoordinator {
 
     func makePageView(holdsFocusWhenEmpty: Bool = true) -> UIView {
         FocusPageView(holdsFocusWhenEmpty: holdsFocusWhenEmpty) { [weak self] in
-            guard let controller = self?.controller else { return [] }
-            return controller.preferredFocusEnvironments.filter { $0 !== controller.viewIfLoaded }
+            guard let controller = self?.controller, let view = controller.viewIfLoaded else { return [] }
+            let preferred = controller.preferredFocusEnvironments.filter { $0 !== view }
+            return preferred.isEmpty ? view.subviews : preferred
         }
     }
 
