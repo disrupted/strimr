@@ -255,9 +255,10 @@ final class SettingsSplitController: UISplitViewController {
 enum SettingsListLayout {
     /// Half the gutter between the columns, on each side of it: a focused row grows past its bounds.
     static let columnSpacing: CGFloat = 40
+    private static let focusGrowth: CGFloat = 16
 
-    /// Replaces the navigation bar title, which sits centered over each column, away from its rows. The first column
-    /// has none: the tab already says Settings.
+    /// Replaces the navigation bar title, which sits centered over each column, away from its rows. Only pages opened
+    /// from another page have one: the tab names the first column, and the first column names its pages.
     @discardableResult
     static func install(
         _ scrollView: UIScrollView,
@@ -267,12 +268,14 @@ enum SettingsListLayout {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.clipsToBounds = false
+        scrollView.contentInset.top += focusGrowth
         let title = UILabel()
         title.text = controller.title
         title.font = PageTitle.uiFont
         title.textColor = .label
         title.accessibilityTraits = .header
-        title.isHidden = column == .primary
+        let showsTitle = column == .secondary && controller.navigationController?.viewControllers.first !== controller
+        title.isHidden = !showsTitle
         title.translatesAutoresizingMaskIntoConstraints = false
         let clip = FadingClipView(scrollView: scrollView)
         clip.translatesAutoresizingMaskIntoConstraints = false
@@ -285,8 +288,8 @@ enum SettingsListLayout {
             title.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor, constant: 30),
             title.trailingAnchor.constraint(lessThanOrEqualTo: scrollView.trailingAnchor),
             clip.topAnchor.constraint(
-                equalTo: column == .primary ? title.topAnchor : title.bottomAnchor,
-                constant: column == .primary ? 0 : 24,
+                equalTo: showsTitle ? title.bottomAnchor : title.topAnchor,
+                constant: (showsTitle ? PageTitleHeader.spacing : 0) - focusGrowth,
             ),
             clip.bottomAnchor.constraint(equalTo: controller.view.bottomAnchor),
             clip.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),

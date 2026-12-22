@@ -687,12 +687,18 @@ final class SettingsPageController: UIViewController, UICollectionViewDelegate, 
             let section = self?.sections[safe: index]
             configuration.headerMode = section?.header == nil ? .none : .supplementary
             configuration.footerMode = section?.footer == nil ? .none : .supplementary
-            return .list(using: configuration, layoutEnvironment: environment)
+            let layoutSection = NSCollectionLayoutSection.list(
+                using: configuration, layoutEnvironment: environment,
+            )
+            if index == 0, self?.style == .page {
+                layoutSection.contentInsets.top = 0
+            }
+            return layoutSection
         }
         let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collectionView.backgroundColor = .clear
         collectionView.remembersLastFocusedIndexPath = true
-        collectionView.contentInset = UIEdgeInsets(top: 8, left: 0, bottom: 48, right: 0)
+        collectionView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 48, right: 0)
         return collectionView
     }
 
