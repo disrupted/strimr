@@ -33,8 +33,7 @@ struct SettingsScreen: View {
                     exploreRegistry: exploreRegistry,
                 )
             }
-            // The top tab bar stays above Settings, which starts below it.
-            .ignoresSafeArea(edges: settingsManager.interface.tabBarPlacement == .top ? [.horizontal, .bottom] : .all)
+            .ignoresSafeArea(edges: [.horizontal, .bottom])
         }
         .background(Color("Background").ignoresSafeArea())
         // The tab view takes Back before the UIKit pages would see it, and only lets it through without a handler.
@@ -453,15 +452,20 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
     private func makeDataSource() -> UICollectionViewDiffableDataSource<Int, SettingsCategory> {
         let cell = UICollectionView.CellRegistration<UICollectionViewListCell, SettingsCategory> {
             [weak self] cell, _, category in
-            var content = UIListContentConfiguration.cell()
-            content.text = String(localized: category.title)
-            content.image = UIImage(systemName: category.symbol)
-            content.imageProperties.reservedLayoutSize = CGSize(width: 44, height: 0)
-            cell.contentConfiguration = content
             cell.ignoreSafeArea()
             let isSelected = self?.selected == category
             cell.accessibilityTraits = isSelected ? .selected : []
             cell.configurationUpdateHandler = { cell, state in
+                var content = UIListContentConfiguration.cell().updated(for: state)
+                content.text = String(localized: category.title)
+                content.image = UIImage(systemName: category.symbol)
+                content.imageProperties.reservedLayoutSize = CGSize(width: 44, height: 0)
+                if !state.isFocused {
+                    let color: UIColor = isSelected ? .label : .secondaryLabel
+                    content.textProperties.color = color
+                    content.imageProperties.tintColor = color
+                }
+                cell.contentConfiguration = content
                 var background = UIBackgroundConfiguration.listGroupedCell().updated(for: state)
                 if !state.isFocused {
                     background.backgroundColor = isSelected ? UIColor.white.withAlphaComponent(0.16) : .clear
