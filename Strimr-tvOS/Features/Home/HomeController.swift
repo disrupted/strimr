@@ -78,6 +78,10 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         return hero.showcasedSlide == nil ? [rails, playButton] : [playButton, rails]
     }
 
+    override func loadView() {
+        view = focusCoordinator.makePageView()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear

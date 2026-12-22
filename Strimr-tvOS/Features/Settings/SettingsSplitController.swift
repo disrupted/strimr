@@ -70,6 +70,10 @@ private final class SettingsSplitHost: UIViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func loadView() {
+        view = focusCoordinator.makePageView()
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         let split = cache.controller(profileID: context.sessionManager.activeProfile?.id) { [context] in

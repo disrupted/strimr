@@ -32,6 +32,7 @@ final class FocusCoordinator {
     private let lastFocused = NSMapTable<UIView, UIView>.weakToWeakObjects()
     private var observers: [NSObjectProtocol] = []
     private var guides: [FocusCoordinatorGuide] = []
+    private weak var lastFocusedInPage: UIView?
 
     init(_ controller: UIViewController, rows: @escaping () -> [FocusRow] = { [] }) {
         self.controller = controller
@@ -55,6 +56,21 @@ final class FocusCoordinator {
         guard let controller, let target = Self.pendingTarget, target.isDescendant(of: controller.view),
               Self.isAvailable(target) else { return nil }
         return target
+    }
+
+    func makePageView() -> UIView {
+        FocusPageView { [weak self] in self?.pageEntry ?? [] }
+    }
+
+    private var pageEntry: [any UIFocusEnvironment] {
+        guard let controller, let view = controller.viewIfLoaded else { return [] }
+        let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? UIView
+        if focused?.isDescendant(of: view) != true, let last = lastFocusedInPage, last.isDescendant(of: view),
+           Self.isAvailable(last)
+        {
+            return [last]
+        }
+        return controller.preferredFocusEnvironments.filter { $0 !== view }
     }
 
     func allows(_ context: UIFocusUpdateContext) -> Bool {
@@ -141,8 +157,9 @@ final class FocusCoordinator {
     }
 
     private func remember(_ focused: UIView?) {
-        guard let focused, let view = controller?.viewIfLoaded, focused.isDescendant(of: view),
-              let row = rows().first(where: { $0.contains(focused) }), case let .views(views) = row.content
+        guard let focused, let view = controller?.viewIfLoaded, focused.isDescendant(of: view) else { return }
+        lastFocusedInPage = focused
+        guard let row = rows().first(where: { $0.contains(focused) }), case let .views(views) = row.content
         else { return }
         lastFocused.setObject(focused, forKey: views.first)
     }
@@ -279,6 +296,25 @@ final class FocusCoordinator {
         case .left: .right
         default: .left
         }
+    }
+}
+
+/// SwiftUI asks the root view of a hosted controller where the focus goes, never the controller itself.
+private final class FocusPageView: UIView {
+    private let entry: () -> [any UIFocusEnvironment]
+
+    init(entry: @escaping () -> [any UIFocusEnvironment]) {
+        self.entry = entry
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        entry()
     }
 }
 

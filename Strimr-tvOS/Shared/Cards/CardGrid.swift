@@ -207,6 +207,10 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
+    override func loadView() {
+        view = focusCoordinator.makePageView()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear

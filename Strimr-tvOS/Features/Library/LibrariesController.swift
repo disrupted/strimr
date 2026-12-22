@@ -59,6 +59,10 @@ final class LibrariesController: UIViewController, UICollectionViewDelegate {
         focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
+    override func loadView() {
+        view = focusCoordinator.makePageView()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         collectionView.backgroundColor = .clear
