@@ -26,10 +26,12 @@ struct PlaybackStatisticsSource {
     var sourceVideoSize: CGSize?
     var displayVideoSize: CGSize?
     var frameRate: Double?
+    var isInterlaced = false
     var videoBitrate: Int64 = 0
     var sourceVideoFormat: VideoFormat = .sdr
     var presentedVideoFormat: VideoFormat = .sdr
     var dolbyVisionProfile: Int?
+    var dolbyVisionCompatibilityID: Int?
     var dolbyVisionConversion: DolbyVisionConversion?
     var videoDecoder: String?
     var audioTrack: TrackInfo?
@@ -68,6 +70,7 @@ struct PlaybackStatistics: Equatable {
         case resolution
         case frameRate
         case dynamicRange
+        case baseLayer
         case color
         case pixelFormat
         case decoder
@@ -94,6 +97,7 @@ struct PlaybackStatistics: Equatable {
             case .resolution: "player.statistics.field.resolution"
             case .frameRate: "player.statistics.field.frameRate"
             case .dynamicRange: "player.statistics.field.dynamicRange"
+            case .baseLayer: "player.statistics.field.baseLayer"
             case .color: "player.statistics.field.color"
             case .pixelFormat: "player.statistics.field.pixelFormat"
             case .decoder: "player.statistics.field.decoder"
@@ -219,12 +223,17 @@ extension PlaybackStatistics {
             observed: source.telemetry?.observedFps,
             formatter: formatter,
         ) {
-            rows.append(Row(field: .frameRate, value: frameRate))
+            let scan = source.isInterlaced ? String(localized: "player.statistics.interlaced") : nil
+            rows.append(Row(field: .frameRate, value: joined(frameRate, scan)))
         }
 
         rows.append(Row(field: .dynamicRange, value: dynamicRangeLabel(source)))
 
-        let color = [format?.colorPrimariesLabel, format?.transferLabel, format?.matrixLabel, format?.rangeLabel]
+        if let baseLayer = baseLayerLabel(source) {
+            rows.append(Row(field: .baseLayer, value: baseLayer))
+        }
+
+        let color = [format?.colorPrimariesLabel, format?.transferLabel, format?.matrixLabel, rangeLabel(format)]
             .compactMap(\.self)
         if !color.isEmpty {
             rows.append(Row(field: .color, value: color.joined(separator: " · ")))
@@ -269,11 +278,8 @@ extension PlaybackStatistics {
             rows.append(Row(field: .audioOutput, value: joined(output, bridge)))
         }
 
-        if let objects = source.telemetry?.objectAudio, objects.objects > 0 {
-            rows.append(Row(
-                field: .objects,
-                value: String(localized: "player.statistics.objects \(objects.activeObjects) \(objects.objects)"),
-            ))
+        if let objects = source.telemetry?.objectAudio.flatMap(objectsLabel) {
+            rows.append(Row(field: .objects, value: objects))
         }
 
         if track.bitrate > 0 {
@@ -384,13 +390,40 @@ extension PlaybackStatistics {
         var sourceLabel = videoFormatLabel(source.sourceVideoFormat)
         if source.sourceVideoFormat == .dolbyVision, let profile = source.dolbyVisionProfile {
             sourceLabel += " P\(profile)"
+            // Only profile 8 is named by its base layer: 8.1 is HDR10, 8.2 SDR and 8.4 HLG.
+            if profile == 8, let compatibility = source.dolbyVisionCompatibilityID {
+                sourceLabel += ".\(compatibility)"
+            }
         }
-        let presented = switch (source.dolbyVisionConversion, source.presentedVideoFormat) {
-        case (.profile7ToProfile81, .dolbyVision): "Dolby Vision P8.1"
-        case let (_, format): videoFormatLabel(format)
+        if source.dolbyVisionConversion == .profile7ToProfile81, source.presentedVideoFormat == .dolbyVision {
+            return "\(sourceLabel) → P8.1"
         }
-        let sourceBase = videoFormatLabel(source.sourceVideoFormat)
-        return presented == sourceBase ? sourceLabel : "\(sourceLabel) → \(presented)"
+        guard source.presentedVideoFormat != source.sourceVideoFormat else { return sourceLabel }
+        return "\(sourceLabel) → \(videoFormatLabel(source.presentedVideoFormat))"
+    }
+
+    /// What a display without Dolby Vision can show of the source.
+    private static func baseLayerLabel(_ source: PlaybackStatisticsSource) -> String? {
+        guard source.sourceVideoFormat == .dolbyVision else { return nil }
+        return switch source.dolbyVisionCompatibilityID {
+        case 0: String(localized: "player.statistics.baseLayer.none")
+        case 1, 6: videoFormatLabel(.hdr10)
+        case 2: videoFormatLabel(.sdr)
+        case 4: videoFormatLabel(.hlg)
+        default: nil
+        }
+    }
+
+    private static func objectsLabel(_ audio: ObjectAudioActivity) -> String? {
+        let label = joined(
+            audio.objects > 0
+                ? String(localized: "player.statistics.objects \(audio.activeObjects) \(audio.objects)") : nil,
+            audio.elevatedObjects > 0
+                ? String(localized: "player.statistics.objects.overhead \(audio.elevatedObjects)") : nil,
+            audio.heightChannels > 0
+                ? String(localized: "player.statistics.objects.heightChannels \(audio.heightChannels)") : nil,
+        )
+        return label.isEmpty ? nil : label
     }
 
     private static func videoFormatLabel(_ format: VideoFormat) -> String {
@@ -442,9 +475,19 @@ extension PlaybackStatistics {
         }
     }
 
+    private static func rangeLabel(_ format: VideoStreamFormat?) -> String? {
+        switch format?.range {
+        case "tv": String(localized: "player.statistics.range.limited")
+        case "pc": String(localized: "player.statistics.range.full")
+        default: format?.rangeLabel
+        }
+    }
+
     private static func channelsLabel(_ track: TrackInfo) -> String? {
         if let layout = track.channelLayout, !layout.isEmpty {
-            return layout
+            // libavcodec names where the surround speakers stand, as in "5.1(side)".
+            let name = layout.replacing("(side)", with: "").replacing("(back)", with: "")
+            return name.prefix(1).uppercased() + name.dropFirst()
         }
         guard track.channels > 0 else { return nil }
         return String(localized: "player.statistics.channels \(track.channels)")
@@ -479,10 +522,24 @@ extension PlaybackStatistics {
         case let other where other.hasPrefix("pcm"): "PCM"
         case let other: other.uppercased()
         }
-        if let profile = track.profile, !profile.isEmpty {
-            return "\(codec) (\(profile))"
+        // libavcodec repeats the codec in its profiles, such as "Dolby TrueHD + Dolby Atmos" or "DTS-HD MA + DTS:X".
+        var parts = (track.profile ?? "").components(separatedBy: " + ").compactMap { part -> String? in
+            switch part {
+            case "", "Dolby TrueHD", "Dolby Digital Plus": nil
+            case "Dolby Atmos": "Atmos"
+            default: part
+            }
         }
-        return track.isAtmos ? "\(codec) (Atmos)" : codec
+        if track.isAtmos, !parts.contains("Atmos") {
+            parts.append("Atmos")
+        }
+        if track.isDTSX, !parts.contains("DTS:X") {
+            parts.append("DTS:X")
+        }
+        if parts.first?.hasPrefix(codec) != true {
+            parts.insert(codec, at: 0)
+        }
+        return parts.joined(separator: " · ")
     }
 
     private static func subtitleCodecLabel(_ codec: String) -> String {

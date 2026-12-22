@@ -15,6 +15,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
     private let focusAnchor = PlayerFocusAnchorView()
     private let skipButton = UIButton(configuration: .filled())
     private lazy var videoLayer = host(PlayerVideoOverlayLayer(chrome: chrome))
+    private lazy var statisticsLayer = host(PlayerStatisticsLayer(chrome: chrome))
     private lazy var controls = PlayerControlsController(chrome: chrome, environment: hostedEnvironment)
     private lazy var promptLayer = host(PlayerPromptLayer(chrome: chrome))
 
@@ -102,13 +103,15 @@ final class PlayerViewController: UIViewController, DismissReporting {
 
         embed(videoLayer)
         videoLayer.view.isUserInteractionEnabled = false
+        pauseScreenView.alpha = 0
+        view.addSubview(pauseScreenView)
+        embed(statisticsLayer)
+        statisticsLayer.view.isUserInteractionEnabled = false
         view.addSubview(focusAnchor)
         // Focus updates can run before updateProperties, and must already see the anchor the context prefers.
         focusAnchor.isFocusEnabled = { [weak self] in self?.currentFocusContext == .anchor }
         embed(controls)
         configureSkipButton()
-        pauseScreenView.alpha = 0
-        view.addSubview(pauseScreenView)
         embed(promptLayer)
         configureTransportBar()
 
@@ -175,7 +178,9 @@ final class PlayerViewController: UIViewController, DismissReporting {
         videoContainer.frame = bounds
         videoView.bounds = CGRect(origin: .zero, size: bounds.size)
         videoView.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        for layer in [videoLayer.view, focusAnchor, controls.view, pauseScreenView, promptLayer.view] {
+        for layer in [
+            videoLayer.view, pauseScreenView, statisticsLayer.view, focusAnchor, controls.view, promptLayer.view,
+        ] {
             layer?.frame = bounds
         }
         if chrome.videoAreaSize != bounds.size {

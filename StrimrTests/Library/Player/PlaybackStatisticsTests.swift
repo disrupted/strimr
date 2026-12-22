@@ -17,7 +17,8 @@ struct PlaybackStatisticsTests {
         #expect(statistics.value(for: .resolution) == "3840×2160 → 1920×1080")
         #expect(statistics.value(for: .frameRate) == String(localized: "player.statistics.unit.fps \("23.976")"))
         #expect(statistics.value(for: .dynamicRange) == "HDR10 → SDR")
-        #expect(statistics.value(for: .color) == "BT.2020 · PQ (SMPTE ST 2084) · BT.2020 NCL · Limited")
+        #expect(statistics.value(for: .color)
+            == "BT.2020 · PQ (SMPTE ST 2084) · BT.2020 NCL · \(String(localized: "player.statistics.range.limited"))")
         #expect(statistics
             .value(for: .pixelFormat) == "yuv420p10le · \(String(localized: "player.statistics.bitDepth \(10)"))")
     }
@@ -42,7 +43,57 @@ struct PlaybackStatisticsTests {
 
         let statistics = PlaybackStatistics(source, locale: locale)
 
-        #expect(statistics.value(for: .dynamicRange) == "Dolby Vision P7 → Dolby Vision P8.1")
+        #expect(statistics.value(for: .dynamicRange) == "Dolby Vision P7 → P8.1")
+    }
+
+    @Test func `names the base layer of dolby vision`() {
+        var source = hevcSource()
+        source.sourceVideoFormat = .dolbyVision
+        source.presentedVideoFormat = .hdr10
+        source.dolbyVisionProfile = 8
+        source.dolbyVisionCompatibilityID = 1
+
+        var statistics = PlaybackStatistics(source, locale: locale)
+        #expect(statistics.value(for: .dynamicRange) == "Dolby Vision P8.1 → HDR10")
+        #expect(statistics.value(for: .baseLayer) == "HDR10")
+
+        source.dolbyVisionProfile = 5
+        source.dolbyVisionCompatibilityID = 0
+        statistics = PlaybackStatistics(source, locale: locale)
+        #expect(statistics.value(for: .dynamicRange) == "Dolby Vision P5 → HDR10")
+        #expect(statistics.value(for: .baseLayer) == String(localized: "player.statistics.baseLayer.none"))
+
+        #expect(PlaybackStatistics(hevcSource(), locale: locale).value(for: .baseLayer) == nil)
+    }
+
+    @Test func `marks interlaced video`() {
+        var source = hevcSource()
+        source.frameRate = 25
+        source.isInterlaced = true
+
+        let expected = "\(String(localized: "player.statistics.unit.fps \("25")")) · \(String(localized: "player.statistics.interlaced"))"
+        #expect(PlaybackStatistics(source, locale: locale).value(for: .frameRate) == expected)
+    }
+
+    @Test(arguments: [
+        ("truehd", nil, false, false, "TrueHD"),
+        ("eac3", "Dolby Digital Plus + Dolby Atmos", true, false, "E-AC-3 · Atmos"),
+        ("eac3", nil, true, false, "E-AC-3 · Atmos"),
+        ("dts", "DTS-HD MA + DTS:X", false, true, "DTS-HD MA · DTS:X"),
+        ("dts", "DTS-HD MA", false, true, "DTS-HD MA · DTS:X"),
+        ("dts", "DTS", false, false, "DTS"),
+        ("aac", "LC", false, false, "AAC · LC"),
+    ] as [(String, String?, Bool, Bool, String)])
+    func `names audio codecs without repeating them`(
+        codec: String, profile: String?, isAtmos: Bool, isDTSX: Bool, expected: String,
+    ) {
+        var source = PlaybackStatisticsSource()
+        source.audioTrack = TrackInfo(
+            id: 1, name: "English", codec: codec, language: "eng", isDefault: true, isAtmos: isAtmos,
+            profile: profile, isDTSX: isDTSX,
+        )
+
+        #expect(PlaybackStatistics(source, locale: locale).value(for: .codec) == expected)
     }
 
     @Test func `names AV foundation as decoder on native routes only`() {
@@ -109,11 +160,39 @@ struct PlaybackStatisticsTests {
         let depth = String(localized: "player.statistics.bitDepth \(24)")
         #expect(statistics.value(for: .codec) == "HEVC · Main 10")
         let audio = statistics.sections.first { $0.kind == .audio }
-        #expect(audio?.rows.first?.value == "TrueHD (Dolby TrueHD + Dolby Atmos)")
+        #expect(audio?.rows.first?.value == "TrueHD · Atmos")
         #expect(audio?.rows.contains { $0.field == .channels && $0.value == "7.1" } == true)
         #expect(audio?.rows.contains {
             $0.field == .sampleRate && $0.value == "\(String(localized: "player.statistics.unit.kilohertz \("48")")) · \(depth)"
         } == true)
+    }
+
+    @Test(arguments: [("5.1(side)", "5.1"), ("7.1", "7.1"), ("7.1(wide)", "7.1(wide)"), ("stereo", "Stereo")])
+    func `leaves speaker positions out of the channels`(layout: String, expected: String) {
+        var source = PlaybackStatisticsSource()
+        source.audioTrack = TrackInfo(
+            id: 1, name: "English", codec: "eac3", language: "eng", isDefault: true, channelLayout: layout,
+        )
+
+        #expect(PlaybackStatistics(source, locale: locale).value(for: .channels) == expected)
+    }
+
+    @Test func `counts overhead objects and height channels`() {
+        var source = hevcSource()
+        source.audioTrack = TrackInfo(id: 1, name: "English", codec: "truehd", language: "eng", isDefault: true)
+        let objects = { (count: Int, active: Int, elevated: Int, heights: Int) in
+            source.telemetry = telemetry(forwardBufferSeconds: nil, objectAudio: ObjectAudioActivity(
+                layout: .l714, objects: count, activeObjects: active, elevatedObjects: elevated,
+                heightChannels: heights,
+            ))
+            return PlaybackStatistics(source, locale: locale).value(for: .objects)
+        }
+
+        let active = String(localized: "player.statistics.objects \(11) \(15)")
+        #expect(objects(15, 11, 4, 0)
+            == "\(active) · \(String(localized: "player.statistics.objects.overhead \(4)"))")
+        #expect(objects(0, 0, 0, 4) == String(localized: "player.statistics.objects.heightChannels \(4)"))
+        #expect(objects(0, 0, 0, 0) == nil)
     }
 
     @Test func `prefers player buffer over engine buffered position`() {
@@ -217,11 +296,16 @@ struct PlaybackStatisticsTests {
         )
     }
 
-    private func telemetry(forwardBufferSeconds: Double?, displayCushionSeconds: Double? = nil) -> LiveTelemetry {
+    private func telemetry(
+        forwardBufferSeconds: Double?,
+        displayCushionSeconds: Double? = nil,
+        objectAudio: ObjectAudioActivity? = nil,
+    ) -> LiveTelemetry {
         LiveTelemetry(
             instantBitrateMbps: 24.5,
             averageBitrateMbps: 8.25,
             audioBridgeBitrateMbps: nil,
+            objectAudio: objectAudio,
             observedFps: 23.9,
             droppedFrameCount: 3,
             forwardBufferSeconds: forwardBufferSeconds,

@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// Drawn on the video, under the controls: subtitles, the Live TV banner, buffering and statistics.
+/// Drawn on the video, under the controls: subtitles, the Live TV banner and buffering.
 struct PlayerVideoOverlayLayer: View {
     let chrome: PlayerChrome
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var session: PlayerSession {
         chrome.session
@@ -54,23 +52,37 @@ struct PlayerVideoOverlayLayer: View {
                 }
                 .padding(.bottom, 20)
             }
-
-            if chrome.showsStatistics {
-                PlaybackStatisticsOverlay(controller: playerController, viewModel: session.viewModel)
-                    .padding(.top, chrome.controlsVisible ? PlayerControlsMetrics.statisticsTopInset : 0)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .animation(
-                        Motion.animation(Motion.controls, reduceMotion: reduceMotion),
-                        value: chrome.controlsVisible,
-                    )
-                    .transition(.opacity)
-            }
         }
         .allowsHitTesting(false)
     }
 
     private var isShowingSubtitleAppearance: Bool {
         chrome.settingsPanel == .subtitleAppearance
+    }
+}
+
+/// Drawn above the pause screen, which would darken it, and under the controls.
+struct PlayerStatisticsLayer: View {
+    let chrome: PlayerChrome
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if chrome.showsStatistics {
+                PlaybackStatisticsOverlay(
+                    controller: chrome.playerController, viewModel: chrome.session.viewModel,
+                )
+                .padding(.top, chrome.controlsVisible ? PlayerControlsMetrics.statisticsTopInset : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .animation(
+                    Motion.animation(Motion.controls, reduceMotion: reduceMotion),
+                    value: chrome.controlsVisible,
+                )
+                .transition(.opacity)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
