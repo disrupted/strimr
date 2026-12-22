@@ -1114,7 +1114,11 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         dataSource.snapshot().sectionIdentifiers.flatMap { section -> [FocusRow] in
             switch section {
             case .header: Self.focusRows(of: headerController)
-            case .gridHeader: Self.focusRows(of: gridHeaderController)
+            case .gridHeader: Self.focusRows(of: gridHeaderController).map { row in
+                    var row = row
+                    row.isPassedGoingDown = !gridEntries.isEmpty
+                    return row
+                }
             case .gridDivider: []
             case .grid: [gridFocusRow]
             default: dataSource.indexPath(for: .cards(section)) == nil ? [] : [focusRow(for: section)]
@@ -1139,8 +1143,16 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
                 guard let self else { return false }
                 return heading == .down || (gridIndex(of: view) ?? 0) >= gridColumnCount
             },
-            target: { .system },
+            entry: focusedSection == nil ? .nearest : .first,
+            target: { [weak self] in
+                guard let self, focusedSection != nil else { return .system }
+                return firstGridCell.map(FocusRow.Target.view) ?? .system
+            },
         )
+    }
+
+    private var firstGridCell: UICollectionViewCell? {
+        dataSource.index(for: .grid).flatMap { collectionView.cellForItem(at: IndexPath(item: 0, section: $0)) }
     }
 
     private func gridIndex(of view: UIView) -> Int? {

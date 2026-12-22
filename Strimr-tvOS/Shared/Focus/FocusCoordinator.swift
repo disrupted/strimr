@@ -5,7 +5,7 @@ import UIKit
 ///
 /// 1. Up and down never skip a row.
 /// 2. A row with a main action or a selected item is always entered there.
-/// 3. Otherwise, reversing a move returns to where it came from.
+/// 3. Otherwise, reversing a move returns to where it came from, unless that skips a row.
 ///
 /// Guides beside the focused control lead tvOS there. Refusing a move is only the fallback for places guides don't
 /// reach,
@@ -82,7 +82,7 @@ final class FocusCoordinator {
               let heading = Self.direction(of: context.focusHeading), let previous = context.previouslyFocusedView
         else { return true }
         let rows = rowsAhead(of: previous, heading: heading, next: next)
-        guard let target = entry(of: rows) ?? Self.reversedOrigin(of: previous, heading: heading)
+        guard let target = entry(of: rows) ?? reversedOrigin(of: previous, heading: heading, rows: rows)
             ?? skippedTarget(in: rows, next: next),
             target !== next, target.isDescendant(of: controller.view)
         else { return true }
@@ -111,23 +111,29 @@ final class FocusCoordinator {
         if let next, rows[index].contains(next) {
             return []
         }
-        return heading == .up ? rows[..<index].reversed() : Array(rows[(index + 1)...])
+        return heading == .up ? rows[..<index].reversed() : rows[(index + 1)...].filter { !$0.isPassedGoingDown }
     }
 
     /// Where the next row is always entered.
     private func entry(of rows: [FocusRow]) -> UIView? {
-        guard let row = rows.first(where: {
-                  if case .empty = target(in: $0) {
-                      false
-                  } else {
-                      true
-                  }
-              }),
-              case let .views(views) = row.content else { return nil }
-        switch row.entry {
-        case .nearest: return nil
-        case .first: return Self.firstFocusable(in: views)
-        case let .selected(view): return view.flatMap { Self.isAvailable($0) ? $0 : nil }
+        guard let row = nearest(of: rows) else { return nil }
+        switch (row.entry, row.content) {
+        case (.nearest, _): return nil
+        case let (.first, .views(views)): return Self.firstFocusable(in: views)
+        case let (.first, .cells(_, target)):
+            guard case let .view(view) = target() else { return nil }
+            return view
+        case let (.selected(view), _): return view.flatMap { Self.isAvailable($0) ? $0 : nil }
+        }
+    }
+
+    private func nearest(of rows: [FocusRow]) -> FocusRow? {
+        rows.first {
+            if case .empty = target(in: $0) {
+                false
+            } else {
+                true
+            }
         }
     }
 
@@ -211,7 +217,7 @@ final class FocusCoordinator {
     private func target(from focused: UIView, heading: UIFocusHeading) -> UIView? {
         guard let view = controller?.view else { return nil }
         let rows = rowsAhead(of: focused, heading: heading, next: nil)
-        let target = entry(of: rows) ?? Self.reversedOrigin(of: focused, heading: heading)
+        let target = entry(of: rows) ?? reversedOrigin(of: focused, heading: heading, rows: rows)
             ?? unreachableTarget(in: rows, from: focused.convert(focused.bounds, to: view), in: view)
         return target.flatMap { $0.isDescendant(of: view) ? $0 : nil }
     }
@@ -257,11 +263,11 @@ final class FocusCoordinator {
         }
     }
 
-    private static func reversedOrigin(of previous: UIView, heading: UIFocusHeading) -> UIView? {
-        guard let move = lastMove, let origin = move.origin, heading == opposite(of: move.heading),
-              previous === move.destination, isAvailable(origin)
+    private func reversedOrigin(of previous: UIView, heading: UIFocusHeading, rows: [FocusRow]) -> UIView? {
+        guard let move = Self.lastMove, let origin = move.origin, heading == Self.opposite(of: move.heading),
+              previous === move.destination, Self.isAvailable(origin)
         else { return nil }
-        return origin
+        return nearest(of: rows)?.contains(origin) == false ? nil : origin
     }
 
     private static func recordMoves() {

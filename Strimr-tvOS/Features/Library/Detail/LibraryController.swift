@@ -40,6 +40,8 @@ final class LibraryController: UIViewController {
     private static let textFadeIn: TimeInterval = 0.25
     private static let textFadeInDelay: TimeInterval = 0.27
     private static let topFade: CGFloat = 48
+    /// How far the rows reach below the screen, so the first line of the grid is loaded before focus moves there.
+    private static let rowsOverhang: CGFloat = 240
 
     var model: LibraryScreenModel? {
         didSet {
@@ -81,7 +83,7 @@ final class LibraryController: UIViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private lazy var focusCoordinator = FocusCoordinator(self)
+    private lazy var focusCoordinator = FocusCoordinator(self) { [weak self] in self?.rails.focusRows ?? [] }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         if let target = focusCoordinator.target {
@@ -155,7 +157,11 @@ final class LibraryController: UIViewController {
     private func updateMetrics() {
         let distance = slideDistance ?? 0
         railsTop.constant = showsGrid == true ? -distance : rowsTop
-        railsBottom.constant = showsGrid == true || slideDistance == nil ? 0 : rowsTop + distance
+        railsBottom.constant = if showsGrid == true {
+            0
+        } else {
+            slideDistance == nil ? Self.rowsOverhang : rowsTop + distance
+        }
         rails.browsingHeight = view.bounds.height - view.safeAreaInsets.top - rowsTop
         heroText.maxHeight = rowsTop - LayoutMetrics.heroRowsGap
     }

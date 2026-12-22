@@ -29,6 +29,8 @@ struct FocusRow {
     let entry: Entry
     /// Whether a move stays inside, for a row that has several lines of cells.
     let keeps: (UIView, UIFocusHeading) -> Bool
+    /// Moves down go on to the next row, for controls that belong to the content below them.
+    var isPassedGoingDown = false
 
     init(_ views: UIView..., entry: Entry = .nearest) {
         content = .views(views)
@@ -39,10 +41,11 @@ struct FocusRow {
     init(
         contains: @escaping (UIView) -> Bool,
         keeps: @escaping (UIView, UIFocusHeading) -> Bool = { _, _ in false },
+        entry: Entry = .nearest,
         target: @escaping () -> Target,
     ) {
         content = .cells(contains: contains, target: target)
-        entry = .nearest
+        self.entry = entry
         self.keeps = keeps
     }
 
