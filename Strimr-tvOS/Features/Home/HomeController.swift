@@ -71,7 +71,10 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        hero.showcasedSlide == nil ? [rails, playButton] : [playButton, rails]
+        if let target = FocusBacktrack.target(in: self) {
+            return [target]
+        }
+        return hero.showcasedSlide == nil ? [rails, playButton] : [playButton, rails]
     }
 
     override func viewDidLoad() {
@@ -417,7 +420,7 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
     /// turn those moves into a jump to the other button, which is refused here.
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         guard let offset = pageOffset(for: context) else {
-            return super.shouldUpdateFocus(in: context)
+            return FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
         }
         // A swipe sends a stream of moves: it pages once, and not at all when it began by moving between buttons.
         let now = Date()
@@ -463,6 +466,10 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         }
         if isInActions {
             buttonFocusedAt = Date()
+            // The buttons fade out below; coming back up returns to the one the user left.
+            if let button = context.nextFocusedView {
+                returnGuide.preferredFocusEnvironments = [button]
+            }
             setMode(.showcase)
         } else if context.nextFocusedView?.isDescendant(of: rails.view) == true {
             setMode(.browsing)

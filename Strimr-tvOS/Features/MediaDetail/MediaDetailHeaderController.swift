@@ -35,7 +35,7 @@ private final class SeasonButton: UIButton {
     }
 }
 
-final class MediaDetailHeaderController: UIViewController {
+final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
     private static let heroWidth: CGFloat = 0.6
     private static let roundSize = HeroButtonStyle.height
     private static let mutedFill = HeroButtonStyle.mutedFill
@@ -84,6 +84,14 @@ final class MediaDetailHeaderController: UIViewController {
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         [focusTarget ?? playButton]
+    }
+
+    var focusRows: [FocusRow] {
+        let selected = seasonButtons.first { $0.season.id == viewModel.selectedSeasonId }?.button
+        return [
+            FocusRow(view: hero), FocusRow(view: actionRow, alwaysStartsAtFirst: true), FocusRow(view: pillRow),
+            FocusRow(view: seasonScroll, entry: selected),
+        ]
     }
 
     private static func copyPlayButton() -> UIButton {
@@ -464,17 +472,6 @@ final class MediaDetailHeaderController: UIViewController {
             elements += viewModel.copyMenuElements(libraryStore: libraryStore)
         }
         return elements
-    }
-
-    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        // Focus guides are ignored inside the rails' cells, so the nearest button below the summary would win.
-        guard context.focusHeading == .down,
-              context.previouslyFocusedView?.isDescendant(of: hero) == true,
-              let next = context.nextFocusedView, next.isDescendant(of: actionRow), next !== playButton,
-              !playButton.isHidden
-        else { return super.shouldUpdateFocus(in: context) }
-        moveFocus(to: playButton)
-        return false
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {

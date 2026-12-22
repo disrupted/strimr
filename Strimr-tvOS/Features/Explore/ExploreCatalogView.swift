@@ -48,7 +48,7 @@ private struct ExpandedSummary: Identifiable {
     let content: CatalogHeroTextContent
 }
 
-final class ExploreCatalogHeaderController: UIViewController {
+final class ExploreCatalogHeaderController: UIViewController, FocusRowsProviding {
     private static let heroWidth: CGFloat = 0.6
 
     var onSelectCopy: ((MediaItem) -> Void)?
@@ -58,6 +58,11 @@ final class ExploreCatalogHeaderController: UIViewController {
     private let hero = MediaHeroTextView()
     private let watchlistButton: ExploreWatchlistControl
     private let libraryView: ExploreLibraryCopiesView
+
+    var focusRows: [FocusRow] {
+        [hero, watchlistButton, libraryView].map { FocusRow(view: $0) }
+    }
+
     private var heroContent: CatalogHeroTextContent?
 
     init(viewModel: ExploreDetailViewModel) {

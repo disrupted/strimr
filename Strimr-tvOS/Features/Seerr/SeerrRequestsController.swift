@@ -71,7 +71,14 @@ final class SeerrRequestsController: UIViewController, UICollectionViewDelegate 
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        [collectionView]
+        if let target = FocusBacktrack.target(in: self) {
+            return [target]
+        }
+        return [collectionView]
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {

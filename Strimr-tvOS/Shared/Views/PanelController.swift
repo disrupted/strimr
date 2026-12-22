@@ -49,7 +49,14 @@ final class PanelController: UIViewController, DismissReporting {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        [content]
+        if let target = FocusBacktrack.target(in: self) {
+            return [target]
+        }
+        return [content]
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {

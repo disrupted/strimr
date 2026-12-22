@@ -47,7 +47,14 @@ final class LibrariesController: UIViewController, UICollectionViewDelegate {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        [focusTarget ?? collectionView]
+        if let target = FocusBacktrack.target(in: self) {
+            return [target]
+        }
+        return [focusTarget ?? collectionView]
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {

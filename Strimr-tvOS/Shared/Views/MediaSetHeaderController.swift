@@ -15,7 +15,7 @@ struct MediaSetHeaderModel {
     var onShuffle: () -> Void
 }
 
-final class MediaSetHeaderController: UIViewController {
+final class MediaSetHeaderController: UIViewController, FocusRowsProviding {
     static let bottomPadding: CGFloat = 28
     private static let heroWidth: CGFloat = 0.6
 
@@ -27,7 +27,12 @@ final class MediaSetHeaderController: UIViewController {
     private let playButton = UIButton(configuration: HeroButtonStyle.play)
     private let shuffleButton = HeroButtonStyle.round()
     private let moreButton = HeroButtonStyle.round()
+    private lazy var actionRow = UIStackView(arrangedSubviews: [playButton, shuffleButton, moreButton])
     private let playColors = PlayButtonColorLoader()
+
+    var focusRows: [FocusRow] {
+        [FocusRow(view: hero), FocusRow(view: actionRow, alwaysStartsAtFirst: true)]
+    }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         [playButton]
@@ -47,7 +52,6 @@ final class MediaSetHeaderController: UIViewController {
             UIAction { [weak self] _ in self?.model?.onShuffle() }, for: .primaryActionTriggered,
         )
 
-        let actionRow = UIStackView(arrangedSubviews: [playButton, shuffleButton, moreButton])
         actionRow.spacing = 16
         actionRow.alignment = .center
         let stack = UIStackView(arrangedSubviews: [hero, actionRow])

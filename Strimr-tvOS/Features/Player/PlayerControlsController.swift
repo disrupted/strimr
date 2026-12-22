@@ -461,6 +461,9 @@ final class PlayerControlsController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        if let target = FocusBacktrack.target(in: self) {
+            return [target]
+        }
         if let focusTarget {
             return [focusTarget]
         }
@@ -542,7 +545,7 @@ final class PlayerControlsController: UIViewController {
             DispatchQueue.main.async { [weak self] in self?.moveFocus(to: content) }
             return false
         }
-        return super.shouldUpdateFocus(in: context)
+        return FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {

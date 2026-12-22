@@ -264,6 +264,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var focusRegion = CardRailsFocusRegion.outside
     private var focusedGridIndex: Int?
     private var isFocusInIndex = false
+    private let rowMemory = FocusRowMemory()
+    private var focusFailureObserver: NSObjectProtocol?
     private lazy var collectionView: UICollectionView = CardCollectionView(
         frame: .zero, collectionViewLayout: makeLayout(),
     )
@@ -274,7 +276,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        headerController.map { [$0, collectionView] } ?? [collectionView]
+        if let target = FocusBacktrack.target(in: self) {
+            return [target]
+        }
+        return headerController.map { [$0, collectionView] } ?? [collectionView]
     }
 
     func setHeader(_ header: CardRailsHeader?) {
@@ -296,6 +301,16 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             header.update(controller, CardRailsHeaderContext(environment: environment, menu: menu))
         }
         return controller
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        FocusBacktrack.allows(
+            context,
+            in: self,
+            fixed: { rowStartTarget(for: context) },
+            otherwise: { skippedRowTarget(for: context) },
+        )
+            && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {
@@ -399,6 +414,30 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             current.setContentScrollView(collectionView)
             controller = current.parent
         }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard focusFailureObserver == nil else { return }
+        focusFailureObserver = NotificationCenter.default.addObserver(
+            forName: UIFocusSystem.movementDidFailNotification,
+            object: nil,
+            queue: .main,
+        ) { [weak self] notification in
+            let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+            MainActor.assumeIsolated {
+                guard let self, let context,
+                      let target = self.rowStartTarget(for: context) ?? self.skippedRowTarget(for: context)
+                else { return }
+                FocusBacktrack.redirect(context, to: target, in: self)
+            }
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        focusFailureObserver.map(NotificationCenter.default.removeObserver)
+        focusFailureObserver = nil
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -1082,6 +1121,96 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     // MARK: Focus
 
+    private enum FocusStop {
+        case row(FocusRow)
+        case rail(Section)
+        case grid
+
+        var isGrid: Bool {
+            if case .grid = self {
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private static func focusRows(of controller: UIViewController?) -> [FocusRow] {
+        guard let controller else { return [] }
+        return (controller as? any FocusRowsProviding)?.focusRows ?? [FocusRow(view: controller.view)]
+    }
+
+    private var focusStops: [FocusStop] {
+        dataSource.snapshot().sectionIdentifiers.flatMap { section -> [FocusStop] in
+            switch section {
+            case .header: Self.focusRows(of: headerController).map(FocusStop.row)
+            case .gridHeader: Self.focusRows(of: gridHeaderController).map(FocusStop.row)
+            case .gridDivider: []
+            case .grid: [.grid]
+            default: dataSource.indexPath(for: .cards(section)) == nil ? [] : [.rail(section)]
+            }
+        }
+    }
+
+    private func gridIndex(of view: UIView) -> Int? {
+        guard let indexPath = (view as? UICollectionViewCell).flatMap(collectionView.indexPath(for:)),
+              dataSource.sectionIdentifier(for: indexPath.section) == .grid else { return nil }
+        return indexPath.item
+    }
+
+    private func contains(_ view: UIView, in stop: FocusStop) -> Bool {
+        switch stop {
+        case let .row(row): view.isDescendant(of: row.view)
+        case let .rail(section): rowCell(containing: view)?.section == section
+        case .grid: gridIndex(of: view) != nil
+        }
+    }
+
+    /// The rows a move up or down comes to, nearest first; empty while it stays in its own row.
+    private func stopsAhead(of context: UIFocusUpdateContext) -> [FocusStop] {
+        guard let heading = FocusBacktrack.direction(of: context.focusHeading), heading == .up || heading == .down,
+              let previous = context.previouslyFocusedView, previous.isDescendant(of: collectionView)
+        else { return [] }
+        let stops = focusStops
+        guard let index = stops.firstIndex(where: { contains(previous, in: $0) }) else { return [] }
+        if let next = context.nextFocusedView, contains(next, in: stops[index]) {
+            return []
+        }
+        if stops[index].isGrid, heading == .down || (gridIndex(of: previous) ?? 0) >= gridColumnCount {
+            return []
+        }
+        return heading == .up ? stops[..<index].reversed() : Array(stops[(index + 1)...])
+    }
+
+    private func rowStartTarget(for context: UIFocusUpdateContext) -> UIView? {
+        for stop in stopsAhead(of: context) {
+            guard case let .row(row) = stop else { return nil }
+            guard let first = FocusRowMemory.firstFocusable(in: row.view) else { continue }
+            return row.alwaysStartsAtFirst ? first : nil
+        }
+        return nil
+    }
+
+    /// Where a move up or down should go when it would skip the neighboring row or miss that row's entry.
+    private func skippedRowTarget(for context: UIFocusUpdateContext) -> UIView? {
+        let next = context.nextFocusedView
+        for stop in stopsAhead(of: context) {
+            let entersStop = next.map { contains($0, in: stop) } ?? false
+            switch stop {
+            case let .row(row):
+                guard let target = rowMemory.target(in: row) else { continue }
+                return entersStop && row.entry !== target ? nil : target
+            case let .rail(section):
+                guard !entersStop, let cell = rowCell(for: section) else { return nil }
+                guard let target = cell.focusTarget else { continue }
+                return target
+            case .grid:
+                return nil
+            }
+        }
+        return nil
+    }
+
     /// Rows only hold the cards that take focus; the grid's cards are items of this view.
     func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
         guard case let .gridItem(index) = dataSource.itemIdentifier(for: indexPath) else { return false }
@@ -1138,6 +1267,9 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         let next = context.nextFocusedView
+        rowMemory.remember(
+            next, in: Self.focusRows(of: headerController) + Self.focusRows(of: gridHeaderController),
+        )
         focusedSection = rowCell(containing: next)?.section
         isFocusInHeader = headerController.flatMap { next?.isDescendant(of: $0.view) } ?? false
         focusedGridIndex = (next as? UICollectionViewCell).flatMap(collectionView.indexPath(for:)).flatMap {
@@ -1328,10 +1460,7 @@ private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDeleg
         cards.remembersLastFocusedIndexPath = true
         cards.delegate = self
         cards.prefetchDataSource = self
-        cards.focusTarget = { [weak self] in
-            guard let self else { return nil }
-            return preferredIndexPath.flatMap(cards.cellForItem)
-        }
+        cards.focusTarget = { [weak self] in self?.focusTarget }
         cards.register(MediaCardCell.self, forCellWithReuseIdentifier: "card")
         contentView.addSubview(cards)
     }
@@ -1400,6 +1529,10 @@ private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDeleg
 
     func item(for cell: UICollectionViewCell) -> CardRailItem? {
         cards.indexPath(for: cell).flatMap(dataSource.itemIdentifier)
+    }
+
+    var focusTarget: UICollectionViewCell? {
+        preferredIndexPath.flatMap(cards.cellForItem)
     }
 
     private var preferredIndexPath: IndexPath? {

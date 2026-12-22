@@ -145,7 +145,14 @@ final class LiveTVController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        [shownController as (any UIFocusEnvironment)?, sectionButtons[section]].compactMap(\.self)
+        if let target = FocusBacktrack.target(in: self) {
+            return [target]
+        }
+        return [shownController as (any UIFocusEnvironment)?, sectionButtons[section]].compactMap(\.self)
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {

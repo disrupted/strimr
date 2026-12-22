@@ -53,7 +53,14 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        [header, collectionView]
+        if let target = FocusBacktrack.target(in: self) {
+            return [target]
+        }
+        return [header, collectionView]
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {

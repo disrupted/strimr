@@ -8,7 +8,7 @@ struct SeerrMediaDetailHeaderModel {
     var onSelectCopy: (MediaItem) -> Void
 }
 
-final class SeerrMediaDetailHeaderController: UIViewController {
+final class SeerrMediaDetailHeaderController: UIViewController, FocusRowsProviding {
     private static let heroWidth: CGFloat = 0.6
 
     var model: SeerrMediaDetailHeaderModel? {
@@ -33,7 +33,6 @@ final class SeerrMediaDetailHeaderController: UIViewController {
     ].compactMap(\.self))
     private var seasonButtons: [(number: Int, button: UIButton)] = []
     private var heroContent: CatalogHeroTextContent?
-    private var focusTarget: UIView?
 
     init(viewModel: SeerrMediaDetailViewModel, explore: ExploreDetailViewModel?) {
         self.viewModel = viewModel
@@ -49,7 +48,16 @@ final class SeerrMediaDetailHeaderController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        (focusTarget ?? firstAction).map { [$0] } ?? []
+        firstAction.map { [$0] } ?? []
+    }
+
+    var focusRows: [FocusRow] {
+        let selected = seasonButtons.first { $0.number == viewModel.selectedSeasonNumber }?.button
+        let rows = [
+            FocusRow(view: hero), FocusRow(view: actionRow, alwaysStartsAtFirst: true),
+            libraryView.map { FocusRow(view: $0) },
+        ].compactMap(\.self)
+        return rows + [FocusRow(view: seasonScroll, entry: selected)]
     }
 
     private var firstAction: UIView? {
@@ -270,21 +278,5 @@ final class SeerrMediaDetailHeaderController: UIViewController {
         })
         alert.addAction(UIAlertAction(title: String(localized: "common.actions.cancel"), style: .cancel))
         (UIApplication.shared.frontController ?? self).present(alert, animated: true)
-    }
-
-    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        // Focus guides are ignored inside the rails' cells, so the nearest button below the summary would win.
-        guard context.focusHeading == .down,
-              context.previouslyFocusedView?.isDescendant(of: hero) == true,
-              let next = context.nextFocusedView, next.isDescendant(of: actionRow),
-              let first = firstAction, !next.isDescendant(of: first)
-        else { return super.shouldUpdateFocus(in: context) }
-        focusTarget = first
-        DispatchQueue.main.async { [weak self] in
-            self?.setNeedsFocusUpdate()
-            self?.updateFocusIfNeeded()
-            self?.focusTarget = nil
-        }
-        return false
     }
 }

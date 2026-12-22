@@ -69,6 +69,14 @@ final class ExploreGridController: UIViewController, UICollectionViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        FocusBacktrack.target(in: self).map { [$0] } ?? super.preferredFocusEnvironments
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         collectionView.backgroundColor = .clear
