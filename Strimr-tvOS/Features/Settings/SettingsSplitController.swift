@@ -257,7 +257,8 @@ enum SettingsListLayout {
     /// Half the gutter between the columns, on each side of it: a focused row grows past its bounds.
     static let columnSpacing: CGFloat = 40
 
-    /// Replaces the navigation bar title, which sits centered over each column, away from its rows.
+    /// Replaces the navigation bar title, which sits centered over each column, away from its rows. The first column
+    /// has none: the tab already says Settings.
     @discardableResult
     static func install(
         _ scrollView: UIScrollView,
@@ -269,8 +270,10 @@ enum SettingsListLayout {
         scrollView.clipsToBounds = false
         let title = UILabel()
         title.text = controller.title
-        title.font = .systemFont(ofSize: 48, weight: .bold)
+        title.font = PageTitle.uiFont
         title.textColor = .label
+        title.accessibilityTraits = .header
+        title.isHidden = column == .primary
         title.translatesAutoresizingMaskIntoConstraints = false
         let clip = FadingClipView(scrollView: scrollView)
         clip.translatesAutoresizingMaskIntoConstraints = false
@@ -282,7 +285,10 @@ enum SettingsListLayout {
             title.topAnchor.constraint(equalTo: guide.topAnchor, constant: 24),
             title.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor, constant: 30),
             title.trailingAnchor.constraint(lessThanOrEqualTo: scrollView.trailingAnchor),
-            clip.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 24),
+            clip.topAnchor.constraint(
+                equalTo: column == .primary ? title.topAnchor : title.bottomAnchor,
+                constant: column == .primary ? 0 : 24,
+            ),
             clip.bottomAnchor.constraint(equalTo: controller.view.bottomAnchor),
             clip.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),
             clip.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
@@ -434,13 +440,13 @@ final class SettingsSidebarController: UIViewController, UICollectionViewDelegat
             let isLast = index == (self?.sectionCount ?? 0) - 1
             configuration.footerMode = self?.footer == nil || !isLast ? .none : .supplementary
             let section = NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
-            section.contentInsets.top += index == 0 ? 0 : 32
+            section.contentInsets.top = index == 0 ? 0 : section.contentInsets.top + 32
             return section
         }
         let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collectionView.backgroundColor = .clear
         collectionView.remembersLastFocusedIndexPath = true
-        collectionView.contentInset = UIEdgeInsets(top: 8, left: 0, bottom: 48, right: 0)
+        collectionView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 48, right: 0)
         return collectionView
     }
 
