@@ -225,6 +225,16 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private static let rowSpacing: CGFloat = 40
     var insets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     var onFocusRegionChange: ((CardRailsFocusRegion) -> Void)?
+    /// Called before the region changes. Focus can already have started to scroll by then.
+    var onFocusUpdate: (() -> Void)?
+    /// Keeps focus from scrolling while the screen around the rows moves them.
+    var heldScrollPosition: CGFloat? {
+        didSet {
+            // Outside the screen the safe area would grow, and scroll the rows by as much.
+            collectionView.contentInsetAdjustmentBehavior = heldScrollPosition == nil ? .automatic : .never
+        }
+    }
+
     var onHeaderScroll: ((_ progress: CGFloat, _ duration: TimeInterval) -> Void)?
     /// Height the rows have while they are browsed; the grid header starts below it, leaving only the divider in view.
     var browsingHeight: CGFloat? {
@@ -373,6 +383,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
+        guard heldScrollPosition == nil else { return }
         collectionView.collectionViewLayout.invalidateLayout()
         reconfigureRows()
     }
@@ -1193,6 +1204,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        onFocusUpdate?()
         let next = context.nextFocusedView
         focusedSection = rowCell(containing: next)?.section
         isFocusInHeader = headerController.flatMap { next?.isDescendant(of: $0.view) } ?? false
@@ -1238,6 +1250,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         withVelocity _: CGPoint,
         targetContentOffset: UnsafeMutablePointer<CGPoint>,
     ) {
+        if let heldScrollPosition {
+            targetContentOffset.pointee.y = heldScrollPosition
+            return
+        }
         // The fast-scroll index has focus: rows have no say, and it never leaves the grid.
         if isFocusInIndex {
             if let top = gridHeaderOffset() {
@@ -1270,6 +1286,22 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         guard snapsToRows, focusRegion != .grid else { return }
         targetContentOffset.pointee.y = focusedSection.flatMap(offset(for:))
             ?? -scrollView.adjustedContentInset.top
+    }
+
+    var scrollPosition: CGFloat {
+        get { collectionView.contentOffset.y }
+        set {
+            collectionView.contentOffset.y = newValue
+            collectionView.layoutIfNeeded()
+        }
+    }
+
+    var focusedRowPosition: CGFloat? {
+        focusedSection.flatMap(offset(for:))
+    }
+
+    var gridPosition: CGFloat? {
+        gridHeaderOffset()
     }
 
     private func gridHeaderOffset() -> CGFloat? {

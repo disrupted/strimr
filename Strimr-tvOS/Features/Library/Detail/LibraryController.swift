@@ -36,6 +36,9 @@ final class LibraryScreenState {
 final class LibraryController: UIViewController {
     private static let textWidth: CGFloat = 0.6
     private static let modeDuration: TimeInterval = 0.45
+    private static let textFadeOut: TimeInterval = 0.15
+    private static let textFadeIn: TimeInterval = 0.25
+    private static let textFadeInDelay: TimeInterval = 0.27
     private static let topFade: CGFloat = 48
 
     var model: LibraryScreenModel? {
@@ -47,12 +50,19 @@ final class LibraryController: UIViewController {
 
     private let state: LibraryScreenState
     private let rails = CardRailsController()
+    private let railsContainer = UIView()
+    private let slideFade = CAGradientLayer()
     private let gridHeader = LibraryGridHeaderController()
     private let heroText = MediaHeroTextView()
     private lazy var railsTop = rails.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
+    private lazy var railsBottom = rails.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
 
     private var playables: [MediaItem] = []
     private var showsGrid: Bool?
+    /// How far the grid is below the last row while the two slide in or out together. The view is taller by as much,
+    /// so nothing is cut off on the way, and it doesn't scroll.
+    private var slideDistance: CGFloat?
+    private var slideCount = 0
 
     init(state: LibraryScreenState) {
         self.state = state
@@ -63,6 +73,7 @@ final class LibraryController: UIViewController {
         rails.onFocusRegionChange = { [weak self] region in
             self?.focusRegionChanged(region)
         }
+        rails.onFocusUpdate = { [weak self] in self?.endSlide() }
     }
 
     @available(*, unavailable)
@@ -98,15 +109,23 @@ final class LibraryController: UIViewController {
 
         addChild(rails)
         rails.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(rails.view)
+        railsContainer.addSubview(rails.view)
+        railsContainer.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(railsContainer)
         rails.didMove(toParent: self)
         rails.setGridHeader(CardRailsHeader(make: { [gridHeader] in gridHeader }, update: { _, _ in }))
 
+        slideFade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
+
         NSLayoutConstraint.activate([
+            railsContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            railsContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            railsContainer.topAnchor.constraint(equalTo: view.topAnchor),
+            railsContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             rails.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             rails.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             railsTop,
-            rails.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            railsBottom,
 
             heroText.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
             heroText.widthAnchor.constraint(equalTo: safeArea.widthAnchor, multiplier: Self.textWidth),
@@ -134,7 +153,9 @@ final class LibraryController: UIViewController {
     }
 
     private func updateMetrics() {
-        railsTop.constant = showsGrid == true ? 0 : rowsTop
+        let distance = slideDistance ?? 0
+        railsTop.constant = showsGrid == true ? -distance : rowsTop
+        railsBottom.constant = showsGrid == true || slideDistance == nil ? 0 : rowsTop + distance
         rails.browsingHeight = view.bounds.height - view.safeAreaInsets.top - rowsTop
         heroText.maxHeight = rowsTop - LayoutMetrics.heroRowsGap
     }
@@ -201,26 +222,82 @@ final class LibraryController: UIViewController {
     private func setShowsGrid(_ showsGrid: Bool, animated: Bool) {
         guard showsGrid != self.showsGrid else { return }
         let isFirst = self.showsGrid == nil
-        self.showsGrid = showsGrid
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         withAnimation(isFirst ? nil : Motion.animation(Motion.crossfade, reduceMotion: reduceMotion)) {
             state.showsGrid = showsGrid
         }
-        let changes = {
-            self.updateMetrics()
-            self.heroText.alpha = showsGrid ? 0 : 1
-            self.view.layoutIfNeeded()
-        }
         guard animated, !isFirst, view.window != nil, !reduceMotion else {
-            changes()
+            self.showsGrid = showsGrid
+            updateMetrics()
+            heroText.alpha = showsGrid ? 0 : 1
+            view.layoutIfNeeded()
             return
         }
+        beginSlide(toGrid: showsGrid)
+        self.showsGrid = showsGrid
+        let slide = slideCount
         UIView.animate(
             springDuration: Self.modeDuration,
             bounce: 0,
             options: [.beginFromCurrentState, .allowUserInteraction],
-            animations: changes,
-        )
+        ) {
+            self.updateMetrics()
+            self.view.layoutIfNeeded()
+        } completion: { [weak self] _ in
+            guard let self, slide == slideCount else { return }
+            endSlide()
+        }
+        // The rows cross the text, so it leaves before them and only comes back behind them.
+        UIView.animate(
+            withDuration: showsGrid ? Self.textFadeOut : Self.textFadeIn,
+            delay: showsGrid ? 0 : Self.textFadeInDelay,
+            options: [.beginFromCurrentState, .allowUserInteraction],
+        ) {
+            self.heroText.alpha = showsGrid ? 0 : 1
+        }
+    }
+
+    private func beginSlide(toGrid: Bool) {
+        let position = rails.scrollPosition
+        let row = toGrid ? position : rails.focusedRowPosition ?? position
+        let grid = toGrid ? rails.gridPosition ?? position : position
+        slideCount += 1
+        slideDistance = max(0, grid - row)
+        rails.heldScrollPosition = row
+        showSlideFade()
+        UIView.performWithoutAnimation {
+            updateMetrics()
+            view.layoutIfNeeded()
+            rails.scrollPosition = row
+        }
+    }
+
+    /// The fade of the rows moves with them, so the top of the screen needs its own until they rest there.
+    private func showSlideFade() {
+        let bounds = view.bounds
+        let top = view.safeAreaInsets.top
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        slideFade.frame = bounds
+        slideFade.locations = [top - Self.topFade, top].map { NSNumber(value: Double($0 / max(bounds.height, 1))) }
+        railsContainer.layer.mask = slideFade
+        CATransaction.commit()
+    }
+
+    /// Swaps the taller view for one that scrolls, which looks the same once the slide is over.
+    private func endSlide() {
+        guard slideDistance != nil else { return }
+        slideDistance = nil
+        rails.heldScrollPosition = nil
+        railsContainer.layer.mask = nil
+        UIView.performWithoutAnimation {
+            updateMetrics()
+            view.layoutIfNeeded()
+            // Over the rows it already is where it belongs, or focus has started to scroll it further.
+            if showsGrid == true, let position = rails.gridPosition {
+                rails.scrollPosition = position
+            }
+        }
     }
 }
 
