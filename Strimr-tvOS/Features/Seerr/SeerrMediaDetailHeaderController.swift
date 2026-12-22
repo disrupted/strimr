@@ -53,11 +53,8 @@ final class SeerrMediaDetailHeaderController: UIViewController, FocusRowsProvidi
 
     var focusRows: [FocusRow] {
         let selected = seasonButtons.first { $0.number == viewModel.selectedSeasonNumber }?.button
-        let rows = [
-            FocusRow(view: hero), FocusRow(view: actionRow, alwaysStartsAtFirst: true),
-            libraryView.map { FocusRow(view: $0) },
-        ].compactMap(\.self)
-        return rows + [FocusRow(view: seasonScroll, entry: selected)]
+        return [FocusRow(hero), FocusRow(actionRow, entry: .first)] + (libraryView?.focusRows ?? [])
+            + [FocusRow(seasonScroll, entry: .selected(selected))]
     }
 
     private var firstAction: UIView? {

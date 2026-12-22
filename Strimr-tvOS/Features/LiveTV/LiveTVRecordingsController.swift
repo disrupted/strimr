@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-final class LiveTVRecordingsController: UIViewController, LiveTVSectionController {
+final class LiveTVRecordingsController: UIViewController, LiveTVSectionController, FocusRowsProviding {
     var environment = EnvironmentValues() {
         didSet { setNeedsUpdateProperties() }
     }
@@ -19,6 +19,10 @@ final class LiveTVRecordingsController: UIViewController, LiveTVSectionControlle
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    var focusRows: [FocusRow] {
+        rails.focusRows
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {

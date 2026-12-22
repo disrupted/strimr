@@ -70,15 +70,17 @@ final class SeerrRequestsController: UIViewController, UICollectionViewDelegate 
         loading?.cancel()
     }
 
+    private lazy var focusCoordinator = FocusCoordinator(self) { [weak self] in self?.focusRows ?? [] }
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if let target = FocusBacktrack.target(in: self) {
+        if let target = focusCoordinator.target {
             return [target]
         }
         return [collectionView]
     }
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+        focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {
@@ -393,6 +395,36 @@ final class SeerrRequestsController: UIViewController, UICollectionViewDelegate 
             ) { _ in perform(.delete) })
         }
         return elements
+    }
+
+    // MARK: Focus
+
+    /// The filters, then each request with the buttons beside it.
+    private var focusRows: [FocusRow] {
+        let snapshot = dataSource.snapshot()
+        let requests = snapshot.itemIdentifiers.compactMap { item -> FocusRow? in
+            guard case let .card(id) = item else { return nil }
+            return focusRow(for: [item, .actions(id)], isOpenable: cards[id]?.isOpenable ?? false)
+        }
+        return [focusRow(for: [.filters], isOpenable: false)] + requests
+    }
+
+    private func focusRow(for items: [Item], isOpenable: Bool) -> FocusRow {
+        let cells = { [weak self] in
+            items.compactMap { self?.dataSource.indexPath(for: $0) }
+                .compactMap { self?.collectionView.cellForItem(at: $0) }
+        }
+        return FocusRow(
+            contains: { view in cells().contains { view.isDescendant(of: $0) } },
+            target: {
+                let cells = cells()
+                guard let card = cells.first else { return .system }
+                if isOpenable {
+                    return .view(card)
+                }
+                return FocusCoordinator.firstFocusable(in: cells.map(\.contentView)).map(FocusRow.Target.view) ?? .empty
+            },
+        )
     }
 
     // MARK: Delegate

@@ -61,6 +61,10 @@ final class ExploreLibraryCopiesView: UIView {
     private lazy var uncheckedRow = UIStackView(arrangedSubviews: [uncheckedIcon, uncheckedLabel])
     private var shownCopies: [MediaCopy] = []
 
+    var focusRows: [FocusRow] {
+        copiesStack.arrangedSubviews.map { FocusRow($0) }
+    }
+
     init(viewModel: ExploreDetailViewModel, onSelectCopy: ((MediaItem) -> Void)? = nil) {
         self.viewModel = viewModel
         self.onSelectCopy = onSelectCopy

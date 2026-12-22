@@ -70,15 +70,17 @@ final class LibraryController: UIViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private lazy var focusCoordinator = FocusCoordinator(self)
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if let target = FocusBacktrack.target(in: self) {
+        if let target = focusCoordinator.target {
             return [target]
         }
         return [rails]
     }
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+        focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {

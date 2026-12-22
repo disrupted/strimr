@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-final class LiveTVGuideController: UIViewController, LiveTVSectionController {
+final class LiveTVGuideController: UIViewController, LiveTVSectionController, FocusRowsProviding {
     /// After this long away, the guide comes back on the current time rather than where it was left.
     private static let recenterDelay: TimeInterval = 10 * 60
 
@@ -41,6 +41,17 @@ final class LiveTVGuideController: UIViewController, LiveTVSectionController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    var focusRows: [FocusRow] {
+        [
+            FocusRow(filterScroll, entry: .selected(filterButtons[filter])),
+            FocusRow(
+                contains: { [gridContainer] in $0.isDescendant(of: gridContainer) },
+                keeps: { [weak self] view, heading in heading == .down || self?.grid?.isInFirstRow(view) == false },
+                target: { .system },
+            ),
+        ]
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {

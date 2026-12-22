@@ -343,6 +343,10 @@ struct LiveTVGuideGridActions {
                 preferredFocusIndexPath ?? lastFocusedIndexPath
             }
 
+            func isInFirstRow(_ view: UIView) -> Bool {
+                (view as? UICollectionViewCell).flatMap(collectionView.indexPath(for:))?.section == 0
+            }
+
             private var lastFocusedIndexPath: IndexPath? {
                 guard let model, let program = lastFocusedProgram,
                       let row = model.row(of: program.channelIdentity),

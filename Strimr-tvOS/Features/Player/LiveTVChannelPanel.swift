@@ -10,7 +10,7 @@ enum LiveTVChannelPanel {
     }
 }
 
-private final class LiveTVChannelListController: UIViewController, UICollectionViewDelegate {
+private final class LiveTVChannelListController: UIViewController, UICollectionViewDelegate, FocusRowsProviding {
     private struct RowContent: Equatable {
         let title: String
         let subtitle: String
@@ -46,6 +46,10 @@ private final class LiveTVChannelListController: UIViewController, UICollectionV
 
     deinit {
         imageTasks.values.forEach { $0.cancel() }
+    }
+
+    var focusRows: [FocusRow] {
+        [FocusRow(filter, entry: .selected(filter.selectedSegmentView)), .section(0, of: collectionView)]
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {

@@ -117,6 +117,7 @@ final class LiveTVController: UIViewController {
     private let sectionStack = UIStackView()
     private let searchButton = LiveTVChip.make(symbol: "magnifyingglass")
     private let refreshButton = LiveTVChip.make(symbol: "arrow.clockwise")
+    private lazy var tools = UIStackView(arrangedSubviews: [searchButton, refreshButton])
     private let content = UIView()
     private let statusView = UIContentUnavailableView(configuration: .loading())
     private var sectionControllers: [Section: UIViewController] = [:]
@@ -144,15 +145,17 @@ final class LiveTVController: UIViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private lazy var focusCoordinator = FocusCoordinator(self) { [weak self] in self?.focusRows ?? [] }
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if let target = FocusBacktrack.target(in: self) {
+        if let target = focusCoordinator.target {
             return [target]
         }
         return [shownController as (any UIFocusEnvironment)?, sectionButtons[section]].compactMap(\.self)
     }
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+        focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {
@@ -173,7 +176,6 @@ final class LiveTVController: UIViewController {
         refreshButton.addAction(UIAction { [store] _ in
             Task { await store.load(start: store.guideStart, force: true) }
         }, for: .primaryActionTriggered)
-        let tools = UIStackView(arrangedSubviews: [searchButton, refreshButton])
         tools.spacing = LayoutMetrics.chipSpacing
         for view in [sectionStack, tools, content, statusView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -241,6 +243,11 @@ final class LiveTVController: UIViewController {
     }
 
     // MARK: Sections
+
+    private var focusRows: [FocusRow] {
+        [FocusRow(sectionStack, tools, entry: .selected(sectionButtons[section]))]
+            + ((shownController as? any FocusRowsProviding)?.focusRows ?? [])
+    }
 
     private var settings: SettingsManager? {
         model?.environment[SettingsManager.self]

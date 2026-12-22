@@ -43,7 +43,6 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
     private let pageControl = UIPageControl()
     private let messageLabel = UILabel()
     private let entryGuide = UIFocusGuide()
-    private let returnGuide = UIFocusGuide()
     private let pageBackGuide = UIFocusGuide()
     private let pageForwardGuide = UIFocusGuide()
     private let playColors = PlayButtonColorLoader()
@@ -70,8 +69,10 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         fatalError("init(coder:) has not been implemented")
     }
 
+    private lazy var focusCoordinator = FocusCoordinator(self) { [weak self] in self?.focusRows ?? [] }
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if let target = FocusBacktrack.target(in: self) {
+        if let target = focusCoordinator.target {
             return [target]
         }
         return hero.showcasedSlide == nil ? [rails, playButton] : [playButton, rails]
@@ -109,11 +110,10 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
             view.translatesAutoresizingMaskIntoConstraints = false
             self.view.addSubview(view)
         }
-        for guide in [entryGuide, returnGuide, pageBackGuide, pageForwardGuide] {
+        for guide in [entryGuide, pageBackGuide, pageForwardGuide] {
             view.addLayoutGuide(guide)
         }
         entryGuide.preferredFocusEnvironments = [playButton]
-        returnGuide.preferredFocusEnvironments = [playButton]
         // Each sends focus to the other button, a move that `shouldUpdateFocus` turns into a page change.
         pageBackGuide.preferredFocusEnvironments = [detailsButton]
         pageForwardGuide.preferredFocusEnvironments = [playButton]
@@ -151,10 +151,6 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
             entryGuide.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             entryGuide.topAnchor.constraint(equalTo: safeArea.topAnchor),
             entryGuide.bottomAnchor.constraint(equalTo: actions.topAnchor),
-            returnGuide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            returnGuide.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            returnGuide.topAnchor.constraint(equalTo: actions.bottomAnchor),
-            returnGuide.bottomAnchor.constraint(equalTo: rails.view.topAnchor),
             pageBackGuide.widthAnchor.constraint(equalToConstant: 16),
             pageBackGuide.trailingAnchor.constraint(equalTo: actions.leadingAnchor),
             pageBackGuide.topAnchor.constraint(equalTo: actions.topAnchor),
@@ -273,7 +269,7 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         for button in [playButton, detailsButton] {
             button.isHidden = slide == nil
         }
-        updateEntryGuides()
+        updateEntryGuide()
 
         messageLabel.text = model.message?.text
         messageLabel.textColor = model.message?.isError == true ? .systemRed : UIColor(white: 1, alpha: 0.65)
@@ -420,7 +416,7 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
     /// turn those moves into a jump to the other button, which is refused here.
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         guard let offset = pageOffset(for: context) else {
-            return FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+            return focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
         }
         // A swipe sends a stream of moves: it pages once, and not at all when it began by moving between buttons.
         let now = Date()
@@ -449,11 +445,13 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         return nil
     }
 
-    /// Both lead to Play, which would trap focus on the buttons while they have it.
-    private func updateEntryGuides() {
-        let isEnabled = hero.currentSlide != nil && !isFocusInActions
-        entryGuide.isEnabled = isEnabled
-        returnGuide.isEnabled = isEnabled
+    private var focusRows: [FocusRow] {
+        [FocusRow(actions, entry: .first)] + rails.focusRows
+    }
+
+    /// Leads to Play, which would trap focus on the buttons while they have it.
+    private func updateEntryGuide() {
+        entryGuide.isEnabled = hero.currentSlide != nil && !isFocusInActions
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
@@ -461,15 +459,11 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         let isInActions = context.nextFocusedView?.isDescendant(of: actions) ?? false
         if isInActions != isFocusInActions {
             isFocusInActions = isInActions
-            updateEntryGuides()
+            updateEntryGuide()
             setNeedsUpdateProperties()
         }
         if isInActions {
             buttonFocusedAt = Date()
-            // The buttons fade out below; coming back up returns to the one the user left.
-            if let button = context.nextFocusedView {
-                returnGuide.preferredFocusEnvironments = [button]
-            }
             setMode(.showcase)
         } else if context.nextFocusedView?.isDescendant(of: rails.view) == true {
             setMode(.browsing)

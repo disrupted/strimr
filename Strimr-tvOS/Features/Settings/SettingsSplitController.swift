@@ -84,12 +84,14 @@ private final class SettingsSplitHost: UIViewController {
         split.didMove(toParent: self)
     }
 
+    private lazy var focusCoordinator = FocusCoordinator(self)
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        FocusBacktrack.target(in: self).map { [$0] } ?? super.preferredFocusEnvironments
+        focusCoordinator.target.map { [$0] } ?? super.preferredFocusEnvironments
     }
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+        focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 }
 

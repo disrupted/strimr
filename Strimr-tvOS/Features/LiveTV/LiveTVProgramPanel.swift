@@ -15,7 +15,7 @@ enum LiveTVProgramPanel {
     }
 }
 
-private final class LiveTVProgramController: UIViewController, UICollectionViewDelegate {
+private final class LiveTVProgramController: UIViewController, UICollectionViewDelegate, FocusRowsProviding {
     private nonisolated enum Item: Hashable {
         case header
         case actions
@@ -54,6 +54,11 @@ private final class LiveTVProgramController: UIViewController, UICollectionViewD
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    var focusRows: [FocusRow] {
+        [FocusRow(buttons, entry: .first)]
+            + (dataSource.index(for: .airings).map { [.section($0, of: collectionView)] } ?? [])
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {

@@ -11,7 +11,12 @@ final class PlayerAdjustmentBarController: UIViewController {
     private let doneButton = UIButton(configuration: .bordered())
     private let valueLabel = UILabel()
     private let captionLabel = UILabel()
-    private let headerGuide = UIFocusGuide()
+    private lazy var stepperRow = makeStepperRow()
+    private lazy var focusCoordinator = FocusCoordinator(self) { [weak self] in
+        guard let self else { return [] }
+        return [FocusRow(resetButton, doneButton), FocusRow(stepperRow)]
+    }
+
     private var stepButtons: [(step: Step, button: PlayerStepButton)] = []
 
     private struct Step {
@@ -32,9 +37,16 @@ final class PlayerAdjustmentBarController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        if let target = focusCoordinator.target {
+            return [target]
+        }
         let preferred = stepButtons.first { $0.step.direction > 0 && !$0.step.coarse && $0.button.isEnabled }
             ?? stepButtons.first { $0.button.isEnabled }
         return [preferred?.button ?? doneButton]
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
     // MARK: Layout
@@ -64,8 +76,7 @@ final class PlayerAdjustmentBarController: UIViewController {
         surface.translatesAutoresizingMaskIntoConstraints = false
         shape.addSubview(surface)
 
-        let headerRow = makeHeaderRow()
-        let content = UIStackView(arrangedSubviews: [headerRow, makeStepperRow()])
+        let content = UIStackView(arrangedSubviews: [makeHeaderRow(), stepperRow])
         content.axis = .vertical
         content.spacing = 20
         content.translatesAutoresizingMaskIntoConstraints = false
@@ -84,15 +95,6 @@ final class PlayerAdjustmentBarController: UIViewController {
             content.bottomAnchor.constraint(equalTo: shape.bottomAnchor, constant: -24),
             content.leadingAnchor.constraint(equalTo: shape.leadingAnchor, constant: 36),
             content.trailingAnchor.constraint(equalTo: shape.trailingAnchor, constant: -36),
-        ])
-
-        // Up from the buttons on the left finds nothing above them, since tvOS doesn't move focus diagonally.
-        view.addLayoutGuide(headerGuide)
-        NSLayoutConstraint.activate([
-            headerGuide.leadingAnchor.constraint(equalTo: headerRow.leadingAnchor),
-            headerGuide.trailingAnchor.constraint(equalTo: resetButton.leadingAnchor),
-            headerGuide.topAnchor.constraint(equalTo: headerRow.topAnchor),
-            headerGuide.bottomAnchor.constraint(equalTo: headerRow.bottomAnchor),
         ])
     }
 
@@ -185,7 +187,6 @@ final class PlayerAdjustmentBarController: UIViewController {
         case .zoom: updateZoom()
         }
         let canReset = resetButton.isEnabled
-        headerGuide.preferredFocusEnvironments = [canReset ? resetButton : doneButton]
         resetButton.alpha = canReset ? 1 : 0.35
     }
 

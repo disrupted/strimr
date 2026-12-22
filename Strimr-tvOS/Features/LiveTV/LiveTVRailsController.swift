@@ -45,6 +45,7 @@ final class LiveTVRailsController: UIViewController, UICollectionViewDelegate {
     private var rails: [String: LiveTVRail] = [:]
     private var items: [ItemID: LiveTVRailItem] = [:]
     private var focusedSection: String?
+    private var lastFocused: [String: ItemID] = [:]
 
     var scrollView: UIScrollView {
         collectionView
@@ -52,6 +53,16 @@ final class LiveTVRailsController: UIViewController, UICollectionViewDelegate {
 
     var isEmpty: Bool {
         items.isEmpty
+    }
+
+    var focusRows: [FocusRow] {
+        dataSource.snapshot().sectionIdentifiers.enumerated().compactMap { index, id in
+            guard rails[id]?.kind != .message else { return nil }
+            return .section(index, of: collectionView) { [weak self] in
+                guard let self else { return nil }
+                return lastFocused[id].flatMap(dataSource.indexPath(for:))
+            }
+        }
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
@@ -268,6 +279,7 @@ final class LiveTVRailsController: UIViewController, UICollectionViewDelegate {
         guard let indexPath = context.nextFocusedIndexPath, let id = dataSource.itemIdentifier(for: indexPath)
         else { return }
         focusedSection = id.rail
+        lastFocused[id.rail] = id
         items[id]?.onFocus?()
     }
 

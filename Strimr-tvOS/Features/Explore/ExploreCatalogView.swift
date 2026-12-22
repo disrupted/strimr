@@ -60,7 +60,7 @@ final class ExploreCatalogHeaderController: UIViewController, FocusRowsProviding
     private let libraryView: ExploreLibraryCopiesView
 
     var focusRows: [FocusRow] {
-        [hero, watchlistButton, libraryView].map { FocusRow(view: $0) }
+        [FocusRow(hero), FocusRow(watchlistButton)] + libraryView.focusRows
     }
 
     private var heroContent: CatalogHeroTextContent?

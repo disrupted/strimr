@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-final class LiveTVWhatsOnController: UIViewController, LiveTVSectionController {
+final class LiveTVWhatsOnController: UIViewController, LiveTVSectionController, FocusRowsProviding {
     private static let railsGap: CGFloat = 24
 
     var environment = EnvironmentValues() {
@@ -31,6 +31,10 @@ final class LiveTVWhatsOnController: UIViewController, LiveTVSectionController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    var focusRows: [FocusRow] {
+        [FocusRow(hero, entry: .first)] + rails.focusRows
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {

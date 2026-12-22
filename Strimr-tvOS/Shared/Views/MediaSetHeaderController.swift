@@ -31,7 +31,7 @@ final class MediaSetHeaderController: UIViewController, FocusRowsProviding {
     private let playColors = PlayButtonColorLoader()
 
     var focusRows: [FocusRow] {
-        [FocusRow(view: hero), FocusRow(view: actionRow, alwaysStartsAtFirst: true)]
+        [FocusRow(hero), FocusRow(actionRow, entry: .first)]
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {

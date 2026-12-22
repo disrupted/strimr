@@ -7,7 +7,7 @@ enum ArtworkPickerPanel {
     }
 }
 
-private final class ArtworkPickerController: UIViewController, UICollectionViewDelegate {
+private final class ArtworkPickerController: UIViewController, UICollectionViewDelegate, FocusRowsProviding {
     private nonisolated struct Tile: Hashable {
         let kind: EditableArtworkKind
         let id: String
@@ -41,6 +41,13 @@ private final class ArtworkPickerController: UIViewController, UICollectionViewD
 
     deinit {
         loading?.cancel()
+    }
+
+    var focusRows: [FocusRow] {
+        [
+            FocusRow(kindControl, languagesButton, entry: .selected(kindControl.selectedSegmentView)),
+            .section(0, of: collectionView),
+        ]
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {

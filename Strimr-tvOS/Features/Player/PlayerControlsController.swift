@@ -460,8 +460,10 @@ final class PlayerControlsController: UIViewController {
         return transportBar
     }
 
+    private lazy var focusCoordinator = FocusCoordinator(self)
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if let target = FocusBacktrack.target(in: self) {
+        if let target = focusCoordinator.target {
             return [target]
         }
         if let focusTarget {
@@ -545,7 +547,7 @@ final class PlayerControlsController: UIViewController {
             DispatchQueue.main.async { [weak self] in self?.moveFocus(to: content) }
             return false
         }
-        return FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+        return focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {

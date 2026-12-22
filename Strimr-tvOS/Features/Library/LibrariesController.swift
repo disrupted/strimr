@@ -46,15 +46,17 @@ final class LibrariesController: UIViewController, UICollectionViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private lazy var focusCoordinator = FocusCoordinator(self) { [weak self] in self?.focusRows ?? [] }
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if let target = FocusBacktrack.target(in: self) {
+        if let target = focusCoordinator.target {
             return [target]
         }
         return [focusTarget ?? collectionView]
     }
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+        focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {
@@ -239,6 +241,34 @@ final class LibrariesController: UIViewController, UICollectionViewDelegate {
     private func library(at indexPath: IndexPath) -> Library? {
         guard case let .library(id) = dataSource.itemIdentifier(for: indexPath) else { return nil }
         return libraries[id]
+    }
+
+    // MARK: Focus
+
+    /// Each line of tiles, and the narrow button that shows the hidden ones.
+    private var focusRows: [FocusRow] {
+        let snapshot = dataSource.snapshot()
+        return snapshot.sectionIdentifiers.enumerated().flatMap { section, identifier in
+            let count = snapshot.numberOfItems(inSection: identifier)
+            return stride(from: 0, to: count, by: Self.columns).map { start in
+                focusRow(section: section, items: start ..< min(start + Self.columns, count))
+            }
+        }
+    }
+
+    private func focusRow(section: Int, items: Range<Int>) -> FocusRow {
+        FocusRow(
+            contains: { [weak self] view in
+                guard let indexPath = (view as? UICollectionViewCell)
+                    .flatMap({ self?.collectionView.indexPath(for: $0) })
+                else { return false }
+                return indexPath.section == section && items.contains(indexPath.item)
+            },
+            target: { [weak self] in
+                let last = IndexPath(item: items.upperBound - 1, section: section)
+                return self?.collectionView.cellForItem(at: last).map(FocusRow.Target.view) ?? .system
+            },
+        )
     }
 
     // MARK: Delegate

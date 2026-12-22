@@ -89,8 +89,8 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
     var focusRows: [FocusRow] {
         let selected = seasonButtons.first { $0.season.id == viewModel.selectedSeasonId }?.button
         return [
-            FocusRow(view: hero), FocusRow(view: actionRow, alwaysStartsAtFirst: true), FocusRow(view: pillRow),
-            FocusRow(view: seasonScroll, entry: selected),
+            FocusRow(hero), FocusRow(actionRow, entry: .first), FocusRow(pillRow),
+            FocusRow(seasonScroll, entry: .selected(selected)),
         ]
     }
 

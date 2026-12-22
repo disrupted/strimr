@@ -52,15 +52,17 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private lazy var focusCoordinator = FocusCoordinator(self) { [weak self] in self?.focusRows ?? [] }
+
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        if let target = FocusBacktrack.target(in: self) {
+        if let target = focusCoordinator.target {
             return [target]
         }
         return [header, collectionView]
     }
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        FocusBacktrack.allows(context, in: self) && super.shouldUpdateFocus(in: context)
+        focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
     }
 
     override func viewDidLoad() {
@@ -264,6 +266,11 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
     }
 
     // MARK: Interaction
+
+    private var focusRows: [FocusRow] {
+        guard !entriesByID.isEmpty, let entries = dataSource.index(for: .entries) else { return header.focusRows }
+        return header.focusRows + [.section(entries, of: collectionView)]
+    }
 
     func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
         entry(at: indexPath) != nil
