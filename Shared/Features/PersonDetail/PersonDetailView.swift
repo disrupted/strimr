@@ -110,25 +110,16 @@ struct PersonDetailView: View {
             Circle()
                 .fill(.surfaceSubtle)
 
-            if viewModel.imageResource != nil {
-                ArtworkResourceView(resource: viewModel.imageResource)
-            } else {
-                portraitPlaceholder
-            }
+            // Behind the photo, since a photo that fails to load stays empty.
+            Image(systemName: "person.fill")
+                .font(.system(size: portraitSize * 0.4))
+                .foregroundStyle(.textTertiary)
+                .accessibilityHidden(true)
+
+            ArtworkResourceView(resource: viewModel.imageResource)
         }
         .frame(width: portraitSize, height: portraitSize)
         .clipShape(Circle())
-    }
-
-    private var portraitPlaceholder: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "person.fill")
-                .font(.title)
-                .foregroundStyle(.textTertiary)
-            Text("media.detail.cast.noPhoto")
-                .font(.cardMetadata)
-                .foregroundStyle(.textTertiary)
-        }
     }
 
     private var portraitSize: CGFloat {

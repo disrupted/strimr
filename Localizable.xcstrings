@@ -9878,28 +9878,6 @@
         }
       }
     },
-    "media.detail.cast.noPhoto" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No photo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune photo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无照片"
-          }
-        }
-      }
-    },
     "media.detail.cast.title" : {
       "localizations" : {
         "en" : {
