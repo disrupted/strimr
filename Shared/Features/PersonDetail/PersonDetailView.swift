@@ -18,6 +18,8 @@ struct PersonDetailView: View {
             .navigationTitle(viewModel.person.name)
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+        #elseif os(tvOS)
+            .toolbar(.hidden, for: .navigationBar)
         #endif
             .task {
                 await viewModel.load()

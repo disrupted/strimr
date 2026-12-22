@@ -18,6 +18,9 @@ struct FavoritesView: View {
     var body: some View {
         content
             .navigationTitle("tabs.favorites")
+        #if os(tvOS)
+            .toolbar(.hidden, for: .navigationBar)
+        #endif
             .environment(\.reloadAfterMediaCardAction) { _ in
                 Task { await viewModel.load() }
             }
@@ -45,7 +48,7 @@ struct FavoritesView: View {
                     )
                 },
                 isLoading: viewModel.isLoading,
-                insets: NSDirectionalEdgeInsets(top: 20, leading: 16, bottom: 20, trailing: 16),
+                insets: NSDirectionalEdgeInsets(top: 40, leading: 16, bottom: 20, trailing: 16),
                 onSelect: onSelectMedia,
             )
             .overlay {
@@ -142,8 +145,10 @@ private struct FavoriteCategoryView: View {
                 items: items,
                 shape: category == .episodes ? .landscape : .portrait,
                 onSelect: onSelectMedia,
-            )
-            .navigationTitle(category.title)
+            ) {
+                PageTitle(title: category.title)
+            }
+            .toolbar(.hidden, for: .navigationBar)
         #else
             ScrollView {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {

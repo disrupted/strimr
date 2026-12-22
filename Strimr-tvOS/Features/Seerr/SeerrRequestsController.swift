@@ -93,6 +93,10 @@ final class SeerrRequestsController: UIViewController, UICollectionViewDelegate 
         collectionView.clipsToBounds = false
         collectionView.remembersLastFocusedIndexPath = true
         collectionView.delegate = self
+        let title = PageTitleHeader.registration(title: String(localized: "seerr.requests.title"))
+        dataSource.supplementaryViewProvider = { collectionView, _, indexPath in
+            collectionView.dequeueConfiguredReusableSupplementary(using: title, for: indexPath)
+        }
         collectionView.frame = view.bounds
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(collectionView)
@@ -263,9 +267,13 @@ final class SeerrRequestsController: UIViewController, UICollectionViewDelegate 
             default: .estimated(80)
             }
             let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: height)
-            return NSCollectionLayoutSection(group: .vertical(
+            let layoutSection = NSCollectionLayoutSection(group: .vertical(
                 layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)],
             ))
+            if section == .filters {
+                layoutSection.boundarySupplementaryItems = [PageTitleHeader.layoutItem()]
+            }
+            return layoutSection
         }
     }
 

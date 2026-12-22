@@ -10,7 +10,7 @@ struct SeerrRequestsView: View {
             Color("Background").ignoresSafeArea()
             SeerrRequestsScreen(viewModel: viewModel, onSelectMedia: onSelectMedia)
         }
-        .navigationTitle("seerr.requests.title")
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 

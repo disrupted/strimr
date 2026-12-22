@@ -10,6 +10,8 @@ struct HubDetailView: View {
             .navigationTitle(viewModel.hub.title)
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+        #elseif os(tvOS)
+            .toolbar(.hidden, for: .navigationBar)
         #endif
             .overlay {
                 if viewModel.isLoading, viewModel.items.isEmpty {
@@ -42,7 +44,9 @@ struct HubDetailView: View {
                 onItemAppeared: { item in
                     Task { await viewModel.loadMoreIfNeeded(currentItem: item) }
                 },
-            )
+            ) {
+                PageTitle(title: viewModel.hub.title)
+            }
         }
     #else
         private var content: some View {

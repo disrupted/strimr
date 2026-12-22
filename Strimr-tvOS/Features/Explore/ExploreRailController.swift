@@ -14,7 +14,7 @@ struct ExploreRailView: View {
     var body: some View {
         ExploreRailRepresentable(viewModel: viewModel, onSelect: onSelect)
             .ignoresSafeArea(edges: [.horizontal, .bottom])
-            .navigationTitle(viewModel.rail.title)
+            .toolbar(.hidden, for: .navigationBar)
             .task {
                 await viewModel.load()
             }
@@ -87,8 +87,13 @@ final class ExploreGridController: UIViewController, UICollectionViewDelegate {
         super.viewDidLoad()
         collectionView.backgroundColor = .clear
         collectionView.delegate = self
+        collectionView.contentInset.top = Self.inset
         collectionView.remembersLastFocusedIndexPath = true
         collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: "card")
+        let title = PageTitleHeader.registration(title: viewModel.rail.title)
+        dataSource.supplementaryViewProvider = { collectionView, _, indexPath in
+            collectionView.dequeueConfiguredReusableSupplementary(using: title, for: indexPath)
+        }
         collectionView.frame = view.bounds
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(collectionView)
@@ -136,7 +141,7 @@ final class ExploreGridController: UIViewController, UICollectionViewDelegate {
             guard let self else { return nil }
             let interface = environment[SettingsManager.self]?.interface
             let insets = NSDirectionalEdgeInsets(
-                top: Self.inset,
+                top: 0,
                 leading: view.safeAreaInsets.left + Self.inset,
                 bottom: Self.inset,
                 trailing: view.safeAreaInsets.right + Self.inset,
@@ -178,6 +183,7 @@ final class ExploreGridController: UIViewController, UICollectionViewDelegate {
             section.interGroupSpacing = Self.spacing
             section.contentInsetsReference = .none
             section.contentInsets = insets
+            section.boundarySupplementaryItems = [PageTitleHeader.layoutItem()]
             return section
         }
     }
