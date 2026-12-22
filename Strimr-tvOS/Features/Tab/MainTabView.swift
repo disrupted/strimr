@@ -190,20 +190,9 @@ struct MainTabView: View {
                 }
             }
 
-            Tab("tabs.more", systemImage: "ellipsis.circle", value: MainCoordinator.Tab.more) {
+            Tab("settings.title", systemImage: "gearshape", value: MainCoordinator.Tab.more) {
                 NavigationStack(path: coordinator.pathBinding(for: .more)) {
-                    MoreView()
-                        .navigationDestination(for: MoreRoute.self) { route in
-                            switch route {
-                            case .settings:
-                                SettingsScreen(cache: settingsNavigationCache)
-                            case .favorites:
-                                FavoritesView(
-                                    sessionManager: sessionManager,
-                                    onSelectMedia: coordinator.showMediaDetail,
-                                )
-                            }
-                        }
+                    SettingsScreen(cache: settingsNavigationCache)
                         .navigationDestination(for: MainCoordinator.Route.self) { route in
                             destination(for: route)
                         }
@@ -242,11 +231,6 @@ struct MainTabView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await refreshLiveTVAvailability() }
-        }
-        .onChange(of: coordinator.morePath.isEmpty) { _, isEmpty in
-            if isEmpty {
-                settingsNavigationCache.reset()
-            }
         }
         .task(id: exploreRegistry.configurationKey) {
             await exploreRegistry.sync()
@@ -459,7 +443,44 @@ private struct TabBarPlacementStyle: ViewModifier {
         case .top:
             content.tabViewStyle(.automatic)
         case .sidebar:
-            content.tabViewStyle(.sidebarAdaptable)
+            if #available(tvOS 27.0, *) {
+                content.tabViewStyle(.sidebarAdaptable)
+                    .tabViewSidebarHeader { SidebarProfileHeader() }
+            } else {
+                content.tabViewStyle(.sidebarAdaptable)
+            }
+        }
+    }
+}
+
+/// The active profile at the top of the sidebar, as the Apple TV app shows it. Selecting it switches profiles.
+private struct SidebarProfileHeader: View {
+    /// Measured on the system sidebar rows, so the avatar sits in their icon column and the name on their labels.
+    private enum Metrics {
+        static let avatarSize: CGFloat = 36
+        static let leadingInset: CGFloat = 16
+        static let spacing: CGFloat = 14
+        static let verticalInset: CGFloat = 15
+    }
+
+    @Environment(SessionManager.self) private var sessionManager
+
+    var body: some View {
+        if let profile = sessionManager.activeProfile {
+            let choice = ProfileChoice(profile: profile, isActive: false)
+            Button {
+                sessionManager.requestProfileSelection()
+            } label: {
+                HStack(spacing: Metrics.spacing) {
+                    ProfileAvatarView(choice: choice, size: Metrics.avatarSize, showsBadges: false)
+                    Text(choice.name)
+                        .lineLimit(1)
+                }
+                .padding(.leading, Metrics.leadingInset)
+                .padding(.vertical, Metrics.verticalInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityHint(Text("common.actions.switchProfile"))
         }
     }
 }

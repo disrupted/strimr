@@ -646,6 +646,13 @@ struct PlaybackSettings: Codable, Equatable {
 }
 
 struct InterfaceSettings: Codable, Equatable {
+    // tvOS has no other way to Favorites than its tab.
+    #if os(tvOS)
+        static let displaysFavoritesTabByDefault = true
+    #else
+        static let displaysFavoritesTabByDefault = false
+    #endif
+
     var homeRowsByProfile: [String: HomeRowPreferences] = [:]
     var librariesByProfile: [String: LibraryPreferences] = [:]
     // Pre-multi-server settings, only read by the migration and cleared once it succeeds.
@@ -654,7 +661,7 @@ struct InterfaceSettings: Codable, Equatable {
     var homeRowsByScope: [String: HomeRowPreferences] = [:]
     var displayCollections = true
     var displayPlaylists = true
-    var displayFavoritesTab = false
+    var displayFavoritesTab = InterfaceSettings.displaysFavoritesTabByDefault
     var displayDownloadsTab = false
     var displayLiveTVTab = true
     var displayExploreTab = true
@@ -707,7 +714,8 @@ struct InterfaceSettings: Codable, Equatable {
         ) ?? [:]
         displayCollections = try container.decodeIfPresent(Bool.self, forKey: .displayCollections) ?? true
         displayPlaylists = try container.decodeIfPresent(Bool.self, forKey: .displayPlaylists) ?? true
-        displayFavoritesTab = try container.decodeIfPresent(Bool.self, forKey: .displayFavoritesTab) ?? false
+        displayFavoritesTab = try container.decodeIfPresent(Bool.self, forKey: .displayFavoritesTab)
+            ?? Self.displaysFavoritesTabByDefault
         displayDownloadsTab = try container.decodeIfPresent(Bool.self, forKey: .displayDownloadsTab) ?? false
         displayLiveTVTab = try container.decodeIfPresent(Bool.self, forKey: .displayLiveTVTab) ?? true
         let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)

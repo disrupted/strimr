@@ -18,7 +18,6 @@ struct SettingsScreen: View {
     @Environment(SeerrStore.self) private var seerrStore
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(ExploreSourceRegistry.self) private var exploreRegistry
-    @Environment(\.dismiss) private var dismiss
     let cache: SettingsNavigationCache
 
     var body: some View {
@@ -34,17 +33,13 @@ struct SettingsScreen: View {
                     exploreRegistry: exploreRegistry,
                 )
             }
-            .ignoresSafeArea()
+            // The top tab bar stays above Settings, which starts below it.
+            .ignoresSafeArea(edges: settingsManager.interface.tabBarPlacement == .top ? [.horizontal, .bottom] : .all)
         }
         .background(Color("Background").ignoresSafeArea())
-        // The stack that pushed Settings takes Back before the UIKit page stacks would see it.
-        .onExitCommand {
-            if !cache.goBack() {
-                dismiss()
-            }
-        }
+        // The tab view takes Back before the UIKit pages would see it, and only lets it through without a handler.
+        .onExitCommand(perform: cache.canGoBack ? { _ = cache.goBack() } : nil)
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
     }
 }
 
@@ -101,23 +96,22 @@ private final class SettingsSplitHost: UIViewController {
 /// Keeps Settings alive while it is open, so rebuilding the tab view (switching the tab bar placement
 /// or a tab) keeps the user's place. Another profile starts over, since its categories differ.
 @MainActor
+@Observable
 final class SettingsNavigationCache {
-    private var controller: SettingsSplitController?
-    private var profileID: String?
+    /// Whether Back stays in Settings: the focus is in a page, which Back closes or leaves for the categories.
+    private(set) var canGoBack = false
+    @ObservationIgnored private var controller: SettingsSplitController?
+    @ObservationIgnored private var profileID: String?
 
     func controller(profileID: String?, make: () -> SettingsSplitController) -> SettingsSplitController {
         if let controller, self.profileID == profileID {
             return controller
         }
         let controller = make()
+        controller.onFocusInPageChange = { [weak self] in self?.canGoBack = $0 }
         self.controller = controller
         self.profileID = profileID
         return controller
-    }
-
-    func reset() {
-        controller = nil
-        profileID = nil
     }
 
     func goBack() -> Bool {
@@ -134,6 +128,7 @@ final class SettingsSplitController: UISplitViewController {
     private var stacks: [SettingsCategory: UINavigationController] = [:]
     private var category: SettingsCategory?
     private var wasFocusInDetail = false
+    var onFocusInPageChange: ((Bool) -> Void)?
 
     init(context: SettingsContext) {
         self.context = context
@@ -170,15 +165,19 @@ final class SettingsSplitController: UISplitViewController {
     /// After the tab view rebuilt, nothing is focused until something asks for it.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard let focusSystem = UIFocusSystem.focusSystem(for: view), !isFocused(in: view) else { return }
+        guard let focusSystem = UIFocusSystem.focusSystem(for: view), focusSystem.focusedItem == nil else { return }
         focusSystem.requestFocusUpdate(to: self)
         focusSystem.updateFocusIfNeeded()
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        guard let next = context.nextFocusedView, next.isDescendant(of: view) else { return }
-        wasFocusInDetail = category.flatMap { stacks[$0] }.map { next.isDescendant(of: $0.view) } ?? false
+        let next = context.nextFocusedView
+        let isInPage = next
+            .map { next in category.flatMap { stacks[$0] }.map { next.isDescendant(of: $0.view) } ?? false }
+        onFocusInPageChange?(isInPage ?? false)
+        guard let next, next.isDescendant(of: view) else { return }
+        wasFocusInDetail = isInPage ?? false
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
@@ -210,7 +209,7 @@ final class SettingsSplitController: UISplitViewController {
         setViewController(stack, for: .secondary)
     }
 
-    /// Back pops a page of the category, then returns to the sidebar. From the sidebar it leaves Settings.
+    /// Back pops a page of the category, then returns to the sidebar.
     func goBack() -> Bool {
         guard let category, let stack = stacks[category], isFocused(in: stack.view) else { return false }
         if let page = stack.topViewController as? SettingsPageController, page.isMoving {
