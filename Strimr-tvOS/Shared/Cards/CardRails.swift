@@ -1295,9 +1295,24 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             targetContentOffset.pointee.y = gridHeaderOffset() ?? targetContentOffset.pointee.y
             return
         }
+        if !snapsToRows, let focusedSection, let position = firstRowPosition(for: focusedSection) {
+            targetContentOffset.pointee.y = position
+            return
+        }
         guard snapsToRows, focusRegion != .grid else { return }
         targetContentOffset.pointee.y = focusedSection.flatMap(offset(for:))
             ?? -scrollView.adjustedContentInset.top
+    }
+
+    /// The first row scrolls only as far as it needs, which keeps the title of the header above it in view.
+    private func firstRowPosition(for section: Section) -> CGFloat? {
+        guard headerController != nil,
+              section == dataSource.snapshot().sectionIdentifiers.first(where: { rail(in: $0) != nil }),
+              let index = dataSource.index(for: section),
+              let row = collectionView.layoutAttributesForItem(at: IndexPath(item: 0, section: index))
+        else { return nil }
+        let top = -collectionView.adjustedContentInset.top
+        return max(top, row.frame.maxY + Self.rowSpacing - collectionView.bounds.height)
     }
 
     var scrollPosition: CGFloat {
