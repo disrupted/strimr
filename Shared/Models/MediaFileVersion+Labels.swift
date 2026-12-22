@@ -86,13 +86,8 @@ extension MediaFileVersion {
         }
     }
 
-    private var resolutionLabel: String? {
-        guard let tier = Int(signatureComponents.height) else { return nil }
-        switch tier {
-        case 4320: return "8K"
-        case 2160: return "4K"
-        default: return "\(tier)p"
-        }
+    var resolutionLabel: String? {
+        Int(signatureComponents.height).map(MediaVersionSignature.resolutionLabel)
     }
 
     private var dynamicRangeLabel: String? {

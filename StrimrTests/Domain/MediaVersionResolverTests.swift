@@ -67,6 +67,23 @@ struct MediaVersionResolverTests {
         #expect(standard.signatureComponents.height == "480")
     }
 
+    @Test(arguments: [
+        ("8k", "8K"), ("4k", "4K"), ("2k", "1080p"), ("1440p", "1080p"), ("1080", "1080p"), ("1080p", "1080p"),
+        ("720", "720p"), ("576", "480p"), ("sd", "480p"), ("640 × 480", "480p"), ("960 × 400", "480p"),
+        ("HD", "HD"), ("", nil), (nil, nil),
+    ] as [(String?, String?)])
+    func `items and versions share their resolution labels`(videoResolution: String?, expected: String?) {
+        let server = ServerIdentity(provider: .plex, id: "a")
+        #expect(MediaItem.make(id: "1", server: server, videoResolution: videoResolution)
+            .playbackResolutionLabel == expected)
+
+        guard videoResolution != "HD" else { return }
+        let version = MediaFileVersion.make(
+            id: "1", width: nil, height: nil, videoResolution: videoResolution, hasVideoStream: false,
+        )
+        #expect(version.resolutionLabel == expected)
+    }
+
     @Test func `signature normalizes codec aliases, container lists and case`() {
         let version = MediaFileVersion.make(
             id: "1",

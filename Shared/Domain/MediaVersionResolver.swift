@@ -76,13 +76,23 @@ nonisolated struct MediaVersionSignature: Hashable, Sendable {
         switch value {
         case "sd", "480", "480p", "576", "576p": return 480
         case "720", "720p", "hd": return 720
-        case "1080", "1080p", "1080i", "fhd": return 1080
+        case "1080", "1080p", "1080i", "fhd", "2k": return 1080
         case "4k", "2160", "2160p", "uhd": return 2160
         case "8k", "4320", "4320p": return 4320
         default:
-            let digits = value.prefix { $0.isNumber }
-            guard let height = Int(digits) else { return nil }
-            return heightTier(width: nil, height: height, videoResolution: nil)
+            // Jellyfin labels unusual sizes as "640 × 480".
+            let numbers = value.split { !$0.isNumber }.compactMap { Int($0) }
+            guard let height = numbers.last else { return nil }
+            let width = numbers.count > 1 ? numbers.first : nil
+            return heightTier(width: width, height: height, videoResolution: nil)
+        }
+    }
+
+    static func resolutionLabel(tier: Int) -> String {
+        switch tier {
+        case 4320: "8K"
+        case 2160: "4K"
+        default: "\(tier)p"
         }
     }
 

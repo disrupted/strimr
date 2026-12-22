@@ -213,7 +213,7 @@ private struct MediaFileInfoVersionView: View {
             if hasVideoFields {
                 infoCard("media.fileInfo.video", systemImage: "film") {
                     infoGrid {
-                        field("media.fileInfo.resolution", version.resolutionText)
+                        field("media.fileInfo.resolution", version.resolutionLabel)
                         field("media.fileInfo.videoCodec", combined(version.videoCodec, version.videoProfile))
                         field("media.fileInfo.frameRate", version.videoFrameRate)
                     }
@@ -281,7 +281,7 @@ private struct MediaFileInfoVersionView: View {
 
     private var hasVideoFields: Bool {
         [
-            version.resolutionText,
+            version.resolutionLabel,
             combined(version.videoCodec, version.videoProfile),
             version.videoFrameRate,
         ].contains { $0?.isEmpty == false }

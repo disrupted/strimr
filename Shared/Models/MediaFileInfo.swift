@@ -39,16 +39,6 @@ struct MediaFileVersion: Hashable, Sendable {
     var optimizationTarget: String?
     var supportsDirectPlay: Bool?
 
-    var resolutionText: String? {
-        if let videoResolution, !videoResolution.isEmpty {
-            return videoResolution.uppercased()
-        }
-        if let width, let height {
-            return "\(width) × \(height)"
-        }
-        return nil
-    }
-
     var durationText: String? {
         duration?.mediaDurationText()
     }
@@ -80,7 +70,7 @@ struct MediaFileVersion: Hashable, Sendable {
         let audio = primaryAudioStream
         return [
             container?.uppercased(),
-            resolutionText,
+            resolutionLabel,
             video?.dynamicRange,
             videoCodec?.uppercased() ?? video?.codec?.uppercased(),
             audioCodec?.uppercased() ?? audio?.codec?.uppercased(),

@@ -356,32 +356,25 @@ struct MediaItem: Identifiable, Hashable, Codable {
 
     var resolutionRank: Int {
         guard let value = videoResolution?.lowercased() else { return 0 }
-        if value == "4k" || value == "uhd" {
-            return 2160
-        }
-        if value == "sd" {
-            return 480
+        switch value {
+        case "8k": return 4320
+        case "4k", "uhd": return 2160
+        case "2k": return 1440
+        case "sd": return 480
+        default: break
         }
         // Jellyfin labels unusual sizes as "640 × 480": the height ranks them.
         let height = value.split(separator: "×").last.map(String.init) ?? value
         return Int(height.filter(\.isNumber)) ?? 0
     }
 
+    /// The label a version of the item gets, from the little the item itself knows.
     var playbackResolutionLabel: String? {
-        guard var value = videoResolution?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
-            return nil
+        // Live TV channels only say that they are HD.
+        if videoResolution == "HD" {
+            return videoResolution
         }
-
-        value = value.lowercased()
-
-        if Int(value) != nil {
-            return "\(value)p"
-        }
-
-        if value.hasSuffix("k") || value == "sd" || value == "uhd" {
-            return value.uppercased()
-        }
-
-        return value
+        return MediaVersionSignature.heightTier(width: nil, height: nil, videoResolution: videoResolution)
+            .map(MediaVersionSignature.resolutionLabel)
     }
 }

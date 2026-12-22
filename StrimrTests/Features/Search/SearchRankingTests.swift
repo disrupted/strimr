@@ -71,6 +71,11 @@ struct SearchRankingTests {
 
         #expect(small.resolutionRank == 480)
         #expect(uhd.resolutionRank > small.resolutionRank)
+        let ranks = ["sd", "720", "1080", "2k", "4k", "8k"].map {
+            MediaItem.make(id: $0, server: plexA, videoResolution: $0).resolutionRank
+        }
+        #expect(ranks == ranks.sorted())
+        #expect(Set(ranks).count == ranks.count)
     }
 
     @Test func `the same title without ids is not merged`() {
