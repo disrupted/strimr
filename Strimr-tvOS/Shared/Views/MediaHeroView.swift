@@ -2,8 +2,11 @@ import SwiftUI
 import UIKit
 
 struct HeroArtwork: Equatable {
+    private static let colorCacheLimit = 64
+    private static var colorCache: [[String]: [Color]] = [:]
+
     var path: String?
-    /// Finds the server of the artwork and the corner colours it may report.
+    /// Finds the server of the artwork.
     var owner: MediaDisplayItem
 
     var key: String {
@@ -27,20 +30,43 @@ struct HeroArtwork: Equatable {
     }
 
     func loadBackdrop(services: MediaServices?) async -> HeroBackdrop {
-        let providerColors = MediaBackdropGradient.colors(for: owner)
-        guard let path,
-              let services,
-              let resource = try? await services.artwork.artwork(path: path, width: 3840, height: 2160)
-        else {
-            return HeroBackdrop(colors: providerColors)
+        guard let path, let services, let resource = await resource(services: services) else {
+            return HeroBackdrop(colors: MediaBackdropGradient.colors(for: owner))
         }
-
         await ArtworkResourceView.preload(resource)
-        if providerColors.count == 4 {
-            return HeroBackdrop(resource: resource, colors: providerColors)
+        let backdrop = await HeroBackdrop(resource: resource, colors: colors(services: services))
+        if case let .url(url) = resource {
+            Task {
+                guard let data = await ArtworkSession.changedData(for: url) else { return }
+                await ArtworkResourceView.replaceCachedImage(for: url, with: data)
+                Self.colorCache[[services.identity.id, path]] = nil
+            }
         }
-        let sampledColors = await (try? ImageCornerColorSampler.colors(from: resource)) ?? []
-        return HeroBackdrop(resource: resource, colors: sampledColors.count == 4 ? sampledColors : [])
+        return backdrop
+    }
+
+    func cachedColors(services: MediaServices?) -> [Color]? {
+        guard let path, let services else { return nil }
+        return Self.colorCache[[services.identity.id, path]]
+    }
+
+    /// Sampled from the picture itself: Plex sends an episode the colours of its still, or of an older background.
+    func colors(services: MediaServices?) async -> [Color] {
+        if let cached = cachedColors(services: services) {
+            return cached
+        }
+        guard let path, let services, let resource = await resource(services: services),
+              let colors = try? await ImageCornerColorSampler.colors(from: resource), colors.count == 4
+        else { return MediaBackdropGradient.colors(for: owner) }
+        if Self.colorCache.count >= Self.colorCacheLimit {
+            Self.colorCache.removeAll()
+        }
+        Self.colorCache[[services.identity.id, path]] = colors
+        return colors
+    }
+
+    private func resource(services: MediaServices) async -> ArtworkResource? {
+        try? await services.artwork.artwork(path: path, width: 3840, height: 2160)
     }
 }
 

@@ -28,6 +28,13 @@ struct ArtworkResourceView: View {
         _ = await image(for: resource)
     }
 
+    static func replaceCachedImage(for url: URL, with data: Data) async {
+        guard let (image, cost) = await ArtworkDecoder.decode(data, pixelSize: nil) else { return }
+        RemoteArtworkImage.cache.setObject(
+            image, forKey: ArtworkCacheKey(source: url as NSURL, pixelSize: nil), cost: cost,
+        )
+    }
+
     static func isCached(_ resource: ArtworkResource) -> Bool {
         switch resource {
         case let .url(url):

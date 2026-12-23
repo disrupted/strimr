@@ -13,4 +13,28 @@ nonisolated enum ArtworkSession {
         )
         return URLSession(configuration: configuration)
     }()
+
+    private static let maximumAge: TimeInterval = 60 * 60
+
+    /// Plex addresses a show's background by the last update of the episode it comes with, so a changed picture can
+    /// keep its address. Asks again for a cached one older than an hour and returns it when it is another picture.
+    static func changedData(for url: URL) async -> Data? {
+        var request = URLRequest(url: url)
+        guard let cached = shared.configuration.urlCache?.cachedResponse(for: request),
+              let date = (cached.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date").flatMap(httpDate),
+              date.timeIntervalSinceNow < -maximumAge
+        else { return nil }
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await shared.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode, (200 ..< 300).contains(status)
+        else { return nil }
+        return data == cached.data ? nil : data
+    }
+
+    private static func httpDate(_ value: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: value)
+    }
 }

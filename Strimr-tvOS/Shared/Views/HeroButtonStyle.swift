@@ -76,11 +76,9 @@ enum HeroButtonStyle {
     }
 }
 
-/// Finds the Play fill that suits the backdrop of an item, sampling the artwork when the server sends no colours.
+/// Finds the Play fill that suits the backdrop of an item.
 final class PlayButtonColorLoader {
-    private static let cacheLimit = 64
-    private static var cache: [String: UIColor] = [:]
-
+    /// Nil until the artwork is sampled.
     private(set) var color: UIColor?
     private var key: String?
     private var task: Task<Void, Never>?
@@ -108,33 +106,23 @@ final class PlayButtonColorLoader {
         isRightToLeft: Bool,
         onChange: @escaping () -> Void,
     ) {
-        let path = artwork.path
         let key = "\(artwork.key)-\(isRightToLeft)"
         guard key != self.key else { return }
         self.key = key
         task?.cancel()
         task = nil
-        if let cached = Self.cache[key] {
-            color = cached
-            return
-        }
-        let provided = MediaBackdropGradient.colors(for: artwork.owner).map { UIColor($0) }
-        color = HeroButtonStyle.playColor(from: provided, isRightToLeft: isRightToLeft)
-        guard provided.count != 4 else { return }
         let services = artwork.services(
             registry: environment[ServerRegistry.self], scoped: environment[MediaServices.self],
         )
+        if let cached = artwork.cachedColors(services: services) {
+            color = HeroButtonStyle.playColor(from: cached.map { UIColor($0) }, isRightToLeft: isRightToLeft)
+            return
+        }
+        color = nil
         task = Task { [weak self] in
-            guard let path, let services,
-                  let resource = try? await services.artwork.artwork(path: path, width: 3840, height: 2160),
-                  let sampled = try? await ImageCornerColorSampler.colors(from: resource),
-                  let self, self.key == key else { return }
-            let color = HeroButtonStyle.playColor(from: sampled.map { UIColor($0) }, isRightToLeft: isRightToLeft)
-            if Self.cache.count >= Self.cacheLimit {
-                Self.cache.removeAll()
-            }
-            Self.cache[key] = color
-            self.color = color
+            let colors = await artwork.colors(services: services)
+            guard let self, self.key == key else { return }
+            color = HeroButtonStyle.playColor(from: colors.map { UIColor($0) }, isRightToLeft: isRightToLeft)
             onChange()
         }
     }
