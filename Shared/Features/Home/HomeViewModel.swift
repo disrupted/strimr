@@ -77,6 +77,15 @@ final class HomeViewModel {
         let loadsFeatured: Bool
     }
 
+    private struct Load {
+        let servers: Set<ServerIdentity>?
+        let sessions: [ServerSession]
+        let configurations: [ServerIdentity: LoadConfiguration]
+        let generations: [ServerIdentity: Int]
+        let eventRevisions: [ServerIdentity: ServerEventRevision]
+        let shownRowIDs: Set<String>
+    }
+
     private static let periodicRefreshInterval: Duration = .seconds(300)
     private static let serverEventRefreshInterval: Duration = .seconds(12)
     private static let failedServersRetryInterval: TimeInterval = 90
@@ -451,9 +460,10 @@ final class HomeViewModel {
         if servers == nil {
             loadTask?.cancel()
         }
+        let load = beginLoad(servers: servers)
         let task = Task { [weak self] in
             guard let self else { return }
-            await fetch(servers: servers, preservingExistingContent: preservingExistingContent)
+            await fetch(load, preservingExistingContent: preservingExistingContent)
         }
         if servers == nil {
             loadTask = task
@@ -461,18 +471,8 @@ final class HomeViewModel {
         await task.value
     }
 
-    private func fetch(servers: Set<ServerIdentity>?, preservingExistingContent: Bool) async {
-        rowsLoadGeneration += 1
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-
-        #if !os(tvOS)
-            if availableRows.isEmpty {
-                showCachedHome()
-            }
-        #endif
-
+    /// Recorded before the load's task starts, so a refresh requested meanwhile does not load the same servers again.
+    private func beginLoad(servers: Set<ServerIdentity>?) -> Load {
         let sessions = registry.sessions.filter { servers?.contains($0.identity) ?? true }
         let configurations = Dictionary(
             sessions.map { ($0.identity, loadConfiguration(for: $0.identity)) },
@@ -493,13 +493,37 @@ final class HomeViewModel {
                 runningLoads[session.identity] = generation
             }
         }
+        let shownRowIDs = shownRowIDs
+        loadedShownRowIDs = shownRowIDs
+        return Load(
+            servers: servers,
+            sessions: sessions,
+            configurations: configurations,
+            generations: generations,
+            eventRevisions: eventRevisions,
+            shownRowIDs: shownRowIDs,
+        )
+    }
+
+    private func fetch(_ load: Load, preservingExistingContent: Bool) async {
+        let (servers, sessions, configurations) = (load.servers, load.sessions, load.configurations)
+        let (generations, shownRowIDs) = (load.generations, load.shownRowIDs)
+        rowsLoadGeneration += 1
+        isLoading = true
+        errorMessage = nil
         defer {
+            isLoading = false
             for (server, generation) in generations where runningLoads[server] == generation {
                 runningLoads[server] = nil
             }
         }
-        let shownRowIDs = shownRowIDs
-        loadedShownRowIDs = shownRowIDs
+
+        #if !os(tvOS)
+            if availableRows.isEmpty {
+                showCachedHome()
+            }
+        #endif
+
         let loadsFeatured = settingsManager.interface.homeHero == .discover
         async let featured = fetchFeatured(sessions: loadsFeatured ? sessions : [], configurations: configurations)
         let result = await sessionManager.aggregation.fanOut(servers: sessions) { services in
@@ -531,7 +555,7 @@ final class HomeViewModel {
         loadedServers.formUnion(succeeded)
         // A failed or outdated load leaves its events pending.
         for server in succeeded {
-            loadedServerEventRevisions[server] = eventRevisions[server]
+            loadedServerEventRevisions[server] = load.eventRevisions[server]
         }
         if servers == nil, !result.succeeded.isEmpty {
             // Servers that did not answer are absent from the home; their row preferences are untouched.
