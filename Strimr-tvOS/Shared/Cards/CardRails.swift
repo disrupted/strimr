@@ -456,6 +456,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate,
         var newItems: [Section: [Item]] = [:]
         var changed: [Row] = []
         var relaidOut: [Section] = []
+        var moved: [Section: Item] = [:]
         for rail in rails where rail.isShown && newRailsByID[rail.id] == nil {
             newRailsByID[rail.id] = rail
             let section = Section.rail(rail.id)
@@ -494,6 +495,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate,
                 snapshot.appendItems([.cards(section)], toSection: section)
             }
             newItems[section] = cards
+            if let previous = lastFocused[section],
+               let item = Self.successor(of: previous, in: items[section] ?? [], among: cards)
+            {
+                lastFocused[section] = item
+                if items[section]?.firstIndex(of: previous) != cards.firstIndex(of: item) {
+                    moved[section] = item
+                }
+            }
             newMediaByRail[rail.id] = media
             newPeopleByRail[rail.id] = people
             newExploreByRail[rail.id] = explore
@@ -560,6 +569,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate,
             guard let cell = rowCell(for: section) else { continue }
             cell.reveal(item)
             reveals[section] = nil
+            moved[section] = nil
+        }
+        for (section, item) in moved where reveals[section] == nil {
+            if let cell = rowCell(for: section) {
+                cell.keepVisible(item)
+            } else {
+                reveals[section] = item
+            }
         }
         if grid != nil {
             collectionView.layoutIfNeeded()
@@ -572,6 +589,14 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate,
         if resetsGrid, let top = gridHeaderOffset(), collectionView.contentOffset.y > top {
             collectionView.setContentOffset(CGPoint(x: 0, y: top), animated: false)
         }
+    }
+
+    /// The item that takes the focus once the last focused one is gone: the next one, or else the one before.
+    private static func successor(of item: Item, in old: [Item], among new: [Item]) -> Item? {
+        let remaining = Set(new)
+        guard !remaining.contains(item) else { return item }
+        guard let index = old.firstIndex(of: item) else { return nil }
+        return old[index...].first(where: remaining.contains) ?? old[..<index].last(where: remaining.contains)
     }
 
     private func appendGrid(
@@ -1386,6 +1411,23 @@ private final class CardRailCardsView: UICollectionView {
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         focusTarget().map { [$0] } ?? super.preferredFocusEnvironments
     }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        if context.nextFocusedView === self {
+            handOverFocus()
+        }
+    }
+
+    func handOverFocus() {
+        DispatchQueue.main.async { [self] in
+            guard let focused = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView,
+                  focused.isDescendant(of: self), let target = focusTarget(), target !== focused
+            else { return }
+            setNeedsFocusUpdate()
+            updateFocusIfNeeded()
+        }
+    }
 }
 
 private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDelegate,
@@ -1394,6 +1436,7 @@ private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDeleg
     private enum Restore {
         case offset(CGFloat)
         case item(CardRailItem)
+        case visible(CardRailItem)
     }
 
     weak var delegate: CardRailRowDelegate?
@@ -1451,6 +1494,14 @@ private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDeleg
             {
                 offset = frame.minX - (content?.leading ?? 0)
             }
+        case let .visible(item):
+            offset = cards.contentOffset.x
+            if let indexPath = dataSource.indexPath(for: item),
+               let frame = layout.layoutAttributesForItem(at: indexPath)?.frame,
+               frame.minX < cards.bounds.minX || frame.maxX > cards.bounds.maxX
+            {
+                offset = frame.minX - (content?.leading ?? 0)
+            }
         }
         let limit = max(0, layout.collectionViewContentSize.width - cards.bounds.width)
         cards.contentOffset.x = min(max(0, offset), limit)
@@ -1458,6 +1509,7 @@ private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDeleg
         if let section {
             delegate?.row(section, didScrollTo: cards.contentOffset.x)
         }
+        cards.handOverFocus()
     }
 
     func configure(section: CardRailSection, content: CardRailContent, offset: CGFloat) {
@@ -1493,12 +1545,20 @@ private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDeleg
         setNeedsLayout()
     }
 
+    func keepVisible(_ item: CardRailItem) {
+        restore = restore == nil ? .visible(item) : .item(item)
+        setNeedsLayout()
+    }
+
     func item(for cell: UICollectionViewCell) -> CardRailItem? {
         cards.indexPath(for: cell).flatMap(dataSource.itemIdentifier)
     }
 
     var focusTarget: UICollectionViewCell? {
-        preferredIndexPath.flatMap(cards.cellForItem)
+        if restore != nil {
+            layoutIfNeeded()
+        }
+        return preferredIndexPath.flatMap(cards.cellForItem)
     }
 
     private var preferredIndexPath: IndexPath? {
@@ -1533,6 +1593,14 @@ private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDeleg
         with _: UIFocusAnimationCoordinator,
     ) {
         guard let section, let item = context.nextFocusedIndexPath.flatMap(dataSource.itemIdentifier) else { return }
+        // A closing menu returns the focus to its card's view, which can show another item by now.
+        if context.previouslyFocusedIndexPath == nil, context.focusHeading.isEmpty,
+           let preferred = delegate?.preferredItem(in: section), preferred != item, focusTarget != nil,
+           dataSource.indexPath(for: preferred).flatMap(cards.cellForItem) != nil
+        {
+            cards.handOverFocus()
+            return
+        }
         delegate?.row(section, didFocus: item)
     }
 

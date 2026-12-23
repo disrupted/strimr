@@ -33,6 +33,7 @@ final class FocusCoordinator {
     private var observers: [NSObjectProtocol] = []
     private var guides: [FocusCoordinatorGuide] = []
     private weak var lastFocusedInPage: UIView?
+    private var lastFocusedRow: FocusRow?
 
     init(_ controller: UIViewController, rows: @escaping () -> [FocusRow] = { [] }) {
         self.controller = controller
@@ -40,7 +41,9 @@ final class FocusCoordinator {
         Self.recordMoves()
         observers = [
             Self.observe(UIFocusSystem.didUpdateNotification) { [weak self] in
-                self?.remember($0.nextFocusedView)
+                if self?.returnFocus($0) != true {
+                    self?.remember($0.nextFocusedView)
+                }
                 self?.updateGuides()
             },
             Self.observe(UIFocusSystem.movementDidFailNotification) { [weak self] in self?.recover($0) },
@@ -64,7 +67,25 @@ final class FocusCoordinator {
             return page.holder
         }
         let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? UIView
-        return focused?.isDescendant(of: view) == true ? nil : lastFocusedInPage
+        return focused?.isDescendant(of: view) == true ? nil : rememberedTarget
+    }
+
+    private var rememberedTarget: UIView? {
+        // A reload can move the item to another cell and reuse its old one, so the row knows better than the view.
+        if case let .cells(_, target) = lastFocusedRow?.content, case let .view(view) = target() {
+            return view
+        }
+        return lastFocusedInPage
+    }
+
+    /// When a player or menu closes and the card it was opened from is gone, SwiftUI takes the first control it finds.
+    private func returnFocus(_ context: UIFocusUpdateContext) -> Bool {
+        guard context.previouslyFocusedItem == nil, let next = context.nextFocusedView,
+              let page = controller?.viewIfLoaded as? FocusPageView, !page.isInsidePage, next.isDescendant(of: page),
+              let target = rememberedTarget, target !== next, target.isDescendant(of: page), Self.isAvailable(target)
+        else { return false }
+        redirect(context, to: target)
+        return true
     }
 
     func makePageView(holdsFocusWhenEmpty: Bool = true) -> UIView {
@@ -169,7 +190,8 @@ final class FocusCoordinator {
               focused.isDescendant(of: view)
         else { return }
         lastFocusedInPage = focused
-        guard let row = rows().first(where: { $0.contains(focused) }), case let .views(views) = row.content
+        lastFocusedRow = rows().first { $0.contains(focused) }
+        guard let row = lastFocusedRow, case let .views(views) = row.content
         else { return }
         lastFocused.setObject(focused, forKey: views.first)
     }
