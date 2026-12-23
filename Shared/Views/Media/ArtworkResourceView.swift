@@ -187,7 +187,7 @@ private struct RemoteArtworkImage: View {
         if let cached = cache.object(forKey: key) {
             return cached
         }
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let (data, response) = try await ArtworkSession.shared.data(from: url)
         if let status = (response as? HTTPURLResponse)?.statusCode, !(200 ..< 300).contains(status) {
             throw URLError(.badServerResponse)
         }
