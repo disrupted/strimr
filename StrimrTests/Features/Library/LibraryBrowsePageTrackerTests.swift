@@ -2,11 +2,11 @@
 import Testing
 
 struct LibraryBrowsePageTrackerTests {
-    @Test func `pages around an index cover two pages on each side`() {
+    @Test func `the page of an index comes before two pages on each side`() {
         var tracker = LibraryBrowsePageTracker(pageSize: 40)
 
         let pages = tracker.pagesToLoad(around: 200, totalCount: 1000, isIndexLoaded: false)
-        #expect(pages == [120, 160, 200, 240, 280])
+        #expect(pages == [200, 240, 160, 280, 120])
     }
 
     @Test func `pages before the start and past the end are skipped`() {
@@ -15,7 +15,7 @@ struct LibraryBrowsePageTrackerTests {
         let startPages = tracker.pagesToLoad(around: 10, totalCount: 1000, isIndexLoaded: false)
         #expect(startPages == [0, 40, 80])
         let endPages = tracker.pagesToLoad(around: 990, totalCount: 1000, isIndexLoaded: false)
-        #expect(endPages == [880, 920, 960])
+        #expect(endPages == [960, 920, 880])
     }
 
     @Test func `an unknown total does not cut the last pages`() {

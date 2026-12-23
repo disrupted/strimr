@@ -10,7 +10,7 @@ nonisolated struct LibraryBrowsePageTracker {
         max(0, index / pageSize) * pageSize
     }
 
-    /// The page holding `index` and two on each side, minus those already loaded or in flight. `totalCount` of
+    /// The page holding `index`, then two on each side, minus those already loaded or in flight. `totalCount` of
     /// `nil` means the size is not known yet, so no page is left out at the end.
     mutating func pagesToLoad(around index: Int, totalCount: Int?, isIndexLoaded: Bool) -> [Int] {
         guard index >= 0 else { return [] }
@@ -19,7 +19,7 @@ nonisolated struct LibraryBrowsePageTracker {
         if !isIndexLoaded, !loadingStarts.contains(start) {
             loadedStarts.remove(start)
         }
-        return (-2 ... 2)
+        return [0, 1, -1, 2, -2]
             .map { start + $0 * pageSize }
             .filter { pageStart in
                 pageStart >= 0 && pageStart < (totalCount ?? .max)

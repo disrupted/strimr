@@ -67,13 +67,7 @@ final class LibraryCollectionsViewModel {
         {
             loadedPageStarts.remove(pageStart)
         }
-        let pageStarts = [
-            pageStart - (pageSize * 2),
-            pageStart - pageSize,
-            pageStart,
-            pageStart + pageSize,
-            pageStart + (pageSize * 2),
-        ]
+        let pageStarts = [0, 1, -1, 2, -2].map { pageStart + $0 * pageSize }
         for start in pageStarts where start >= 0 && (totalItemCount == 0 || start < totalItemCount) {
             await loadPage(start: start)
         }
