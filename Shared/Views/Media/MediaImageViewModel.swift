@@ -65,20 +65,15 @@ final class MediaImageViewModel {
         }
     }
 
-    func load() async {
-        hasLoaded = false
-        defer {
-            if !Task.isCancelled {
-                hasLoaded = true
-            }
-        }
-        let path: String? = if let item = media.playableItem,
-                               followsSeriesArtworkPreference(
-                                   landscape: landscapeEpisodeArtwork,
-                                   portrait: portraitEpisodeArtwork,
-                               )
-        {
-            switch (artworkKind, item.type) {
+    var hidesSpoiler: Bool {
+        hidesSpoiler(at: spoilerProtection, landscape: landscapeEpisodeArtwork, portrait: portraitEpisodeArtwork)
+    }
+
+    /// The artwork the settings ask for.
+    var artworkPath: String? {
+        guard let item = media.playableItem else { return defaultArtworkPath }
+        if followsSeriesArtworkPreference(landscape: landscapeEpisodeArtwork, portrait: portraitEpisodeArtwork) {
+            return switch (artworkKind, item.type) {
             case (.cardArt, _):
                 item.seriesArtworkPath
             case (_, .season):
@@ -86,17 +81,18 @@ final class MediaImageViewModel {
             default:
                 item.seasonPosterPath
             }
-        } else if let item = media.playableItem, hidesSpoiler(
-            at: spoilerProtection,
-            landscape: landscapeEpisodeArtwork,
-            portrait: portraitEpisodeArtwork,
-        ) {
-            item.spoilerProtectedArtworkPath(at: spoilerProtection)
-        } else {
-            defaultArtworkPath
         }
+        return hidesSpoiler ? item.spoilerProtectedArtworkPath(at: spoilerProtection) : defaultArtworkPath
+    }
 
-        guard let path else {
+    func load() async {
+        hasLoaded = false
+        defer {
+            if !Task.isCancelled {
+                hasLoaded = true
+            }
+        }
+        guard let path = artworkPath else {
             resource = nil
             return
         }

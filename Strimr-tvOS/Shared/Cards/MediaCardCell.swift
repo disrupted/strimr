@@ -106,7 +106,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     private let caption = MediaCardCaptionView()
     private var shape = Shape.portrait
     private var loadTask: Task<Void, Never>?
-    private var loadedKey: String?
+    private var loadedKey: CardArtwork.Key?
     private var artworkImages: CardArtworkRenderer.Images?
     private(set) var media: MediaDisplayItem?
     var menu: (() -> UIMenu?)?
@@ -225,26 +225,8 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
 
         let interface = context.settings?.interface
         let spoilerProtection = interface?.spoilerProtection ?? .off
-        let hidesSpoiler = Self.imageModel(for: media, context: context).map { model in
-            model.hidesSpoiler(
-                at: model.spoilerProtection,
-                landscape: model.landscapeEpisodeArtwork,
-                portrait: model.portraitEpisodeArtwork,
-            )
-        } ?? false
-        let showsBadges = interface?.showsWatchStatusBadges ?? true
-        let progress = badge == nil ? Self.progress(of: media) : nil
-        let status = CardArtworkStatus(
-            progress: progress,
-            remaining: CardArtworkStatus.remainingText(
-                duration: media.playableItem?.duration,
-                viewOffset: media.playableItem?.viewOffset,
-            ),
-            label: badge,
-            watched: showsBadges && media.isFullyWatched,
-            unwatchedCount: showsBadges ? media.remainingUnwatchedLeaves : nil,
-            hidesSpoiler: hidesSpoiler,
-        )
+        let artwork = CardArtwork(media: media, badge: badge, context: context)
+        let status = artwork.key.status
         let remaining = status.progress == nil ? media.playableItem?.remainingTimeText : nil
         let isEpisode = media.playableItem?.type == .episode
         let secondary = media.cardSecondaryLabel(
@@ -272,14 +254,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         .joined(separator: ", ")
         accessibilityValue = status.progress.map { $0.formatted(.percent.precision(.fractionLength(0))) }
 
-        load(
-            key: "\(media.id)-\(style.artSize.width)x\(style.artSize.height)",
-            status: status,
-            context: context,
-            missingArtwork: media.type,
-        ) {
-            await Self.image(for: media, context: context)
-        }
+        load(artwork, missingArtwork: media.type)
     }
 
     func configure(episode media: MediaDisplayItem, details: EpisodeDetails, context: Context) {
@@ -295,21 +270,10 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         let title = episode?.spoilerSafeTitle(at: spoilerProtection) ?? media.primaryLabel
         caption.configure(layout: .episode, title: title, secondary: details.eyebrow, tertiary: nil)
         caption.setFocused(isFocused, lift: focusedLift)
-        let progress = Self.progress(of: media)
-        let status = CardArtworkStatus(
-            progress: progress,
-            remaining: CardArtworkStatus.remainingText(duration: episode?.duration, viewOffset: episode?.viewOffset),
-            label: progress == nil ? details.badge : nil,
-            watched: (interface?.showsWatchStatusBadges ?? true) && media.isFullyWatched,
-            hidesSpoiler: episode?.isSpoilerProtected(at: spoilerProtection) ?? false,
-        )
         accessibilityLabel = [details.badge, details.eyebrow, title].compactMap(\.self).joined(separator: ", ")
-        accessibilityValue = progress.map { $0.formatted(.percent.precision(.fractionLength(0))) }
-
-        let path = details.artworkPath
-        load(key: "\(media.id)-\(path ?? "")", status: status, context: context, missingArtwork: .episode) {
-            await Self.image(path: path, context: context)
-        }
+        let artwork = CardArtwork(episode: media, details: details, context: context)
+        accessibilityValue = artwork.key.status.progress.map { $0.formatted(.percent.precision(.fractionLength(0))) }
+        load(artwork, missingArtwork: .episode)
     }
 
     func configure(person: CastMember, context: Context) {
@@ -323,15 +287,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         accessibilityLabel = [person.name, person.character].compactMap(\.self).joined(separator: ", ")
         accessibilityValue = nil
 
-        let side = style.artSize.width
-        let path = person.thumbPath
-        load(
-            key: "person-\(person.id)-\(path ?? "")",
-            placeholder: Self.personPlaceholder(side: side),
-            missingArtwork: nil,
-        ) {
-            await Self.image(path: path, context: context).map { Self.circular($0, side: side) }
-        }
+        load(CardArtwork(path: person.thumbPath, context: context), missingArtwork: nil)
     }
 
     func configure(explore item: ExploreItem, context: Context) {
@@ -343,20 +299,10 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         let year = item.year.map(String.init)
         caption.configure(layout: .media, title: item.title, secondary: year, tertiary: nil)
         caption.setFocused(isFocused, lift: focusedLift)
-        let status = CardArtworkStatus(label: item.seerrStatus.flatMap {
-            Self.label(for: $0, isDownloading: item.seerrMedia?.mediaInfo?.isDownloading ?? false)
-        })
-        accessibilityLabel = [item.title, year, status.label].compactMap(\.self).joined(separator: ", ")
+        let artwork = CardArtwork(explore: item, context: context)
+        accessibilityLabel = [item.title, year, artwork.key.status.label].compactMap(\.self).joined(separator: ", ")
         accessibilityValue = nil
-        let url = Self.artworkURL(of: item, shape: style.shape)
-        load(
-            key: "explore-\(item.id)-\(url?.absoluteString ?? "")-\(style.artSize.width)x\(style.artSize.height)",
-            status: status,
-            context: context,
-            missingArtwork: item.kind.mediaKind,
-        ) {
-            await Self.image(explore: item, context: context)
-        }
+        load(artwork, missingArtwork: item.kind.mediaKind)
     }
 
     func configure(still: Still, context: Context) {
@@ -367,19 +313,10 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         caption.configure(layout: .media, title: still.title, secondary: still.detail, tertiary: nil)
         caption.setFocused(isFocused, lift: focusedLift)
         accessibilityValue = nil
-        let path = still.artworkPath
         load(
-            key: "still-\(still.id)-\(path ?? "")-\(context.style.artSize.width)",
-            status: CardArtworkStatus(label: still.badge),
-            context: context,
+            CardArtwork(path: still.artworkPath, status: CardArtworkStatus(label: still.badge), context: context),
             missingArtwork: .episode,
-        ) {
-            await Self.image(path: path, context: context)
-        }
-    }
-
-    static func image(explore item: ExploreItem, context: Context) async -> UIImage? {
-        await image(url: artworkURL(of: item, shape: context.style.shape), context: context)
+        )
     }
 
     func configure(artwork: CardRailArtwork, context: Context) {
@@ -394,23 +331,12 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         caption.setFocused(isFocused, lift: focusedLift)
         accessibilityLabel = [artwork.title, artwork.subtitle].compactMap(\.self).joined(separator: ", ")
         accessibilityValue = nil
-        let url = artwork.imageURL
-        let key = "artwork-\(artwork.id)-\(url?.absoluteString ?? "")-\(style.artSize.width)x\(style.artSize.height)"
-        guard style.shape == .round else {
-            load(
-                key: key,
-                status: CardArtworkStatus(),
-                context: context,
-                missingArtwork: style.shape == .episode ? .episode : .movie,
-            ) {
-                await Self.image(url: url, context: context)
-            }
-            return
+        let missingArtwork: MediaKind? = switch style.shape {
+        case .round: nil
+        case .episode: .episode
+        case .portrait, .landscape: .movie
         }
-        let side = style.artSize.width
-        load(key: key, placeholder: Self.personPlaceholder(side: side), missingArtwork: nil) {
-            await Self.image(url: url, context: context).map { Self.circular($0, side: side) }
-        }
+        load(CardArtwork(url: artwork.imageURL, context: context), missingArtwork: missingArtwork)
     }
 
     static func image(url: URL?, context: Context) async -> UIImage? {
@@ -419,7 +345,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         return await ArtworkResourceView.uiImage(for: .url(url), pixelSize: pixelSize)
     }
 
-    private static func artworkURL(of item: ExploreItem, shape: Shape) -> URL? {
+    static func artworkURL(of item: ExploreItem, shape: Shape) -> URL? {
         shape == .portrait ? item.posterURL : item.backdropURL ?? item.posterURL
     }
 
@@ -435,62 +361,33 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         }
     }
 
-    private static func progress(of media: MediaDisplayItem) -> Double? {
-        media.viewProgressPercentage.map { min(max($0 / 100, 0), 1) }
-    }
-
-    private func load(
-        key: String,
-        status: CardArtworkStatus,
-        context: Context,
-        missingArtwork: MediaKind,
-        image: @escaping () async -> UIImage?,
-    ) {
-        load(
-            key: status.isEmpty ? key : "\(key)-\(status.hashValue)",
-            placeholder: Self.placeholder(size: context.style.artSize),
-            missingArtwork: missingArtwork,
-            status: status.isEmpty ? nil : (status, context.style.artSize, context.scale),
-            image: image,
-        )
-    }
-
-    private func load(
-        key: String,
-        placeholder: UIImage,
-        missingArtwork: MediaKind?,
-        status: (CardArtworkStatus, size: CGSize, scale: CGFloat)? = nil,
-        image: @escaping () async -> UIImage?,
-    ) {
+    private func load(_ artwork: CardArtwork, missingArtwork: MediaKind?) {
+        let key = artwork.key
         guard loadedKey != key else { return }
         loadedKey = key
         loadTask?.cancel()
-        artworkImages = nil
-        imageView.image = placeholder
         overlay.showsMissingArtwork(nil)
+        if let images = CardArtworkLoader.cached(key) {
+            show(images)
+            return
+        }
+        artworkImages = nil
+        imageView.image = artwork.placeholder
         loadTask = Task { [weak self] in
-            let artwork = await image()
-            var images: CardArtworkRenderer.Images?
-            if let (status, size, scale) = status {
-                let base = artwork ?? placeholder
-                images = await Task.detached(priority: .userInitiated) {
-                    CardArtworkRenderer.images(base, size: size, scale: scale, status: status)
-                }.value
-            }
-            guard !Task.isCancelled, let self, loadedKey == key else { return }
-            if artwork == nil {
+            guard let loaded = await CardArtworkLoader.load(artwork), let self, loadedKey == key else { return }
+            if loaded.isMissing {
                 overlay.showsMissingArtwork(missingArtwork)
             }
-            artworkImages = images
-            if let images {
-                imageView.image = isFocused ? images.focused : images.resting
-            } else if let artwork {
-                imageView.image = artwork
-            }
+            show(loaded.images)
         }
     }
 
-    private static func pixelSize(for context: Context) -> ArtworkPixelSize? {
+    private func show(_ images: CardArtworkRenderer.Images) {
+        artworkImages = images
+        imageView.image = isFocused ? images.focused : images.resting
+    }
+
+    static func pixelSize(for context: Context) -> ArtworkPixelSize? {
         context.liftsOnFocus
             ? ArtworkPixelSize(liftedSize: context.style.artSize, scale: context.scale)
             : ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
@@ -508,22 +405,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         return await ArtworkResourceView.uiImage(for: resource, pixelSize: pixelSize)
     }
 
-    /// The focus effect follows the transparent corners, so a round photo is drawn round rather than masked.
-    private static func circular(_ image: UIImage, side: CGFloat) -> UIImage {
-        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.scale *= ArtworkPixelSize.focusScale
-        return UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
-            UIBezierPath(ovalIn: bounds).addClip()
-            let scale = max(side / image.size.width, side / image.size.height)
-            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-            image.draw(in: CGRect(
-                x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height,
-            ))
-        }
-    }
-
-    private static func personPlaceholder(side: CGFloat) -> UIImage {
+    static func personPlaceholder(side: CGFloat) -> UIImage {
         let key = "person-\(side)"
         if let image = placeholders[key] {
             return image
@@ -554,7 +436,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         return await ArtworkResourceView.uiImage(for: resource, pixelSize: pixelSize)
     }
 
-    private static func imageModel(for media: MediaDisplayItem, context: Context) -> MediaImageViewModel? {
+    static func imageModel(for media: MediaDisplayItem, context: Context) -> MediaImageViewModel? {
         guard let services = context.services else { return nil }
         let model = MediaImageViewModel(services: services, artworkKind: context.style.shape.artworkKind, media: media)
         if let interface = context.settings?.interface {

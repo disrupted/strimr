@@ -179,7 +179,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     private var resetID = 0
     private var targetCardWidth: CGFloat = 200
     private var style = MediaCardCell.Style(cardWidth: 200)
-    private var prefetches: [String: Task<Void, Never>] = [:]
+    private let preloader = CardArtworkPreloader()
     private lazy var collectionView: UICollectionView = CardCollectionView(
         frame: .zero, collectionViewLayout: makeLayout(),
     )
@@ -459,19 +459,15 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     // MARK: Prefetching
 
     func collectionView(_: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-        for media in indexPaths.compactMap(media(at:)) where prefetches[media.id] == nil {
-            let context = context(for: media)
-            prefetches[media.id] = Task { [weak self] in
-                _ = await MediaCardCell.image(for: media, context: context)
-                self?.prefetches[media.id] = nil
-            }
-        }
+        preloader.preload(indexPaths.compactMap(artwork(at:)))
     }
 
     func collectionView(_: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-        for media in indexPaths.compactMap(media(at:)) {
-            prefetches.removeValue(forKey: media.id)?.cancel()
-        }
+        preloader.cancel(indexPaths.compactMap(artwork(at:)))
+    }
+
+    private func artwork(at indexPath: IndexPath) -> CardArtwork? {
+        media(at: indexPath).map { CardArtwork(media: $0, context: context(for: $0)) }
     }
 
     // MARK: Delegate

@@ -262,7 +262,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var focusedSection: Section?
     private var headerController: UIViewController?
     private var isFocusInHeader = false
-    private var prefetches: [Item: Task<Void, Never>] = [:]
+    private let preloader = CardArtworkPreloader()
     private var grid: CardRailsGrid?
     private var gridEntries: [LibraryBrowseItem?] = []
     private var gridRowCount = 0
@@ -270,7 +270,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     private var gridColumnCount = 1
     private var gridHeaderController: UIViewController?
     private var gridHeaderGap: CGFloat = 24
-    private var gridPrefetches: [String: Task<Void, Never>] = [:]
     private var focusRegion = CardRailsFocusRegion.outside
     private var focusedGridIndex: Int?
     private var isFocusInIndex = false
@@ -895,7 +894,7 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
             if shape == .episode {
                 cell.configure(
                     episode: media,
-                    details: rail?.episodeDetails[media.id] ?? MediaCardCell.EpisodeDetails(eyebrow: ""),
+                    details: episodeDetails(for: media, in: rail),
                     context: context,
                 )
             } else {
@@ -1036,21 +1035,11 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     // MARK: Prefetching
 
     func collectionView(_: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-        for indexPath in indexPaths {
-            guard case let .media(media) = gridEntry(at: indexPath), gridPrefetches[media.id] == nil else { continue }
-            let context = gridContext(for: media)
-            gridPrefetches[media.id] = Task { [weak self] in
-                _ = await MediaCardCell.image(for: media, context: context)
-                self?.gridPrefetches[media.id] = nil
-            }
-        }
+        preloader.preload(indexPaths.compactMap(gridArtwork(at:)))
     }
 
     func collectionView(_: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-        for indexPath in indexPaths {
-            guard case let .media(media) = gridEntry(at: indexPath) else { continue }
-            gridPrefetches.removeValue(forKey: media.id)?.cancel()
-        }
+        preloader.cancel(indexPaths.compactMap(gridArtwork(at:)))
     }
 
     func collectionView(_: UICollectionView, willDisplay _: UICollectionViewCell, forItemAt indexPath: IndexPath) {
@@ -1064,43 +1053,45 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
     }
 
     fileprivate func prefetch(_ items: [Item]) {
-        for item in items {
-            if prefetches[item] == nil, case let .explore(rail, id) = item, let explore = exploreByRail[rail]?[id] {
-                let context = context(for: nil, shape: railsByID[rail]?.shape ?? .portrait)
-                prefetches[item] = Task { [weak self] in
-                    _ = await MediaCardCell.image(explore: explore, context: context)
-                    self?.prefetches[item] = nil
-                }
-                continue
-            }
-            if prefetches[item] == nil, case let .artwork(rail, id) = item, let artwork = artworksByRail[rail]?[id] {
-                let context = context(for: nil, shape: railsByID[rail]?.shape ?? .portrait)
-                prefetches[item] = Task { [weak self] in
-                    _ = await MediaCardCell.image(url: artwork.imageURL, context: context)
-                    self?.prefetches[item] = nil
-                }
-                continue
-            }
-            guard prefetches[item] == nil, let media = media(for: item) else { continue }
-            let rail = rail(for: item)
-            let shape = rail?.shape ?? .portrait
-            let context = context(for: media, shape: shape)
-            let episodePath = shape == .episode ? rail?.episodeDetails[media.id]?.artworkPath : nil
-            prefetches[item] = Task { [weak self] in
-                if shape == .episode {
-                    _ = await MediaCardCell.image(path: episodePath, context: context)
-                } else {
-                    _ = await MediaCardCell.image(for: media, context: context)
-                }
-                self?.prefetches[item] = nil
-            }
-        }
+        preloader.preload(items.compactMap(artwork(for:)))
     }
 
     fileprivate func cancelPrefetching(_ items: [Item]) {
-        for item in items {
-            prefetches.removeValue(forKey: item)?.cancel()
+        preloader.cancel(items.compactMap(artwork(for:)))
+    }
+
+    private func artwork(for item: Item) -> CardArtwork? {
+        let rail = rail(for: item)
+        let shape = rail?.shape ?? .portrait
+        switch item {
+        case .media:
+            guard let media = media(for: item) else { return nil }
+            let context = context(for: media, shape: shape)
+            return shape == .episode
+                ? CardArtwork(episode: media, details: episodeDetails(for: media, in: rail), context: context)
+                : CardArtwork(media: media, context: context)
+        case let .person(railID, id):
+            return peopleByRail[railID]?[id].map {
+                CardArtwork(path: $0.thumbPath, context: personContext(shape: shape))
+            }
+        case let .explore(railID, id):
+            return exploreByRail[railID]?[id].map { CardArtwork(explore: $0, context: context(for: nil, shape: shape)) }
+        case let .artwork(railID, id):
+            return artworksByRail[railID]?[id].map {
+                CardArtwork(url: $0.imageURL, context: context(for: nil, shape: shape))
+            }
+        case .viewAll, .placeholder:
+            return nil
         }
+    }
+
+    private func episodeDetails(for media: MediaDisplayItem, in rail: CardRail?) -> MediaCardCell.EpisodeDetails {
+        rail?.episodeDetails[media.id] ?? MediaCardCell.EpisodeDetails(eyebrow: "")
+    }
+
+    private func gridArtwork(at indexPath: IndexPath) -> CardArtwork? {
+        guard case let .media(media) = gridEntry(at: indexPath) else { return nil }
+        return CardArtwork(media: media, context: gridContext(for: media))
     }
 
     // MARK: Focus

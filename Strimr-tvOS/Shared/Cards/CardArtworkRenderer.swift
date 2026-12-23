@@ -45,6 +45,21 @@ nonisolated enum CardArtworkRenderer {
         return Images(resting: resting, focused: focused)
     }
 
+    /// The focus effect follows the transparent corners, so a round photo is drawn round rather than masked.
+    static func circular(_ image: UIImage, side: CGFloat, scale: CGFloat) -> UIImage {
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = scale * ArtworkPixelSize.focusScale
+        return UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
+            UIBezierPath(ovalIn: bounds).addClip()
+            let fill = max(side / image.size.width, side / image.size.height)
+            let size = CGSize(width: image.size.width * fill, height: image.size.height * fill)
+            image.draw(in: CGRect(
+                x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height,
+            ))
+        }
+    }
+
     /// A lone checkmark needs no frost, and blurring a logo behind it only smears the logo.
     private static func frosts(_ status: CardArtworkStatus) -> Bool {
         status.progress != nil || status.label != nil
