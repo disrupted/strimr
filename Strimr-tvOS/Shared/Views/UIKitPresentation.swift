@@ -53,11 +53,11 @@ private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable
         Coordinator()
     }
 
-    func makeUIViewController(context _: Context) -> UIViewController {
-        UIViewController()
+    func makeUIViewController(context _: Context) -> PresentationAnchor {
+        PresentationAnchor()
     }
 
-    func updateUIViewController(_ presenter: UIViewController, context: Context) {
+    func updateUIViewController(_ presenter: PresentationAnchor, context: Context) {
         let coordinator = context.coordinator
         if let presented = coordinator.presented, presented.id != item?.id {
             coordinator.presented = nil
@@ -75,7 +75,9 @@ private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable
             onDismiss?(item)
         }
         coordinator.presented = (id, controller)
-        presenter.presentFromFront(controller) { coordinator.presented?.id == id }
+        presenter.whenInWindow { [weak presenter] in
+            presenter?.presentFromFront(controller) { coordinator.presented?.id == id }
+        }
     }
 }
 
@@ -100,11 +102,11 @@ private struct UIKitAlertPresenter<Item: Identifiable>: UIViewControllerRepresen
         Coordinator()
     }
 
-    func makeUIViewController(context _: Context) -> UIViewController {
-        UIViewController()
+    func makeUIViewController(context _: Context) -> PresentationAnchor {
+        PresentationAnchor()
     }
 
-    func updateUIViewController(_ presenter: UIViewController, context: Context) {
+    func updateUIViewController(_ presenter: PresentationAnchor, context: Context) {
         let coordinator = context.coordinator
         guard let item else {
             coordinator.presentedID = nil
@@ -118,7 +120,28 @@ private struct UIKitAlertPresenter<Item: Identifiable>: UIViewControllerRepresen
             coordinator.presentedID = nil
             binding.wrappedValue = nil
         }
-        presenter.presentFromFront(alert) { coordinator.presentedID == id }
+        presenter.whenInWindow { [weak presenter] in
+            presenter?.presentFromFront(alert) { coordinator.presentedID == id }
+        }
+    }
+}
+
+/// SwiftUI can create a presenter together with the item it presents, and updates it before it is in the window.
+private final class PresentationAnchor: UIViewController {
+    private var pending: (() -> Void)?
+
+    func whenInWindow(_ action: @escaping () -> Void) {
+        guard viewIfLoaded?.window == nil else {
+            action()
+            return
+        }
+        pending = action
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        pending?()
+        pending = nil
     }
 }
 
