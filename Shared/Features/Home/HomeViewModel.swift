@@ -54,6 +54,8 @@ final class HomeViewModel {
     @ObservationIgnored private var serverEventRefreshes: [ServerIdentity: Task<Void, Never>] = [:]
     /// Bumped by each load of a server, so the response of an older load does not overwrite a newer one.
     @ObservationIgnored private var serverLoadGenerations: [ServerIdentity: Int] = [:]
+    /// Generation of the load in flight per server.
+    @ObservationIgnored private var runningLoads: [ServerIdentity: Int] = [:]
     @ObservationIgnored private var loadedConfigurations: [ServerIdentity: LoadConfiguration] = [:]
     @ObservationIgnored private var builtLibraryOrder: [LibraryIdentity] = []
     /// The player is drawn over the home, which stays alive: automatic refreshes wait, as closing the player reloads
@@ -242,7 +244,7 @@ final class HomeViewModel {
             reloaded.formUnion(changed.compactMap(HomeRow.server(fromRowID:)))
             loadedShownRowIDs = shownRowIDs
         }
-        let failed = registry.readyServers.subtracting(loadedServers)
+        let failed = missingServers
         if !failed.isEmpty,
            lastFailedServersRetry.map({ now.timeIntervalSince($0) >= Self.failedServersRetryInterval }) ?? true
         {
@@ -387,6 +389,11 @@ final class HomeViewModel {
         loadedServerEventRevisions[server] != registry.services(for: server)?.serverEventRevision
     }
 
+    /// Ready servers that are neither on the home nor on their way.
+    private var missingServers: Set<ServerIdentity> {
+        registry.readyServers.subtracting(loadedServers).subtracting(runningLoads.keys)
+    }
+
     private var serversWithContentChanges: Set<ServerIdentity> {
         guard refreshGate.hasStartedInitialLoad else { return [] }
         return Set(contentRevisions.compactMap { server, revision in
@@ -435,7 +442,7 @@ final class HomeViewModel {
             loadedServers.subtract(removed)
             rebuild()
         }
-        let arrived = ready.subtracting(loadedServers)
+        let arrived = missingServers
         guard refreshGate.hasStartedInitialLoad, !arrived.isEmpty else { return }
         await reload(servers: arrived, preservingExistingContent: true)
     }
@@ -482,6 +489,14 @@ final class HomeViewModel {
             let generation = (serverLoadGenerations[session.identity] ?? 0) + 1
             serverLoadGenerations[session.identity] = generation
             generations[session.identity] = generation
+            if session.isActive, services != nil {
+                runningLoads[session.identity] = generation
+            }
+        }
+        defer {
+            for (server, generation) in generations where runningLoads[server] == generation {
+                runningLoads[server] = nil
+            }
         }
         let shownRowIDs = shownRowIDs
         loadedShownRowIDs = shownRowIDs
@@ -496,13 +511,18 @@ final class HomeViewModel {
                 mergesNextUp: configuration?.mergesNextUp ?? false,
             )
         }
+        guard !Task.isCancelled else { return }
+        for (server, content) in result.value where serverLoadGenerations[server] == generations[server] {
+            rowsByServer[server] = content.rows
+        }
+        // Without a hero yet, the rows wait for it, as it would push them down.
+        if !heroSlides.isEmpty {
+            rebuild()
+        }
         let featuredResult = await featured
         guard !Task.isCancelled else { return }
 
         let latest = Set(generations.filter { serverLoadGenerations[$0.key] == $0.value }.keys)
-        for (server, content) in result.value where latest.contains(server) {
-            rowsByServer[server] = content.rows
-        }
         for (server, candidates) in featuredResult where latest.contains(server) {
             featuredByServer[server] = candidates
         }
