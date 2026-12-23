@@ -1025,7 +1025,7 @@ final class PlayerViewModel {
             return
         }
         guard let mediaServices, let playbackPlan else { return }
-        Task {
+        mediaServices.trackPlaybackStop(Task {
             do {
                 try await mediaServices.playback.reportStopped(
                     plan: playbackPlan,
@@ -1038,7 +1038,7 @@ final class PlayerViewModel {
                 }
             }
             await mediaServices.playback.release(plan: playbackPlan)
-        }
+        })
     }
 
     func enterLiveBackground() async -> Bool {

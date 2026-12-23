@@ -311,7 +311,10 @@ struct MainTabView: View {
         guard coordinator.isPresentingPlayer else { return }
         coordinator.resetPlayer()
         if case .queue = presentation.content {
-            Task { await homeViewModel.refresh(server: presentation.services.identity) }
+            Task {
+                await presentation.services.waitForPlaybackStop()
+                await homeViewModel.refresh(server: presentation.services.identity)
+            }
         }
     }
 

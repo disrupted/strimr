@@ -85,6 +85,7 @@ final class MediaServices {
     private(set) var homeContentRevision = 0
     /// Bumped by the events the server reports. A library scan sends one per item, so the home reloads at its own pace.
     private(set) var serverEventRevision = ServerEventRevision()
+    @ObservationIgnored private var playbackStopReport: Task<Void, Never>?
     /// Media deleted from the server, so pages still showing them close.
     private(set) var deletedMediaIDs: Set<String> = []
 
@@ -114,6 +115,26 @@ final class MediaServices {
     /// The screen that made the change already shows it, so only the home reloads.
     func noteWatchStateChanged() {
         homeContentRevision += 1
+    }
+
+    func trackPlaybackStop(_ report: Task<Void, Never>) {
+        playbackStopReport = report
+    }
+
+    /// Reloads after playback wait for the server to know where it stopped, but not for one that doesn't answer.
+    func waitForPlaybackStop() async {
+        guard let report = playbackStopReport else { return }
+        let (stream, continuation) = AsyncStream<Never>.makeStream()
+        Task {
+            await report.value
+            continuation.finish()
+        }
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(3))
+            continuation.finish()
+        }
+        for await _ in stream {}
+        timeout.cancel()
     }
 
     func noteMediaChanged(itemID: String) {

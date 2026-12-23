@@ -59,6 +59,7 @@ final class PlayerSession: ChangeObserving {
     @ObservationIgnored private let onClose: () -> Void
 
     @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var hasReportedStop = false
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var subtitleSearchTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [Task<Void, Never>] = []
@@ -121,13 +122,10 @@ final class PlayerSession: ChangeObserving {
     }
 
     func stop() {
-        loadTask?.cancel()
+        reportStop()
         subtitleSearchTask?.cancel()
-        observers.forEach { $0.cancel() }
-        observers = []
         nextEpisodePresentation.cancel()
         sleepTimer.cancel()
-        viewModel.handleStop()
         playerController.stop()
         if isSharePlay {
             sharePlayCoordinator.leave()
@@ -139,7 +137,18 @@ final class PlayerSession: ChangeObserving {
         if leavingSharePlay, isSharePlay {
             sharePlayCoordinator.leave()
         }
+        // The screens below reload when the player starts to close, before `stop()`.
+        reportStop()
         onClose()
+    }
+
+    private func reportStop() {
+        guard !hasReportedStop else { return }
+        hasReportedStop = true
+        loadTask?.cancel()
+        observers.forEach { $0.cancel() }
+        observers = []
+        viewModel.handleStop()
     }
 
     func handleScenePhase(_ scenePhase: ScenePhase) {
