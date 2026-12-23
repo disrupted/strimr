@@ -9,6 +9,7 @@ struct MediaDetailView: View {
     @Environment(SharePlayCoordinator.self) private var sharePlayCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @Environment(MediaFocusModel.self) private var focusModel
+    @Environment(\.mediaCardActions) private var mediaCardActions
     @Environment(ServerRegistry.self) private var registry
     @Environment(LibraryStore.self) private var libraryStore
     @State var viewModel: MediaDetailViewModel
@@ -23,6 +24,8 @@ struct MediaDetailView: View {
     @State private var expandedSummaryMedia: MediaItem?
     @State private var manageController = MediaManageController()
     @State private var revealedEpisodeID: String?
+    /// Set while an episode picked from the list plays, which the page then stays on.
+    @State private var playedEpisodeID: String?
     private let onPlay: (String, MediaKind) -> Void
     private let onPlayFromStart: (String, MediaKind) -> Void
     private let onShuffle: (String, MediaKind) -> Void
@@ -68,6 +71,7 @@ struct MediaDetailView: View {
             .environment(\.reloadAfterMediaCardAction) { _ in
                 Task { await viewModel.refreshSilently() }
             }
+            .environment(\.mediaCardActions, cardActions)
             .task(id: EpisodePositionTrigger(
                 episodeIDs: viewModel.episodes.map(\.id),
                 primaryEpisodeID: viewModel.primaryActionItem?.id,
@@ -113,12 +117,17 @@ struct MediaDetailView: View {
         }
         .onChange(of: coordinator.isPresentingPlayer) { _, isPresenting in
             guard !isPresenting else { return }
-            hasHandledInitialEpisodePosition = false
             revealedEpisodeID = nil
             hasUserSelectedSeason = false
-            lastFocusedEpisodeID = nil
             hasBrowsedEpisodes = false
-            Task { await bindableViewModel.reloadAfterPlayback() }
+            if let episodeID = playedEpisodeID {
+                playedEpisodeID = nil
+                Task { await showEpisode(afterPlaying: episodeID) }
+            } else {
+                hasHandledInitialEpisodePosition = false
+                lastFocusedEpisodeID = nil
+                Task { await bindableViewModel.reloadAfterPlayback() }
+            }
         }
         .onChange(of: scenePhase) { _, newValue in
             guard newValue == .active else { return }
@@ -399,7 +408,10 @@ struct MediaDetailView: View {
         rail.offersDetails = true
         rail.hidesGoToSeries = true
         rail.revealedItemID = revealedEpisodeID
-        rail.onSelect = { onPlay($0.id, .episode) }
+        rail.onSelect = {
+            playedEpisodeID = $0.id
+            onPlay($0.id, .episode)
+        }
         rail.onFocus = { media in
             guard let episode = media.playableItem else { return }
             // Focus coming back to the played episode after the player is not browsing.
@@ -470,7 +482,34 @@ struct MediaDetailView: View {
         revealedEpisodeID = primaryEpisodeID
     }
 
+    private func showEpisode(afterPlaying episodeID: String) async {
+        let shown = await viewModel.reloadAfterPlayback(ofListedEpisode: episodeID)
+        guard !hasBrowsedEpisodes, !hasUserSelectedSeason else { return }
+        if let shown {
+            if shown != episodeID {
+                revealedEpisodeID = shown
+            }
+        } else {
+            hasHandledInitialEpisodePosition = false
+            await positionOnDeckEpisodeIfNeeded()
+        }
+    }
+
+    private var cardActions: MediaCardActions? {
+        mediaCardActions.map { actions in
+            MediaCardActions(
+                play: { item, fromStart in
+                    playedEpisodeID = viewModel.episodes.contains { $0.id == item.id } ? item.id : nil
+                    actions.play(item, fromStart)
+                },
+                showMedia: actions.showMedia,
+                showItem: actions.showItem,
+            )
+        }
+    }
+
     private func handlePlay() {
+        playedEpisodeID = nil
         Task {
             guard
                 let ratingKey = await viewModel.playbackRatingKey(),
@@ -486,6 +525,7 @@ struct MediaDetailView: View {
     }
 
     private func handlePlayFromStart() {
+        playedEpisodeID = nil
         Task {
             guard
                 let ratingKey = await viewModel.playbackRatingKey(),
@@ -496,6 +536,7 @@ struct MediaDetailView: View {
     }
 
     private func handleShuffle() {
+        playedEpisodeID = nil
         onShuffle(viewModel.media.id, viewModel.media.mediaKind)
     }
 

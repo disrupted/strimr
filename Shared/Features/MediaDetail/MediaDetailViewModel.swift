@@ -231,9 +231,34 @@ final class MediaDetailViewModel {
 
     /// Follows the next episode into its season, since playback may have finished the current one.
     func reloadAfterPlayback() async {
+        await services.waitForPlaybackStop()
         prefersOnDeckSeason = true
         defer { prefersOnDeckSeason = false }
-        await loadDetails()
+        await loadDetails(preservingExistingContent: true)
+        // The tracks can have been changed in the player.
+        if let primaryActionRatingKey {
+            await loadTrackSelection(for: primaryActionRatingKey, preservingExistingContent: false)
+        }
+    }
+
+    /// After playing an episode picked from the list: the episode to show, or nil once the season is finished and the
+    /// page followed the next episode.
+    func reloadAfterPlayback(ofListedEpisode episodeID: String) async -> String? {
+        await services.waitForPlaybackStop()
+        await loadDetails(preservingExistingContent: true)
+        let isLast = episodes.last?.id == episodeID
+        guard let shown = Self.episodeAfterPlayback(of: episodeID, in: episodes) ?? (isLast ? nil : episodeID) else {
+            await reloadAfterPlayback()
+            return nil
+        }
+        await loadTrackSelection(for: shown, preservingExistingContent: false)
+        return shown
+    }
+
+    /// The played episode until it is finished, then the first unfinished one after it, as playback may have gone on.
+    static func episodeAfterPlayback(of episodeID: String, in episodes: [MediaItem]) -> String? {
+        guard let index = episodes.firstIndex(where: { $0.id == episodeID }) else { return nil }
+        return episodes[index...].first { !$0.isFullyWatched || ($0.viewOffset ?? 0) > 0 }?.id
     }
 
     func refreshIfNeeded(now: Date = Date()) async {
@@ -1513,7 +1538,11 @@ final class MediaDetailViewModel {
 
             switch media.type {
             case .show:
+                let previousSeasonID = selectedSeasonId
                 selectedSeasonId = preferredSeasonId(in: seasons)
+                if selectedSeasonId != previousSeasonID {
+                    episodes = []
+                }
                 if let selectedSeasonId {
                     await fetchEpisodes(for: selectedSeasonId, preservingExistingContent: preservingExistingContent)
                 }
