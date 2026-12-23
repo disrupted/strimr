@@ -59,10 +59,10 @@ nonisolated enum ImageCornerColorSampler {
             return Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha)
         }
 
-        let topLeft = colorAt(x: 0, y: height - 1)
-        let topRight = colorAt(x: width - 1, y: height - 1)
-        let bottomRight = colorAt(x: width - 1, y: 0)
-        let bottomLeft = colorAt(x: 0, y: 0)
+        let topLeft = colorAt(x: 0, y: 0)
+        let topRight = colorAt(x: width - 1, y: 0)
+        let bottomRight = colorAt(x: width - 1, y: height - 1)
+        let bottomLeft = colorAt(x: 0, y: height - 1)
 
         return [topLeft, topRight, bottomRight, bottomLeft]
     }
