@@ -17,7 +17,7 @@ struct MediaRatingLabel: View {
 
     @ViewBuilder
     private var ratingIcon: some View {
-        switch rating.source.icon {
+        switch rating.icon {
         case let .asset(name):
             Image(name)
                 .resizable()

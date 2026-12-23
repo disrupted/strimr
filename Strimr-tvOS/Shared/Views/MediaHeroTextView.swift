@@ -450,7 +450,7 @@ final class MediaHeroTextView: UIView {
     private static func ratingView(_ rating: MediaRating) -> UIView {
         let iconHeight: CGFloat = 18
         let icon = UIImageView()
-        switch rating.source.icon {
+        switch rating.icon {
         case let .asset(name):
             let image = UIImage(named: name)
             icon.image = image

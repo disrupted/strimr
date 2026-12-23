@@ -12,31 +12,14 @@ enum MediaRatingSource: Hashable, Codable {
         switch imageIdentifier {
         case "imdb://image.rating":
             self = .imdb
-        case "rottentomatoes://image.rating.ripe":
+        case "rottentomatoes://image.rating.ripe", "rottentomatoes://image.rating.rotten":
             self = .rottenTomatoesCritic
-        case "rottentomatoes://image.rating.upright":
+        case "rottentomatoes://image.rating.upright", "rottentomatoes://image.rating.spilled":
             self = .rottenTomatoesAudience
         case "themoviedb://image.rating":
             self = .tmdb
         default:
             return nil
-        }
-    }
-
-    var icon: MediaRatingIcon {
-        switch self {
-        case .imdb:
-            .asset("imdb")
-        case .rottenTomatoesCritic:
-            .asset("rotten_tomatoes_critic")
-        case .rottenTomatoesAudience:
-            .asset("rotten_tomatoes_audience")
-        case .tmdb:
-            .asset("tmdb")
-        case .jellyfinCommunity:
-            .system("star.fill")
-        case .jellyfinCritics:
-            .asset("rotten_tomatoes_critic")
         }
     }
 
@@ -81,13 +64,36 @@ struct MediaRating: Hashable, Codable {
         self.value = value
     }
 
-    var formattedValue: String {
+    var icon: MediaRatingIcon {
         switch source {
-        case .jellyfinCritics:
-            String(format: "%.0f%%", value)
-        default:
-            String(format: "%.1f", value)
+        case .imdb:
+            .asset("imdb")
+        case .rottenTomatoesCritic, .jellyfinCritics:
+            .asset(isRotten ? "rotten_tomatoes_critic_rotten" : "rotten_tomatoes_critic")
+        case .rottenTomatoesAudience:
+            .asset(isRotten ? "rotten_tomatoes_audience_spilled" : "rotten_tomatoes_audience")
+        case .tmdb:
+            .asset("tmdb")
+        case .jellyfinCommunity:
+            .system("star.fill")
         }
+    }
+
+    var formattedValue: String {
+        percentage.map { "\($0)%" } ?? String(format: "%.1f", value)
+    }
+
+    /// Plex sends Rotten Tomatoes and TMDB scores in tenths, Jellyfin its critics' score as a percentage.
+    private var percentage: Int? {
+        switch source {
+        case .rottenTomatoesCritic, .rottenTomatoesAudience, .tmdb: Int((value * 10).rounded())
+        case .jellyfinCritics: Int(value.rounded())
+        case .imdb, .jellyfinCommunity: nil
+        }
+    }
+
+    private var isRotten: Bool {
+        percentage.map { $0 < 60 } ?? false
     }
 
     var accessibilityLabel: String {
