@@ -11,6 +11,11 @@ struct Hub: Identifiable, Hashable, Codable {
     /// Server of a provider hub; `nil` for rows merged across servers.
     var server: ServerIdentity? = nil
 
+    /// Continue Watching of one library.
+    var isContinueWatching: Bool {
+        id.lowercased().contains("inprogress")
+    }
+
     func removingItem(id: String) -> Hub {
         let items = items.filter { $0.id != id }
         return Hub(

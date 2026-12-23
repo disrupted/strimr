@@ -79,6 +79,7 @@ private struct LibraryPage: View {
         }
         .mediaCardMenuPresentation(menu)
         .libraryManagePresentation(manageController) { _ in manageActions }
+        .environment(\.hideFromContinueWatching) { recommended.hideFromContinueWatching($0) }
         .environment(\.reloadAfterMediaCardAction) { _ in
             Task { await recommended.refreshSilently() }
         }
@@ -184,6 +185,7 @@ private struct LibraryPage: View {
                 systemImage: HubIcon.systemImage(for: hub),
                 shape: Self.landscapeHubIdentifiers.contains { identifier.contains($0) } ? .landscape : .portrait,
                 items: hub.items,
+                isInContinueWatching: hub.isContinueWatching,
                 onViewAll: hub.canShowViewAll ? { coordinator.showHubDetail(hub) } : nil,
             )
         }

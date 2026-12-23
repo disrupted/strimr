@@ -25,6 +25,7 @@ struct LibraryRecommendedView: View {
                         ) {
                             carousel(for: hub)
                         }
+                        .environment(\.mediaCardIsInContinueWatching, hub.isContinueWatching)
                     }
                 }
 
@@ -43,6 +44,7 @@ struct LibraryRecommendedView: View {
             .padding(.horizontal, LayoutMetrics.pageMargin)
             .padding(.vertical, 20)
         }
+        .environment(\.hideFromContinueWatching) { viewModel.hideFromContinueWatching($0) }
         .environment(\.reloadAfterMediaCardAction) { _ in
             Task { await viewModel.refreshSilently() }
         }

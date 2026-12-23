@@ -42,6 +42,17 @@ final class LibraryRecommendedViewModel {
         await fetchHubs(preservingExistingContent: true)
     }
 
+    /// Takes an item off Continue Watching before the server confirms it. The returned closure puts it back.
+    func hideFromContinueWatching(_ item: MediaItem) -> () -> Void {
+        let previous = hubs
+        let remaining = hubs.map { $0.isContinueWatching ? $0.removingItem(id: item.id) : $0 }
+        hubs = remaining
+        return { [weak self] in
+            guard let self, hubs == remaining else { return }
+            hubs = previous
+        }
+    }
+
     private func fetchHubs(preservingExistingContent: Bool) async {
         isLoading = true
         errorMessage = nil

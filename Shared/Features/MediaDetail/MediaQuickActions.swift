@@ -241,7 +241,7 @@ struct MediaQuickActions {
 
     /// Series and seasons have no play entry: what to play first is only known once the detail page has loaded.
     /// `offersItemDetails` offers the own page of episodes and seasons, which selecting them does not open on tvOS.
-    /// `isInContinueWatching` is set only for the cards of the home's Continue Watching row.
+    /// `isInContinueWatching` is set only for the cards of a Continue Watching row.
     /// `canManage` is false while the server is unreachable.
     func menuActions(
         for item: MediaItem,

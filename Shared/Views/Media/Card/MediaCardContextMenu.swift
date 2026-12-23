@@ -12,7 +12,7 @@ extension EnvironmentValues {
     @Entry var mediaCardActions: MediaCardActions?
     /// Set where selecting a card plays it instead of opening its details, so the menu offers the details instead.
     @Entry var mediaCardOffersDetails = false
-    /// Set on the cards of the home's Continue Watching row, which can take their item off the row.
+    /// Set on the cards of a Continue Watching row, which can take their item off the row.
     @Entry var mediaCardIsInContinueWatching = false
     /// Set on the season chips of a series page, whose series is the page itself.
     @Entry var mediaCardHidesGoToSeries = false
