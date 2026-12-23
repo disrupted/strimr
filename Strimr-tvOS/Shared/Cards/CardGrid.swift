@@ -149,7 +149,7 @@ private struct CardGridRepresentable<Header: View>: UIViewControllerRepresentabl
     }
 }
 
-final class CardGridController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
+final class CardGridController: UIViewController, UICollectionViewDelegate {
     private nonisolated enum Section: Hashable {
         case header
         case grid
@@ -180,6 +180,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     private var targetCardWidth: CGFloat = 200
     private var style = MediaCardCell.Style(cardWidth: 200)
     private let preloader = CardArtworkPreloader()
+    private var columnCount = 1
     private lazy var collectionView: UICollectionView = CardCollectionView(
         frame: .zero, collectionViewLayout: makeLayout(),
     )
@@ -216,7 +217,6 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.delegate = self
-        collectionView.prefetchDataSource = self
         collectionView.clipsToBounds = false
         collectionView.register(MediaCardCell.self, forCellWithReuseIdentifier: "card")
         collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "header")
@@ -335,6 +335,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
             targetWidth: targetCardWidth,
             spacing: Self.spacing,
         )
+        columnCount = grid.columnCount
         if grid.cardWidth != style.cardWidth {
             style.cardWidth = grid.cardWidth
             // Cells configured during an earlier layout pass still have the previous width.
@@ -456,18 +457,12 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
         environment[ServerRegistry.self]?.services(for: media, scoped: environment[MediaServices.self])
     }
 
-    // MARK: Prefetching
-
-    func collectionView(_: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-        preloader.preload(indexPaths.compactMap(artwork(at:)))
-    }
-
-    func collectionView(_: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-        preloader.cancel(indexPaths.compactMap(artwork(at:)))
-    }
-
-    private func artwork(at indexPath: IndexPath) -> CardArtwork? {
-        media(at: indexPath).map { CardArtwork(media: $0, context: context(for: $0)) }
+    private func artwork(at index: Int) -> CardArtwork? {
+        guard let section = dataSource.index(for: .grid) else { return nil }
+        return media(at: IndexPath(item: index, section: section)).map { CardArtwork(
+            media: $0,
+            context: context(for: $0),
+        ) }
     }
 
     // MARK: Delegate
@@ -475,6 +470,7 @@ final class CardGridController: UIViewController, UICollectionViewDelegate, UICo
     func collectionView(_: UICollectionView, willDisplay _: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard dataSource.sectionIdentifier(for: indexPath.section) == .grid else { return }
         onIndexAppeared?(indexPath.item)
+        preloader.readAhead(from: indexPath.item, columns: columnCount, artwork: artwork(at:))
         if let media = media(at: indexPath) {
             onItemAppeared?(media)
         }

@@ -194,7 +194,7 @@ private protocol CardRailRowDelegate: AnyObject {
     func cancelPrefetching(_ items: [CardRailItem])
 }
 
-final class CardRailsController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching,
+final class CardRailsController: UIViewController, UICollectionViewDelegate,
     CardRailRowDelegate
 {
     fileprivate typealias Section = CardRailSection
@@ -324,7 +324,6 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.delegate = self
-        collectionView.prefetchDataSource = self
         collectionView.selfSizingInvalidation = .enabledIncludingConstraints
         collectionView.register(CardRailRowCell.self, forCellWithReuseIdentifier: "row")
         collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "header")
@@ -1034,17 +1033,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
 
     // MARK: Prefetching
 
-    func collectionView(_: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-        preloader.preload(indexPaths.compactMap(gridArtwork(at:)))
-    }
-
-    func collectionView(_: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-        preloader.cancel(indexPaths.compactMap(gridArtwork(at:)))
-    }
-
     func collectionView(_: UICollectionView, willDisplay _: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard dataSource.sectionIdentifier(for: indexPath.section) == .grid else { return }
         grid?.onIndexAppeared?(indexPath.item)
+        preloader.readAhead(from: indexPath.item, columns: gridColumnCount, artwork: gridArtwork(at:))
     }
 
     func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
@@ -1089,8 +1081,8 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate, UIC
         rail?.episodeDetails[media.id] ?? MediaCardCell.EpisodeDetails(eyebrow: "")
     }
 
-    private func gridArtwork(at indexPath: IndexPath) -> CardArtwork? {
-        guard case let .media(media) = gridEntry(at: indexPath) else { return nil }
+    private func gridArtwork(at index: Int) -> CardArtwork? {
+        guard case let .media(media) = gridEntry(for: .gridItem(index)) else { return nil }
         return CardArtwork(media: media, context: gridContext(for: media))
     }
 

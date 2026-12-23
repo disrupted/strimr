@@ -215,7 +215,10 @@ private nonisolated extension CardArtworkRenderer.Images {
 
 /// Keeps the preloads of one screen, so they can be cancelled when it moves on.
 final class CardArtworkPreloader {
+    private static let linesAhead = 4
+
     private var tasks: [CardArtwork.Key: Task<Void, Never>] = [:]
+    private var lastLine: Int?
 
     isolated deinit {
         tasks.values.forEach { $0.cancel() }
@@ -229,6 +232,23 @@ final class CardArtworkPreloader {
                 self?.tasks[artwork.key] = nil
             }
         }
+    }
+
+    /// Preloads the next lines of a grid when a card appears. The system asks for almost none during fast scrolling.
+    func readAhead(from index: Int, columns: Int, artwork: (Int) -> CardArtwork?) {
+        let line = index / max(columns, 1)
+        guard line != lastLine else { return }
+        let isForward = line >= lastLine ?? 0
+        lastLine = line
+        let lines = isForward ? line + 1 ... line + Self.linesAhead : max(line - Self.linesAhead, 0) ... line
+        let cards = lines.lowerBound * columns ..< (lines.upperBound + 1) * columns
+        let window = cards.compactMap(artwork)
+        let keys = Set(window.map(\.key))
+        for (key, task) in tasks where !keys.contains(key) {
+            task.cancel()
+            tasks[key] = nil
+        }
+        preload(isForward ? window : window.reversed())
     }
 
     func cancel(_ artworks: [CardArtwork]) {
