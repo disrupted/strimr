@@ -55,6 +55,7 @@ struct HomeView: View {
                 }
             }
         }
+        .environment(\.hideFromContinueWatching) { viewModel.hideFromContinueWatching($0) }
         .environment(\.reloadAfterPlaylistChange) { server in
             Task { await viewModel.refresh(server: server) }
         }

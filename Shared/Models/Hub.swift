@@ -11,6 +11,14 @@ struct Hub: Identifiable, Hashable, Codable {
     /// Server of a provider hub; `nil` for rows merged across servers.
     var server: ServerIdentity? = nil
 
+    func removingItem(id: String) -> Hub {
+        let items = items.filter { $0.id != id }
+        return Hub(
+            id: self.id, key: key, hubKey: hubKey, title: title, size: size - (self.items.count - items.count),
+            more: more, items: items, server: server,
+        )
+    }
+
     var hasItems: Bool {
         !items.isEmpty
     }

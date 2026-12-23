@@ -74,6 +74,7 @@ struct HomeView: View {
         #endif
         .navigationTitle("tabs.home")
         .tabRootChrome()
+        .environment(\.hideFromContinueWatching) { viewModel.hideFromContinueWatching($0) }
         .environment(\.reloadAfterPlaylistChange) { server in
             Task { await viewModel.refresh(server: server) }
         }

@@ -21,6 +21,8 @@ extension EnvironmentValues {
     @Entry var reloadAfterMediaCardAction: ((MediaItem) -> Void)?
     /// Reloads the rows or page holding a playlist card once it was renamed or deleted from its menu.
     @Entry var reloadAfterPlaylistChange: ((ServerIdentity) -> Void)?
+    /// Takes the item off Continue Watching at once. The returned closure puts it back when the server refuses.
+    @Entry var hideFromContinueWatching: ((MediaItem) -> () -> Void)?
 }
 
 extension View {
@@ -60,6 +62,7 @@ private struct MediaCardContextMenu: ViewModifier {
     @Environment(\.mediaCardHidesGoToSeries) private var hidesGoToSeries
     @Environment(\.reloadAfterMediaCardAction) private var reload
     @Environment(\.reloadAfterPlaylistChange) private var reloadAfterPlaylistChange
+    @Environment(\.hideFromContinueWatching) private var hideFromContinueWatching
     @Environment(ExploreSourceRegistry.self) private var exploreRegistry: ExploreSourceRegistry?
     #if !os(tvOS)
         @Environment(DownloadManager.self) private var downloadManager
@@ -104,6 +107,7 @@ private struct MediaCardContextMenu: ViewModifier {
             hidesGoToSeries: hidesGoToSeries,
             reload: reload,
             reloadAfterPlaylistChange: reloadAfterPlaylistChange,
+            hideFromContinueWatching: hideFromContinueWatching,
         )
         #if !os(tvOS)
             let downloadManager = downloadManager

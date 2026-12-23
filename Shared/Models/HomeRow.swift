@@ -15,7 +15,7 @@ struct HomeRow: Identifiable, Hashable {
     let id: String
     let kind: HomeRowKind
     var style: HomeRowStyle
-    let hub: Hub
+    var hub: Hub
     /// Name of the row's server, shown when the profile has several servers.
     var serverName: String?
     /// Library of the row, shown in the settings where rows of several libraries share a title.

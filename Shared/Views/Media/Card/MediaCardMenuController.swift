@@ -10,6 +10,7 @@ struct MediaCardMenuEnvironment {
     var hidesGoToSeries = false
     var reload: ((MediaItem) -> Void)?
     var reloadAfterPlaylistChange: ((ServerIdentity) -> Void)?
+    var hideFromContinueWatching: ((MediaItem) -> () -> Void)?
     var canDownload: (MediaItem, MediaServices) -> Bool = { _, _ in false }
     var download: (MediaItem, MediaServices) async -> Void = { _, _ in }
 }
@@ -23,6 +24,7 @@ extension MediaCardMenuEnvironment {
         hidesGoToSeries = environment.mediaCardHidesGoToSeries
         reload = environment.reloadAfterMediaCardAction
         reloadAfterPlaylistChange = environment.reloadAfterPlaylistChange
+        hideFromContinueWatching = environment.hideFromContinueWatching
     }
 }
 
@@ -167,6 +169,7 @@ final class MediaCardMenuController {
                 failureTitle: "media.quickActions.removeFromContinueWatching.error.title",
                 for: item,
                 reload: reload,
+                change: environment.hideFromContinueWatching,
             ) {
                 await quickActions.removeFromContinueWatching(item)
             }
@@ -187,15 +190,18 @@ final class MediaCardMenuController {
         }
     }
 
-    /// One action at a time per controller: a request made while another runs is ignored.
+    /// One action at a time per controller: a request made while another runs is ignored. `change` shows the result
+    /// before the server answers and returns how to undo it.
     private func run(
         failureTitle: String.LocalizationValue,
         for item: MediaItem,
         reload: ((MediaItem) -> Void)?,
+        change: ((MediaItem) -> () -> Void)? = nil,
         _ operation: @escaping () async -> MediaQuickActions.Outcome,
     ) {
         guard !isPerforming else { return }
         isPerforming = true
+        let undo = change?(item)
         Task {
             let outcome = await operation()
             isPerforming = false
@@ -204,6 +210,7 @@ final class MediaCardMenuController {
                 successCount += 1
                 reload?(item)
             case let .failed(message):
+                undo?()
                 failure = Toast(style: .failure, title: String(localized: failureTitle), message: message)
             case .cancelled:
                 break

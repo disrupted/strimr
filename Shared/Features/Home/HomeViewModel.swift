@@ -434,6 +434,26 @@ final class HomeViewModel {
         await reload(servers: [server], preservingExistingContent: true)
     }
 
+    /// Takes an item off Continue Watching before the server confirms it. The returned closure puts it back.
+    func hideFromContinueWatching(_ item: MediaItem) -> () -> Void {
+        let server = item.identity.server
+        guard let rows = rowsByServer[server] else { return {} }
+        let remaining = rows.map { row in
+            guard row.kind == .continueWatching else { return row }
+            var row = row
+            row.hub = row.hub.removingItem(id: item.id)
+            return row
+        }
+        rowsByServer[server] = remaining
+        rowsLoadGeneration += 1
+        rebuild()
+        return { [weak self] in
+            guard let self, rowsByServer[server] == remaining else { return }
+            rowsByServer[server] = rows
+            rebuild()
+        }
+    }
+
     /// Merges servers that became ready since the last load and drops the rows of disabled servers, without reloading
     /// the others.
     func syncServers() async {
