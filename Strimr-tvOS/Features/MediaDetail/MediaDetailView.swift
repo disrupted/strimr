@@ -45,6 +45,12 @@ struct MediaDetailView: View {
         onSelectPerson: @escaping (Person) -> Void = { _ in },
     ) {
         _viewModel = State(initialValue: viewModel)
+        if viewModel.isNextEpisodeKnown, let episodeID = viewModel.primaryActionItem?.id,
+           viewModel.episodes.contains(where: { $0.id == episodeID })
+        {
+            _revealedEpisodeID = State(initialValue: episodeID)
+            _hasHandledInitialEpisodePosition = State(initialValue: true)
+        }
         _pageColors = State(initialValue: ShowPageColors(media: viewModel.media.mediaItem))
         self.onPlay = onPlay
         self.onPlayFromStart = onPlayFromStart

@@ -57,6 +57,44 @@ struct MediaDetailPreparedShowTests {
         #expect(viewModel.onDeckItem?.id == "e2")
     }
 
+    @Test func `a page built with a prepared show keeps its content while it loads the rest`() async throws {
+        let service = DetailService()
+        let prepared = PreparedShow(content: content, seasonID: "s1", episodes: [episode("e1"), episode("e2")])
+        let viewModel = try MediaDetailViewModel(
+            media: #require(PlayableMediaItem(mediaItem: series)),
+            services: .fake(service, server: server),
+            preparedShow: prepared,
+            takePreparedShow: { prepared },
+        )
+
+        #expect(viewModel.episodes.map(\.id) == ["e1", "e2"])
+        #expect(viewModel.isNextEpisodeKnown)
+
+        await viewModel.loadDetailsIfNeeded()
+
+        #expect(service.detailRequests == 0)
+        #expect(service.episodeRequests == 0)
+        #expect(viewModel.episodes.map(\.id) == ["e1", "e2"])
+        #expect(viewModel.selectedSeasonId == "s1")
+    }
+
+    @Test func `a prepared show that got outdated is loaded again`() async throws {
+        let service = DetailService()
+        service.content = content
+        service.listed = [episode("e1"), episode("e2"), episode("e3")]
+        let viewModel = try MediaDetailViewModel(
+            media: #require(PlayableMediaItem(mediaItem: series)),
+            services: .fake(service, server: server),
+            preparedShow: PreparedShow(content: content, seasonID: "s1", episodes: [episode("e1")]),
+            takePreparedShow: { nil },
+        )
+
+        await viewModel.loadDetailsIfNeeded()
+
+        #expect(service.detailRequests == 1)
+        #expect(viewModel.episodes.count == 3)
+    }
+
     @Test func `a show that was not prepared loads as before`() async throws {
         let service = DetailService()
         service.content = content

@@ -102,6 +102,8 @@ final class MediaDetailViewModel {
     @ObservationIgnored private var refreshGate = AutomaticRefreshGate()
     @ObservationIgnored private var hasLoadedDetails = false
     @ObservationIgnored private var hasAppliedDetails = false
+    /// Set until the first load, which then keeps what the page opened with.
+    @ObservationIgnored private var isShowingPreparedShow = false
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
     @ObservationIgnored private var extrasLoadedFor: MediaIdentity?
     @ObservationIgnored private var extrasNeedReload = false
@@ -124,6 +126,7 @@ final class MediaDetailViewModel {
         copyFinder: MediaCopyFinder? = nil,
         watchlists: ExploreSourceRegistry? = nil,
         onSelectCopy: ((MediaItem) -> Void)? = nil,
+        preparedShow: PreparedShow? = nil,
         takePreparedShow: (() async -> PreparedShow?)? = nil,
     ) {
         self.media = media
@@ -135,6 +138,12 @@ final class MediaDetailViewModel {
         self.takePreparedShow = takePreparedShow
         requestedEpisodeID = resolutionMode == .seriesRoot && media.type == .episode
             && media.metadataRatingKey != media.id ? media.id : nil
+        if let preparedShow, media.type == .show {
+            isShowingPreparedShow = true
+            show(preparedShow.content, onDeck: preparedShow.content.onDeck, episodes: preparedShow.episodes)
+            selectedSeasonId = preparedShow.seasonID
+            isNextEpisodeKnown = onDeckItem != nil
+        }
         _ = resolveArtwork()
     }
 
@@ -1479,9 +1488,26 @@ final class MediaDetailViewModel {
         )
     }
 
-    private func loadCommonDetails(preservingExistingContent: Bool) async {
+    private func show(_ content: MediaDetailContent, onDeck: MediaItem?, episodes: [MediaItem]) {
+        if let mapped = PlayableMediaItem(mediaItem: content.media) {
+            media = mapped
+        }
+        parentSeries = content.parentSeries.flatMap(PlayableMediaItem.init)
+        onDeckItem = onDeck
+        seasons = content.seasons
+        self.episodes = episodes
+        cast = content.cast
+        isLoadingCast = false
+        relatedHubs = content.relatedHubs
+        relatedHubsErrorMessage = nil
+    }
+
+    private func loadCommonDetails(preservingExistingContent isRefresh: Bool) async {
+        let opensPrepared = isShowingPreparedShow
+        isShowingPreparedShow = false
+        let preservingExistingContent = isRefresh || opensPrepared
         isLoading = true
-        isNextEpisodeKnown = false
+        isNextEpisodeKnown = opensPrepared && onDeckItem != nil
         isLoadingCast = !preservingExistingContent
         errorMessage = nil
         if !preservingExistingContent {
@@ -1518,7 +1544,7 @@ final class MediaDetailViewModel {
                 ? media.mediaItem
                 : try await services.detail.mediaItem(id: detailTargetID)
             async let requestedEpisode = loadRequestedEpisode()
-            let prepared = preservingExistingContent || media.type != .show ? nil : await takePreparedShow?()
+            let prepared = isRefresh || media.type != .show ? nil : await takePreparedShow?()
             let content = if let prepared {
                 prepared.content
             } else {
@@ -1528,22 +1554,14 @@ final class MediaDetailViewModel {
             guard !Task.isCancelled else { return }
             hasAppliedDetails = true
             dropSettledRatingOverrides(loaded: [content.media] + content.episodes + [onDeck].compactMap(\.self))
-            if let mapped = PlayableMediaItem(mediaItem: content.media) {
-                media = mapped
+            if prepared == nil || !opensPrepared {
+                show(content, onDeck: onDeck, episodes: Self.episodesAfterLoading(
+                    content.episodes,
+                    current: episodes,
+                    mediaType: media.type,
+                    preservingExistingContent: preservingExistingContent,
+                ))
             }
-            parentSeries = content.parentSeries.flatMap(PlayableMediaItem.init)
-            onDeckItem = onDeck
-            seasons = content.seasons
-            episodes = Self.episodesAfterLoading(
-                content.episodes,
-                current: episodes,
-                mediaType: media.type,
-                preservingExistingContent: preservingExistingContent,
-            )
-            cast = content.cast
-            isLoadingCast = false
-            relatedHubs = content.relatedHubs
-            relatedHubsErrorMessage = nil
             loadExtras(for: media.mediaItem)
             loadCopies(of: media.mediaItem)
             loadOtherEditions(of: media.mediaItem)
@@ -1557,7 +1575,9 @@ final class MediaDetailViewModel {
                 }
                 if let prepared, prepared.seasonID == selectedSeasonId {
                     dropSettledRatingOverrides(loaded: prepared.episodes)
-                    episodes = prepared.episodes
+                    if !opensPrepared {
+                        episodes = prepared.episodes
+                    }
                 } else if let selectedSeasonId {
                     await fetchEpisodes(for: selectedSeasonId, preservingExistingContent: preservingExistingContent)
                 }

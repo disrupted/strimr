@@ -2,12 +2,26 @@ import UIKit
 
 /// Loads a show and finds its colours while its card has focus, so its page opens with both.
 final class ShowPreparer {
-    private struct Preparation {
-        let page: String
-        let changes: MediaChangeRevision
-        let homeContent: Int
-        let start = ContinuousClock.now
+    private final class Preparation {
         let load: Task<PreparedShow?, Never>
+        /// Set once the load is done.
+        var show: PreparedShow?
+        private let page: String
+        private let changes: MediaChangeRevision
+        private let homeContent: Int
+        private let start = ContinuousClock.now
+
+        init(page: String, services: MediaServices, load: Task<PreparedShow?, Never>) {
+            self.page = page
+            self.load = load
+            changes = services.changeRevision
+            homeContent = services.homeContentRevision
+        }
+
+        func suits(page: String, services: MediaServices) -> Bool {
+            page == self.page && changes == services.changeRevision && homeContent == services.homeContentRevision
+                && ContinuousClock.now - start < ShowPreparer.maximumAge
+        }
     }
 
     static let shared = ShowPreparer()
@@ -48,29 +62,35 @@ final class ShowPreparer {
         }
     }
 
-    /// What was prepared for the show, once: the next visit to its card loads it again.
+    /// What is ready for the show, so its page can be built with it.
+    func ready(showID: String, services: MediaServices) -> PreparedShow? {
+        guard let preparation,
+              preparation.suits(page: Self.page(showID: showID, seasonID: nil, services: services), services: services)
+        else { return nil }
+        return preparation.show
+    }
+
+    /// Hands out what was prepared for the show once: the next visit to its card loads it again.
     func take(showID: String, services: MediaServices) async -> PreparedShow? {
-        guard let preparation, preparation.page == Self.page(showID: showID, seasonID: nil, services: services),
-              preparation.changes == services.changeRevision, preparation.homeContent == services.homeContentRevision,
-              ContinuousClock.now - preparation.start < Self.maximumAge
-        else {
-            // The page opened before the preparation began, so it would only repeat the page's requests.
-            if preparation == nil {
-                task?.cancel()
-            }
+        guard let preparation else {
+            // The page opened before the preparation began, which would only repeat the page's requests.
+            task?.cancel()
             return nil
         }
+        guard preparation.suits(page: Self.page(showID: showID, seasonID: nil, services: services), services: services)
+        else { return nil }
         self.preparation = nil
         return await preparation.load.value
     }
 
     private func prepare(_ series: MediaItem, services: MediaServices) async -> PreparedShow? {
         let load = Task { try? await PreparedShow.load(series, services: services) }
-        preparation = Preparation(
-            page: Self.page(showID: series.id, seasonID: nil, services: services),
-            changes: services.changeRevision, homeContent: services.homeContentRevision, load: load,
+        let preparation = Preparation(
+            page: Self.page(showID: series.id, seasonID: nil, services: services), services: services, load: load,
         )
-        return await load.value
+        self.preparation = preparation
+        preparation.show = await load.value
+        return preparation.show
     }
 
     private func learnColors(
