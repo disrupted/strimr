@@ -376,28 +376,45 @@ final class MediaHeroTextView: UIView {
         applyEyebrow(content.eyebrow)
 
         let path = content.showsTitleLogo ? content.logoPath : nil
-        let key = path.map { "\(media.serverIdentifier)|\($0)" }
+        let key = path.map { Self.logoKey(for: media, path: $0) }
         guard key != logoKey else { return }
         logoKey = key
         logoTask?.cancel()
         logoTask = nil
         setLogo(key.flatMap { Self.logoCache[$0] })
         guard let key, let path, logoView.image == nil, let services else { return }
-        let size = LayoutMetrics.heroLogoMaxSize
         logoTask = Task { [weak self] in
-            // Requested at twice the displayed size for 4K screens.
-            guard let resource = try? await services.artwork.artwork(
-                      path: path, width: Int(size.width * 2), height: Int(size.height * 2),
-                  ), let image = await ArtworkResourceView.uiImage(for: resource),
+            guard let image = await Self.loadLogo(path: path, key: key, services: services),
                   let self, !Task.isCancelled, logoKey == key else { return }
-            if Self.logoCache.count >= Self.logoCacheLimit {
-                Self.logoCache.removeAll()
-            }
-            Self.logoCache[key] = image
             UIView.transition(with: titleBox, duration: 0.2, options: .transitionCrossDissolve) {
                 self.setLogo(image)
             }
         }
+    }
+
+    private static func logoKey(for media: MediaItem, path: String) -> String {
+        "\(media.serverIdentifier)|\(path)"
+    }
+
+    private static func loadLogo(path: String, key: String, services: MediaServices) async -> UIImage? {
+        let size = LayoutMetrics.heroLogoMaxSize
+        // Requested at twice the displayed size for 4K screens.
+        guard let resource = try? await services.artwork.artwork(
+            path: path, width: Int(size.width * 2), height: Int(size.height * 2),
+        ), let image = await ArtworkResourceView.uiImage(for: resource) else { return nil }
+        if logoCache.count >= logoCacheLimit {
+            logoCache.removeAll()
+        }
+        logoCache[key] = image
+        return image
+    }
+
+    /// So the hero shows the logo right away instead of the title first.
+    static func preloadLogo(for media: MediaItem, services: MediaServices) async {
+        guard let path = media.preferredLogoPath else { return }
+        let key = logoKey(for: media, path: path)
+        guard logoCache[key] == nil else { return }
+        _ = await loadLogo(path: path, key: key, services: services)
     }
 
     private func setLogo(_ image: UIImage?) {

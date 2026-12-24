@@ -51,7 +51,8 @@ final class ShowPreparer {
             try? await Task.sleep(for: Self.restDelay)
             guard !Task.isCancelled else { return }
             if item.type == .series {
-                guard let show = await prepare(item, services: services) else { return }
+                guard let show = await prepare(item, services: services), !Task.isCancelled else { return }
+                await Self.preloadArtwork(of: show, context: cards)
                 await Self.learn(
                     show.episodes, around: show.content.onDeck?.id, showID: showID, isDefaultSeason: true,
                     context: cards,
@@ -119,6 +120,37 @@ final class ShowPreparer {
         }
     }
 
+    private static func openingThumbnails(
+        of episodes: [MediaItem], around anchorID: String?, context: MediaCardCell.Context,
+    ) -> [String] {
+        let anchor = anchorID.flatMap { id in episodes.firstIndex { $0.id == id } } ?? 0
+        let start = max(0, min(anchor, episodes.count - shownEpisodes))
+        let level = context.settings?.interface.spoilerProtection ?? .off
+        return episodes.dropFirst(start).prefix(shownEpisodes).compactMap { episode in
+            episode.isSpoilerProtected(at: level)
+                ? episode.spoilerProtectedArtworkPath(at: level)
+                : episode.thumbPath ?? episode.parentThumbPath ?? episode.grandparentThumbPath
+        }
+    }
+
+    private static func preloadArtwork(of show: PreparedShow, context: MediaCardCell.Context) async {
+        guard let services = context.services else { return }
+        let media = show.content.media
+        let backdrop = HeroArtwork(
+            media: media, spoilerProtection: context.settings?.interface.spoilerProtection ?? .off,
+        )
+        let thumbnails = openingThumbnails(of: show.episodes, around: show.content.onDeck?.id, context: context)
+        await withTaskGroup { group in
+            group.addTask { await backdrop.preload(services: services) }
+            if context.settings?.interface.showsTitleLogo ?? true {
+                group.addTask { await MediaHeroTextView.preloadLogo(for: media, services: services) }
+            }
+            for path in thumbnails {
+                group.addTask { _ = await MediaCardCell.image(path: path, context: context) }
+            }
+        }
+    }
+
     /// Reads the thumbnails the page shows when it opens, in the size its cards use.
     @discardableResult
     static func learn(
@@ -130,14 +162,7 @@ final class ShowPreparer {
     ) async -> ArtworkFingerprint? {
         guard let services = context.services else { return nil }
         let store = FingerprintStore.shared
-        let anchor = anchorID.flatMap { id in episodes.firstIndex { $0.id == id } } ?? 0
-        let start = max(0, min(anchor, episodes.count - shownEpisodes))
-        let level = context.settings?.interface.spoilerProtection ?? .off
-        let paths = episodes.dropFirst(start).prefix(shownEpisodes).compactMap { episode in
-            episode.isSpoilerProtected(at: level)
-                ? episode.spoilerProtectedArtworkPath(at: level)
-                : episode.thumbPath ?? episode.parentThumbPath ?? episode.grandparentThumbPath
-        }
+        let paths = openingThumbnails(of: episodes, around: anchorID, context: context)
         let loads = paths.map { path in
             let key = FingerprintStore.key(server: services.identity, path: path)
             return (key, Task {

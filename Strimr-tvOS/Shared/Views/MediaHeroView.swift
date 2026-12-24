@@ -28,6 +28,11 @@ struct HeroArtwork: Equatable {
         registry?.services(for: owner, scoped: scoped)
     }
 
+    func preload(services: MediaServices) async {
+        guard let resource = await resource(services: services) else { return }
+        await ArtworkResourceView.preload(resource)
+    }
+
     func loadBackdrop(services: MediaServices?, page: ShowPageColors?) async -> HeroBackdrop {
         guard let path, let services, let resource = await resource(services: services) else {
             return HeroBackdrop(colors: MediaBackdropGradient.colors(for: owner))

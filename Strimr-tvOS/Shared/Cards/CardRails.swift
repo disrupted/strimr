@@ -1482,29 +1482,28 @@ private final class CardRailRowCell: UICollectionViewCell, UICollectionViewDeleg
     override func layoutSubviews() {
         super.layoutSubviews()
         cards.frame = contentView.bounds
-        guard let restore, cards.bounds.width > 0 else { return }
-        cards.layoutIfNeeded()
+        guard let restore, let content, cards.bounds.width > 0 else { return }
+        // Worked out before the first layout, which would build the cards at the start of the row for nothing.
+        let step = content.style.cardWidth + content.spacing
         var offset: CGFloat = 0
         switch restore {
         case let .offset(stored):
             offset = stored
         case let .item(item):
-            if let indexPath = dataSource.indexPath(for: item),
-               let frame = layout.layoutAttributesForItem(at: indexPath)?.frame
-            {
-                offset = frame.minX - (content?.leading ?? 0)
-            }
+            offset = content.items.firstIndex(of: item).map { CGFloat($0) * step } ?? 0
         case let .visible(item):
             offset = cards.contentOffset.x
-            if let indexPath = dataSource.indexPath(for: item),
-               let frame = layout.layoutAttributesForItem(at: indexPath)?.frame,
-               frame.minX < cards.bounds.minX || frame.maxX > cards.bounds.maxX
-            {
-                offset = frame.minX - (content?.leading ?? 0)
+            if let index = content.items.firstIndex(of: item) {
+                let start = CGFloat(index) * step
+                let left = content.leading + start
+                if left < cards.bounds.minX || left + content.style.cardWidth > cards.bounds.maxX {
+                    offset = start
+                }
             }
         }
-        let limit = max(0, layout.collectionViewContentSize.width - cards.bounds.width)
-        cards.contentOffset.x = min(max(0, offset), limit)
+        let width = content.leading + CGFloat(content.items.count) * step - content.spacing + content.trailing
+        cards.contentOffset.x = min(max(0, offset), max(0, width - cards.bounds.width))
+        cards.layoutIfNeeded()
         self.restore = nil
         if let section {
             delegate?.row(section, didScrollTo: cards.contentOffset.x)
