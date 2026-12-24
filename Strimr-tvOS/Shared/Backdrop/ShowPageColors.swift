@@ -29,7 +29,7 @@ final class ShowPageColors {
 
     func open(with background: ArtworkFingerprint, services: MediaServices) {
         guard self.background == nil else { return }
-        episodes = FingerprintStore.shared.episodes(ofPage: ShowColorPreparer.page(
+        episodes = FingerprintStore.shared.episodes(ofPage: ShowPreparer.page(
             showID: showID, seasonID: openedSeasonID, services: services,
         ))
         self.background = background
@@ -39,7 +39,7 @@ final class ShowPageColors {
     func update(from list: [MediaItem], around anchorID: String?, isPickedSeason: Bool, context: MediaCardCell.Context)
         async
     {
-        let found = await ShowColorPreparer.learn(
+        let found = await ShowPreparer.learn(
             list, around: anchorID, showID: showID,
             isDefaultSeason: !isPickedSeason && openedSeasonID == nil, context: context,
         )
@@ -51,105 +51,8 @@ final class ShowPageColors {
     }
 }
 
-/// Finds a show's colours while its card has focus, so its page opens with them.
-final class ShowColorPreparer {
-    static let shared = ShowColorPreparer()
-    private static let shownEpisodes = 4
-    /// Only a card the focus rests on is worth the requests.
-    private static let restDelay: Duration = .milliseconds(350)
-
-    private var task: Task<Void, Never>?
-
-    static func page(showID: String, seasonID: String?, services: MediaServices) -> String {
-        [services.identity.id, showID, seasonID].compactMap(\.self).joined(separator: "|")
-    }
-
-    func cardFocused(_ media: MediaDisplayItem?, context: MediaCardCell.Context?) {
-        task?.cancel()
-        guard let item = media?.playableItem, let showID = item.showID, let context, let services = context.services
-        else { return }
-        task = Task {
-            try? await Task.sleep(for: Self.restDelay)
-            guard !Task.isCancelled else { return }
-            let store = FingerprintStore.shared
-            await store.waitUntilLoaded()
-            let seasonID = item.type == .episode ? item.parentRatingKey : nil
-            let page = Self.page(showID: showID, seasonID: seasonID, services: services)
-            guard store.episodes(ofPage: page) == nil,
-                  let (episodes, anchorID) = try? await Self.episodes(for: item, showID: showID, services: services)
-            else { return }
-            await Self.learn(
-                episodes, around: anchorID, showID: showID, isDefaultSeason: seasonID == nil,
-                context: MediaCardCell.Context(
-                    style: Self.cardStyle, services: services, settings: context.settings, scale: context.scale,
-                ),
-            )
-        }
-    }
-
-    static let cardStyle = MediaCardCell.Style(shape: .episode, cardWidth: CardRailsController.episodeWidth)
-
-    private static func episodes(
-        for item: MediaItem, showID: String, services: MediaServices,
-    ) async throws -> ([MediaItem], String?) {
-        if item.type == .episode, let seasonID = item.parentRatingKey {
-            let season = try await services.detail.mediaItem(id: seasonID)
-            return try await (services.detail.episodes(for: season, seriesID: showID), item.id)
-        }
-        let series = item.type == .series ? item : try await services.detail.mediaItem(id: showID)
-        let content = try await services.detail.details(for: series)
-        let seasonID = MediaDetailViewModel.preferredSeasonID(
-            in: content.seasons, selected: nil, onDeck: content.onDeck, prefersOnDeckSeason: false,
-        )
-        guard let season = content.seasons.first(where: { $0.id == seasonID }) else { return ([], nil) }
-        return try await (services.detail.episodes(for: season, seriesID: showID), content.onDeck?.id)
-    }
-
-    /// Reads the thumbnails the page shows when it opens, in the size its cards use.
-    @discardableResult
-    static func learn(
-        _ episodes: [MediaItem],
-        around anchorID: String?,
-        showID: String,
-        isDefaultSeason: Bool,
-        context: MediaCardCell.Context,
-    ) async -> ArtworkFingerprint? {
-        guard let services = context.services else { return nil }
-        let store = FingerprintStore.shared
-        let anchor = anchorID.flatMap { id in episodes.firstIndex { $0.id == id } } ?? 0
-        let start = max(0, min(anchor, episodes.count - shownEpisodes))
-        let level = context.settings?.interface.spoilerProtection ?? .off
-        let paths = episodes.dropFirst(start).prefix(shownEpisodes).compactMap { episode in
-            episode.isSpoilerProtected(at: level)
-                ? episode.spoilerProtectedArtworkPath(at: level)
-                : episode.thumbPath ?? episode.parentThumbPath ?? episode.grandparentThumbPath
-        }
-        let loads = paths.map { path in
-            let key = FingerprintStore.key(server: services.identity, path: path)
-            return (key, Task {
-                await store.fingerprint(key) { await MediaCardCell.image(path: path, context: context) }
-            })
-        }
-        var found: [(key: String, fingerprint: ArtworkFingerprint)] = []
-        for (key, load) in loads {
-            guard let fingerprint = await load.value else { continue }
-            found.append((key, fingerprint))
-        }
-        guard !found.isEmpty else { return nil }
-        if found.count == paths.count {
-            let keys = found.map(\.key)
-            if let seasonID = episodes.first?.parentRatingKey {
-                store.setEpisodes(keys, ofPage: page(showID: showID, seasonID: seasonID, services: services))
-            }
-            if isDefaultSeason {
-                store.setEpisodes(keys, ofPage: page(showID: showID, seasonID: nil, services: services))
-            }
-        }
-        return ArtworkFingerprint(sum: found.map(\.fingerprint))
-    }
-}
-
-private extension MediaItem {
+extension MediaItem {
+    /// The show it belongs to, or itself; nil for anything else.
     var showID: String? {
         switch type {
         case .series: id

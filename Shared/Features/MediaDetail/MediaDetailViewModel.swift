@@ -22,6 +22,7 @@ final class MediaDetailViewModel {
     @ObservationIgnored private let watchlists: ExploreSourceRegistry?
     @ObservationIgnored private var watchlistTask: Task<Void, Never>?
     @ObservationIgnored private let onSelectCopy: ((MediaItem) -> Void)?
+    @ObservationIgnored private let takePreparedShow: (() async -> PreparedShow?)?
     @ObservationIgnored private var copiesTask: Task<Void, Never>?
     /// Copies of the title on the profile's servers, shown in the Version menu.
     private(set) var copies: [MediaCopy] = []
@@ -38,6 +39,8 @@ final class MediaDetailViewModel {
     private var fallbackPlaybackTarget: MediaDetailPlaybackTarget?
     var heroImageURL: URL?
     var isLoading = false
+    /// Whether the load got as far as the episode Play offers, which comes before its tracks and the rest.
+    private(set) var isNextEpisodeKnown = false
     /// Only until the details arrive: the rest of the load would keep an empty cast's placeholders on screen.
     var isLoadingCast = false
     var errorMessage: String?
@@ -121,6 +124,7 @@ final class MediaDetailViewModel {
         copyFinder: MediaCopyFinder? = nil,
         watchlists: ExploreSourceRegistry? = nil,
         onSelectCopy: ((MediaItem) -> Void)? = nil,
+        takePreparedShow: (() async -> PreparedShow?)? = nil,
     ) {
         self.media = media
         self.services = services
@@ -128,6 +132,7 @@ final class MediaDetailViewModel {
         self.copyFinder = copyFinder
         self.watchlists = watchlists
         self.onSelectCopy = onSelectCopy
+        self.takePreparedShow = takePreparedShow
         requestedEpisodeID = resolutionMode == .seriesRoot && media.type == .episode
             && media.metadataRatingKey != media.id ? media.id : nil
         _ = resolveArtwork()
@@ -1476,6 +1481,7 @@ final class MediaDetailViewModel {
 
     private func loadCommonDetails(preservingExistingContent: Bool) async {
         isLoading = true
+        isNextEpisodeKnown = false
         isLoadingCast = !preservingExistingContent
         errorMessage = nil
         if !preservingExistingContent {
@@ -1492,6 +1498,7 @@ final class MediaDetailViewModel {
         }
         defer {
             isLoading = false
+            isNextEpisodeKnown = true
             isLoadingCast = false
         }
 
@@ -1511,7 +1518,12 @@ final class MediaDetailViewModel {
                 ? media.mediaItem
                 : try await services.detail.mediaItem(id: detailTargetID)
             async let requestedEpisode = loadRequestedEpisode()
-            let content = try await services.detail.details(for: target)
+            let prepared = preservingExistingContent || media.type != .show ? nil : await takePreparedShow?()
+            let content = if let prepared {
+                prepared.content
+            } else {
+                try await services.detail.details(for: target)
+            }
             let onDeck = await Self.playbackEpisode(requested: requestedEpisode, onDeck: content.onDeck)
             guard !Task.isCancelled else { return }
             hasAppliedDetails = true
@@ -1543,9 +1555,13 @@ final class MediaDetailViewModel {
                 if selectedSeasonId != previousSeasonID {
                     episodes = []
                 }
-                if let selectedSeasonId {
+                if let prepared, prepared.seasonID == selectedSeasonId {
+                    dropSettledRatingOverrides(loaded: prepared.episodes)
+                    episodes = prepared.episodes
+                } else if let selectedSeasonId {
                     await fetchEpisodes(for: selectedSeasonId, preservingExistingContent: preservingExistingContent)
                 }
+                isNextEpisodeKnown = onDeckItem != nil
             case .season where resolutionMode == .selectedMedia:
                 selectedSeasonId = media.id
             case .movie, .episode, .season, .clip:

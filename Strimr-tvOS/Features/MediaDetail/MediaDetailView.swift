@@ -78,7 +78,7 @@ struct MediaDetailView: View {
             .task(id: EpisodePositionTrigger(
                 episodeIDs: viewModel.episodes.map(\.id),
                 primaryEpisodeID: viewModel.primaryActionItem?.id,
-                isLoading: viewModel.isLoading,
+                isNextEpisodeKnown: viewModel.isNextEpisodeKnown,
             )) {
                 await positionOnDeckEpisodeIfNeeded()
             }
@@ -479,7 +479,7 @@ struct MediaDetailView: View {
         await pageColors.update(
             from: viewModel.episodes, around: nextEpisodeID, isPickedSeason: hasUserSelectedSeason,
             context: MediaCardCell.Context(
-                style: ShowColorPreparer.cardStyle, services: mediaServices, settings: settingsManager,
+                style: ShowPreparer.cardStyle, services: mediaServices, settings: settingsManager,
                 scale: displayScale,
             ),
         )
@@ -488,15 +488,15 @@ struct MediaDetailView: View {
     private struct EpisodePositionTrigger: Equatable {
         let episodeIDs: [String]
         let primaryEpisodeID: String?
-        let isLoading: Bool
+        let isNextEpisodeKnown: Bool
     }
 
     @MainActor
     private func positionOnDeckEpisodeIfNeeded() async {
-        // Waits for the whole load, since the next episode is resolved after the episodes are shown. By then the user
-        // may already be browsing the episodes, and scrolling away from the focused card would yank the rail back.
-        guard !hasHandledInitialEpisodePosition, !hasUserSelectedSeason, !hasBrowsedEpisodes, !viewModel.isLoading,
-              !viewModel.episodes.isEmpty
+        // The next episode can be resolved after the episodes are shown. By then the user may already be browsing them,
+        // and scrolling away from the focused card would yank the rail back.
+        guard !hasHandledInitialEpisodePosition, !hasUserSelectedSeason, !hasBrowsedEpisodes,
+              viewModel.isNextEpisodeKnown, !viewModel.episodes.isEmpty
         else { return }
         hasHandledInitialEpisodePosition = true
 

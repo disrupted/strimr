@@ -346,6 +346,7 @@ struct MainTabView: View {
                     copyFinder: MediaCopyFinder(sessionManager: sessionManager),
                     watchlists: exploreRegistry,
                     onSelectCopy: { coordinator.showMediaDetail($0, resolutionMode: resolutionMode) },
+                    takePreparedShow: { await ShowPreparer.shared.take(showID: media.id, services: routeServices) },
                 ),
                 onPlay: { ratingKey, type in
                     Task {

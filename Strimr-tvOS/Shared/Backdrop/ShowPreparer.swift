@@ -1,0 +1,144 @@
+import UIKit
+
+/// Loads a show and finds its colours while its card has focus, so its page opens with both.
+final class ShowPreparer {
+    private struct Preparation {
+        let page: String
+        let changes: MediaChangeRevision
+        let homeContent: Int
+        let start = ContinuousClock.now
+        let load: Task<PreparedShow?, Never>
+    }
+
+    static let shared = ShowPreparer()
+    static let cardStyle = MediaCardCell.Style(shape: .episode, cardWidth: CardRailsController.episodeWidth)
+    private static let shownEpisodes = 4
+    /// Only a card the focus rests on is worth the requests.
+    private static let restDelay: Duration = .milliseconds(350)
+    private static let maximumAge: Duration = .seconds(90)
+
+    private var task: Task<Void, Never>?
+    private var preparation: Preparation?
+
+    static func page(showID: String, seasonID: String?, services: MediaServices) -> String {
+        [services.identity.id, showID, seasonID].compactMap(\.self).joined(separator: "|")
+    }
+
+    func cardFocused(_ media: MediaDisplayItem?, context: MediaCardCell.Context?) {
+        task?.cancel()
+        preparation?.load.cancel()
+        preparation = nil
+        guard let item = media?.playableItem, let showID = item.showID, let context, let services = context.services
+        else { return }
+        let cards = MediaCardCell.Context(
+            style: Self.cardStyle, services: services, settings: context.settings, scale: context.scale,
+        )
+        task = Task {
+            try? await Task.sleep(for: Self.restDelay)
+            guard !Task.isCancelled else { return }
+            if item.type == .series {
+                guard let show = await prepare(item, services: services) else { return }
+                await Self.learn(
+                    show.episodes, around: show.content.onDeck?.id, showID: showID, isDefaultSeason: true,
+                    context: cards,
+                )
+            } else {
+                await learnColors(from: item, showID: showID, services: services, context: cards)
+            }
+        }
+    }
+
+    /// What was prepared for the show, once: the next visit to its card loads it again.
+    func take(showID: String, services: MediaServices) async -> PreparedShow? {
+        guard let preparation, preparation.page == Self.page(showID: showID, seasonID: nil, services: services),
+              preparation.changes == services.changeRevision, preparation.homeContent == services.homeContentRevision,
+              ContinuousClock.now - preparation.start < Self.maximumAge
+        else {
+            // The page opened before the preparation began, so it would only repeat the page's requests.
+            if preparation == nil {
+                task?.cancel()
+            }
+            return nil
+        }
+        self.preparation = nil
+        return await preparation.load.value
+    }
+
+    private func prepare(_ series: MediaItem, services: MediaServices) async -> PreparedShow? {
+        let load = Task { try? await PreparedShow.load(series, services: services) }
+        preparation = Preparation(
+            page: Self.page(showID: series.id, seasonID: nil, services: services),
+            changes: services.changeRevision, homeContent: services.homeContentRevision, load: load,
+        )
+        return await load.value
+    }
+
+    private func learnColors(
+        from item: MediaItem, showID: String, services: MediaServices, context: MediaCardCell.Context,
+    ) async {
+        let store = FingerprintStore.shared
+        await store.waitUntilLoaded()
+        let seasonID = item.type == .episode ? item.parentRatingKey : nil
+        guard store.episodes(ofPage: Self.page(showID: showID, seasonID: seasonID, services: services)) == nil
+        else { return }
+        if let seasonID {
+            guard let season = try? await services.detail.mediaItem(id: seasonID),
+                  let episodes = try? await services.detail.episodes(for: season, seriesID: showID)
+            else { return }
+            await Self.learn(
+                episodes, around: item.id, showID: showID, isDefaultSeason: false, context: context,
+            )
+        } else {
+            guard let series = try? await services.detail.mediaItem(id: showID),
+                  let show = try? await PreparedShow.load(series, services: services)
+            else { return }
+            await Self.learn(
+                show.episodes, around: show.content.onDeck?.id, showID: showID, isDefaultSeason: true,
+                context: context,
+            )
+        }
+    }
+
+    /// Reads the thumbnails the page shows when it opens, in the size its cards use.
+    @discardableResult
+    static func learn(
+        _ episodes: [MediaItem],
+        around anchorID: String?,
+        showID: String,
+        isDefaultSeason: Bool,
+        context: MediaCardCell.Context,
+    ) async -> ArtworkFingerprint? {
+        guard let services = context.services else { return nil }
+        let store = FingerprintStore.shared
+        let anchor = anchorID.flatMap { id in episodes.firstIndex { $0.id == id } } ?? 0
+        let start = max(0, min(anchor, episodes.count - shownEpisodes))
+        let level = context.settings?.interface.spoilerProtection ?? .off
+        let paths = episodes.dropFirst(start).prefix(shownEpisodes).compactMap { episode in
+            episode.isSpoilerProtected(at: level)
+                ? episode.spoilerProtectedArtworkPath(at: level)
+                : episode.thumbPath ?? episode.parentThumbPath ?? episode.grandparentThumbPath
+        }
+        let loads = paths.map { path in
+            let key = FingerprintStore.key(server: services.identity, path: path)
+            return (key, Task {
+                await store.fingerprint(key) { await MediaCardCell.image(path: path, context: context) }
+            })
+        }
+        var found: [(key: String, fingerprint: ArtworkFingerprint)] = []
+        for (key, load) in loads {
+            guard let fingerprint = await load.value else { continue }
+            found.append((key, fingerprint))
+        }
+        guard !found.isEmpty else { return nil }
+        if found.count == paths.count {
+            let keys = found.map(\.key)
+            if let seasonID = episodes.first?.parentRatingKey {
+                store.setEpisodes(keys, ofPage: page(showID: showID, seasonID: seasonID, services: services))
+            }
+            if isDefaultSeason {
+                store.setEpisodes(keys, ofPage: page(showID: showID, seasonID: nil, services: services))
+            }
+        }
+        return ArtworkFingerprint(sum: found.map(\.fingerprint))
+    }
+}
