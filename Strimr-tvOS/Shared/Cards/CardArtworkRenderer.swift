@@ -33,7 +33,7 @@ nonisolated enum CardArtworkRenderer {
         let focused: UIImage
     }
 
-    /// tvOS enlarges a focused picture a little more than its card and cuts this share off each side.
+    /// tvOS enlarges a focused picture a little more than its card and cuts this share off its left and right.
     private static let focusCrop: CGFloat = 0.009
     private static let blurRadius: CGFloat = 10
     private static let rowFont = UIFont.systemFont(ofSize: 18, weight: .semibold)
@@ -100,9 +100,9 @@ nonisolated enum CardArtworkRenderer {
         return min(size.width - inset(size).width * 2, (status.labelSymbol == nil ? 0 : 15 + 8) + text)
     }
 
-    /// Room beside the row, which looks the same on every side of a focused card.
+    /// Room beside and below the row. The text's own line height leaves enough below for what tvOS cuts off.
     private static func inset(_ size: CGSize) -> CGSize {
-        CGSize(width: 16 + size.width * focusCrop, height: 16 + size.height * focusCrop)
+        CGSize(width: 16 + size.width * focusCrop, height: 16)
     }
 
     // MARK: Corner
