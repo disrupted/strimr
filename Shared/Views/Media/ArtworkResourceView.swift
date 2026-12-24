@@ -30,17 +30,15 @@ struct ArtworkResourceView: View {
 
     static func replaceCachedImage(for url: URL, with data: Data) async {
         guard let (image, cost) = await ArtworkDecoder.decode(data, pixelSize: nil) else { return }
-        RemoteArtworkImage.cache.setObject(
-            image, forKey: ArtworkCacheKey(source: url as NSURL, pixelSize: nil), cost: cost,
-        )
+        RemoteArtworkImage.cache.insert(image, for: ArtworkCacheKey(source: url as NSURL, pixelSize: nil), cost: cost)
     }
 
     static func isCached(_ resource: ArtworkResource) -> Bool {
         switch resource {
         case let .url(url):
-            RemoteArtworkImage.cache.object(forKey: ArtworkCacheKey(source: url as NSURL, pixelSize: nil)) != nil
+            RemoteArtworkImage.cache.image(for: ArtworkCacheKey(source: url as NSURL, pixelSize: nil)) != nil
         case let .data(data):
-            DataArtworkImage.cache.object(forKey: ArtworkCacheKey(source: data as NSData, pixelSize: nil)) != nil
+            DataArtworkImage.cache.image(for: ArtworkCacheKey(source: data as NSData, pixelSize: nil)) != nil
         }
     }
 
@@ -75,13 +73,38 @@ private extension Image {
     }
 }
 
+/// Full-screen backgrounds have a cache of their own: at 33 MB each, a grid full of cards would push them out.
+private final class ArtworkImageCache {
+    private static let megabyte = 1024 * 1024
+    private static let backgroundCost = 8 * megabyte
+
+    private let images = NSCache<ArtworkCacheKey, PlatformImage>()
+    private let backgrounds = NSCache<ArtworkCacheKey, PlatformImage>()
+
+    init() {
+        #if os(tvOS)
+            // The finished cards are kept on their own there.
+            images.totalCostLimit = 128 * Self.megabyte
+        #else
+            images.totalCostLimit = 256 * Self.megabyte
+        #endif
+        backgrounds.totalCostLimit = 160 * Self.megabyte
+    }
+
+    func image(for key: ArtworkCacheKey) -> PlatformImage? {
+        images.object(forKey: key) ?? backgrounds.object(forKey: key)
+    }
+
+    func insert(_ image: PlatformImage, for key: ArtworkCacheKey, cost: Int) {
+        let isBackground = cost > Self.backgroundCost
+        (isBackground ? images : backgrounds).removeObject(forKey: key)
+        (isBackground ? backgrounds : images).setObject(image, forKey: key, cost: cost)
+    }
+}
+
 private struct DataArtworkImage: View {
     /// `NSData` hashes only its first bytes and compares contents on collision, so lookups stay cheap.
-    fileprivate static let cache: NSCache<ArtworkCacheKey, PlatformImage> = {
-        let cache = NSCache<ArtworkCacheKey, PlatformImage>()
-        cache.totalCostLimit = 256 * 1024 * 1024
-        return cache
-    }()
+    fileprivate static let cache = ArtworkImageCache()
 
     let data: Data
     let contentMode: ContentMode
@@ -108,7 +131,7 @@ private struct DataArtworkImage: View {
         if let loaded, loaded.key == key {
             return loaded.image
         }
-        return Self.cache.object(forKey: key) ?? loaded.flatMap { $0.key.hasSameSource(as: key) ? $0.image : nil }
+        return Self.cache.image(for: key) ?? loaded.flatMap { $0.key.hasSameSource(as: key) ? $0.image : nil }
     }
 
     /// Always ends in a state change: an image found in the cache after a cancelled load would otherwise never
@@ -125,11 +148,11 @@ private struct DataArtworkImage: View {
 
     static func image(for data: Data, pixelSize: ArtworkPixelSize? = nil) async -> PlatformImage? {
         let key = ArtworkCacheKey(source: data as NSData, pixelSize: pixelSize)
-        if let cached = cache.object(forKey: key) {
+        if let cached = cache.image(for: key) {
             return cached
         }
         guard let (image, cost) = await ArtworkDecoder.decode(data, pixelSize: pixelSize) else { return nil }
-        cache.setObject(image, forKey: key, cost: cost)
+        cache.insert(image, for: key, cost: cost)
         return image
     }
 
@@ -145,11 +168,7 @@ private struct DataArtworkImage: View {
 /// Replaces `AsyncImage`, which stays stuck on `.failure` when its load is cancelled (view rebuilt or hidden
 /// mid-load, e.g. a hub refreshed behind the player) and never retries.
 private struct RemoteArtworkImage: View {
-    fileprivate static let cache: NSCache<ArtworkCacheKey, PlatformImage> = {
-        let cache = NSCache<ArtworkCacheKey, PlatformImage>()
-        cache.totalCostLimit = 256 * 1024 * 1024
-        return cache
-    }()
+    fileprivate static let cache = ArtworkImageCache()
 
     let url: URL
     let contentMode: ContentMode
@@ -176,7 +195,7 @@ private struct RemoteArtworkImage: View {
         if let loaded, loaded.key == key {
             return loaded.image
         }
-        return Self.cache.object(forKey: key) ?? loaded.flatMap { $0.key.hasSameSource(as: key) ? $0.image : nil }
+        return Self.cache.image(for: key) ?? loaded.flatMap { $0.key.hasSameSource(as: key) ? $0.image : nil }
     }
 
     /// Like `DataArtworkImage`, stores a cached image in the state so the view renders it.
@@ -191,7 +210,7 @@ private struct RemoteArtworkImage: View {
 
     static func image(for url: URL, pixelSize: ArtworkPixelSize? = nil) async throws -> PlatformImage {
         let key = ArtworkCacheKey(source: url as NSURL, pixelSize: pixelSize)
-        if let cached = cache.object(forKey: key) {
+        if let cached = cache.image(for: key) {
             return cached
         }
         let (data, response) = try await ArtworkSession.shared.data(from: url)
@@ -201,7 +220,7 @@ private struct RemoteArtworkImage: View {
         guard let (image, cost) = await ArtworkDecoder.decode(data, pixelSize: pixelSize) else {
             throw URLError(.cannotDecodeContentData)
         }
-        cache.setObject(image, forKey: key, cost: cost)
+        cache.insert(image, for: key, cost: cost)
         return image
     }
 
