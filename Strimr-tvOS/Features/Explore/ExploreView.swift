@@ -241,17 +241,9 @@ struct ExploreHeroBackgroundView: View {
     let item: ExploreItem
 
     var body: some View {
-        HeroBackdropView(key: item.id, load: loadBackdrop)
-    }
-
-    private func loadBackdrop() async -> HeroBackdrop {
-        guard let url = item.backdropURL ?? item.posterURL else { return HeroBackdrop() }
-        let resource = ArtworkResource.url(url)
-        await ArtworkResourceView.preload(resource)
-        guard let colors = try? await ImageCornerColorSampler.colors(from: resource), colors.count == 4 else {
-            return HeroBackdrop(resource: resource)
+        HeroBackdropView(key: item.id) {
+            await HeroBackdrop.load(url: item.backdropURL ?? item.posterURL)
         }
-        return HeroBackdrop(resource: resource, colors: colors)
     }
 }
 

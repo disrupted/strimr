@@ -109,6 +109,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     private var loadedKey: CardArtwork.Key?
     private var artworkImages: CardArtworkRenderer.Images?
     private(set) var media: MediaDisplayItem?
+    private var context: Context?
     var menu: (() -> UIMenu?)?
 
     override init(frame: CGRect) {
@@ -173,6 +174,10 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         coordinator.addCoordinatedAnimations { [self] in
             caption.setFocused(isFocused, lift: focusedLift)
         }
+        // Episode cards are on the page of their show already.
+        if isFocused, shape != .episode {
+            ShowColorPreparer.shared.cardFocused(media, context: self.context)
+        }
     }
 
     /// How far the bottom edge of the artwork moves down when the system lifts it.
@@ -206,6 +211,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     /// A nil `media` shows the placeholder of an item that is still loading.
     func configure(media: MediaDisplayItem?, context: Context, badge: String? = nil) {
         self.media = media
+        self.context = context
         let style = context.style
         setShape(style.shape)
 

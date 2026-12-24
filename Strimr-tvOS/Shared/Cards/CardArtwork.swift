@@ -139,6 +139,13 @@ enum CardArtworkLoader {
     }()
 
     private static var loads: [CardArtwork.Key: Load] = [:]
+    /// The last finished card per picture, in whatever size and with whatever badges.
+    private static var lastKeys: [String: CardArtwork.Key] = [:]
+
+    static func shownImage(address: String, server: ServerIdentity) -> UIImage? {
+        guard let key = lastKeys[address], key.server == server else { return nil }
+        return cached(key)?.resting
+    }
 
     static func cached(_ key: CardArtwork.Key) -> CardArtworkRenderer.Images? {
         cache.object(forKey: CacheKey(key))?.images
@@ -166,6 +173,9 @@ enum CardArtworkLoader {
             loads[artwork.key] = nil
             if !result.isMissing {
                 cache.setObject(CacheEntry(result.images), forKey: CacheKey(artwork.key), cost: result.images.cost)
+                if let address = artwork.key.address {
+                    lastKeys[address] = artwork.key
+                }
             }
             return result
         })

@@ -8,11 +8,13 @@ struct MediaDetailView: View {
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(SharePlayCoordinator.self) private var sharePlayCoordinator
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
     @Environment(MediaFocusModel.self) private var focusModel
     @Environment(\.mediaCardActions) private var mediaCardActions
     @Environment(ServerRegistry.self) private var registry
     @Environment(LibraryStore.self) private var libraryStore
     @State var viewModel: MediaDetailViewModel
+    @State private var pageColors: ShowPageColors?
     @State private var focusedMedia: MediaItem?
     @State private var contextualEpisodeID: String?
     @State private var hasHandledInitialEpisodePosition = false
@@ -43,6 +45,7 @@ struct MediaDetailView: View {
         onSelectPerson: @escaping (Person) -> Void = { _ in },
     ) {
         _viewModel = State(initialValue: viewModel)
+        _pageColors = State(initialValue: ShowPageColors(media: viewModel.media.mediaItem))
         self.onPlay = onPlay
         self.onPlayFromStart = onPlayFromStart
         self.onShuffle = onShuffle
@@ -55,7 +58,7 @@ struct MediaDetailView: View {
         @Bindable var bindableViewModel = viewModel
 
         ZStack(alignment: .topLeading) {
-            MediaHeroBackgroundView(media: bindableViewModel.media.mediaItem)
+            MediaHeroBackgroundView(media: bindableViewModel.media.mediaItem, page: pageColors)
 
             CardRails(
                 rails: rails,
@@ -84,6 +87,11 @@ struct MediaDetailView: View {
         .task {
             await bindableViewModel.loadDetailsIfNeeded()
         }
+        .task(id: PageColorsTrigger(
+            thumbnails: viewModel.episodes.compactMap(\.thumbPath), anchorID: nextEpisodeID,
+        )) {
+            await updatePageColors()
+        }
         .onChange(of: mediaServices.changeRevision) { seenRevision, _ in
             guard !bindableViewModel.wasDeleted else {
                 dismiss()
@@ -102,9 +110,10 @@ struct MediaDetailView: View {
                 await viewModel.refreshTrackSelectionAfterSubtitleAttachment()
             }
         }
-        .uiKitPresentation(item: $expandedSummaryMedia) { [seriesLogoPath] media, environment in
+        .uiKitPresentation(item: $expandedSummaryMedia) { [seriesLogoPath, pageColors] media, environment in
             DetailSummaryController(
-                media: media, logoPath: media.preferredLogoPath ?? seriesLogoPath, environment: environment,
+                media: media, logoPath: media.preferredLogoPath ?? seriesLogoPath, pageColors: pageColors,
+                environment: environment,
             )
         }
         .ratingPresentation($bindableViewModel.ratingEditor)
@@ -290,6 +299,7 @@ struct MediaDetailView: View {
             heroBadges: heroBadges,
             showsEpisodes: showsEpisodes,
             showsSeasons: viewModel.media.type == .show,
+            pageColors: pageColors,
             isActivatingSharePlay: sharePlayCoordinator.isActivating,
             environment: context.environment,
             cardMenu: context.menu,
@@ -453,6 +463,26 @@ struct MediaDetailView: View {
             fileInfoMedia = episode
         })
         return elements
+    }
+
+    private struct PageColorsTrigger: Equatable {
+        let thumbnails: [String]
+        let anchorID: String?
+    }
+
+    private var nextEpisodeID: String? {
+        viewModel.onDeckItem?.id ?? viewModel.primaryActionItem?.id
+    }
+
+    private func updatePageColors() async {
+        guard let pageColors, !viewModel.episodes.isEmpty else { return }
+        await pageColors.update(
+            from: viewModel.episodes, around: nextEpisodeID, isPickedSeason: hasUserSelectedSeason,
+            context: MediaCardCell.Context(
+                style: ShowColorPreparer.cardStyle, services: mediaServices, settings: settingsManager,
+                scale: displayScale,
+            ),
+        )
     }
 
     private struct EpisodePositionTrigger: Equatable {

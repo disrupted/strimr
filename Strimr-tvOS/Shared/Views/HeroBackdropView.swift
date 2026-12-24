@@ -1,8 +1,23 @@
 import SwiftUI
 
-struct HeroBackdrop {
+struct HeroBackdrop: Equatable {
     var resource: ArtworkResource?
     var colors: [Color] = []
+    /// How long new colours take when the picture stays.
+    var colorFade: TimeInterval = 0.7
+}
+
+extension HeroBackdrop {
+    /// A picture from outside the libraries, such as TMDB's.
+    static func load(url: URL?) async -> HeroBackdrop {
+        guard let url else { return HeroBackdrop() }
+        let resource = ArtworkResource.url(url)
+        await ArtworkResourceView.preload(resource)
+        let fingerprint = await FingerprintStore.shared.fingerprint(url.absoluteString) {
+            await ArtworkResourceView.uiImage(for: resource)
+        }
+        return HeroBackdrop(resource: resource, colors: fingerprint.map { BackdropPalette($0).colors } ?? [])
+    }
 }
 
 struct HeroBackdropView<Key: Equatable>: View {
@@ -12,6 +27,7 @@ struct HeroBackdropView<Key: Equatable>: View {
 
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var layers: [Layer] = []
+    @State private var shown: HeroBackdrop?
     @State private var nextLayerID = 0
     @State private var fullAspectRatio: CGFloat = 16 / 9
 
@@ -86,15 +102,20 @@ struct HeroBackdropView<Key: Equatable>: View {
 
         let backdrop = await load()
         guard !Task.isCancelled else { return }
+        let keepsPicture = !layers.isEmpty && backdrop.resource == shown?.resource
+        guard !keepsPicture || backdrop.colors != shown?.colors else { return }
+        // Nothing else on screen changes along with the colours alone, so they take longer.
+        let duration = keepsPicture ? backdrop.colorFade : fadeDuration
 
         let layer = await render(backdrop)
         guard !Task.isCancelled else { return }
         nextLayerID += 1
-        withAnimation(.easeInOut(duration: fadeDuration)) {
+        shown = backdrop
+        withAnimation(.easeInOut(duration: duration)) {
             layers.append(layer)
         }
 
-        try? await Task.sleep(for: .seconds(fadeDuration))
+        try? await Task.sleep(for: .seconds(duration))
         guard !Task.isCancelled else { return }
         layers.removeAll { $0.id != layer.id }
     }

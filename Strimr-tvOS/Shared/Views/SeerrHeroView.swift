@@ -6,32 +6,14 @@ struct SeerrHeroBackgroundView: View {
 
     var body: some View {
         // Keyed on the image: a page opened from another catalog starts from a placeholder without artwork.
-        HeroBackdropView(key: heroImageURL, load: loadBackdrop)
+        HeroBackdropView(key: heroImageURL) {
+            await HeroBackdrop.load(url: heroImageURL)
+        }
     }
 
     private var heroImageURL: URL? {
         TMDBImageService.backdropURL(path: media.backdropPath, width: 1400)
             ?? TMDBImageService.posterURL(path: media.posterPath, width: 780)
-    }
-
-    private var gradientImageURL: URL? {
-        TMDBImageService.backdropURL(path: media.backdropPath, width: 300)
-            ?? TMDBImageService.posterURL(path: media.posterPath, width: 300)
-    }
-
-    private func loadBackdrop() async -> HeroBackdrop {
-        let resource = heroImageURL.map(ArtworkResource.url)
-        if let resource {
-            await ArtworkResourceView.preload(resource)
-        }
-
-        guard let gradientImageURL,
-              let colors = try? await ImageCornerColorSampler.colors(from: .url(gradientImageURL)),
-              colors.count == 4
-        else {
-            return HeroBackdrop(resource: resource)
-        }
-        return HeroBackdrop(resource: resource, colors: colors)
     }
 }
 
@@ -106,13 +88,8 @@ private struct SeerrHeroDetailsView: View {
     @ViewBuilder
     private var ratingsLine: some View {
         if !ratings.isEmpty {
-            HStack(spacing: 16) {
-                ForEach(Array(ratings.enumerated()), id: \.offset) { _, rating in
-                    MediaRatingLabel(rating: rating)
-                }
-            }
-            .font(.facts)
-            .foregroundStyle(.textSecondary)
+            HeroRatings(ratings: ratings)
+                .fixedSize()
         }
     }
 }

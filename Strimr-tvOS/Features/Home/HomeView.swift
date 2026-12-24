@@ -250,7 +250,7 @@ private struct HomeBackdrop: View {
                 ?? hero.currentSlide?.media
             {
                 // Drifts slowly in then out from one page to the next, so a new page never snaps the zoom back.
-                MediaHeroBackgroundView(media: media)
+                MediaHeroBackgroundView(media: media, isBehindRows: showcased == nil)
                     .scaleEffect(showcased != nil && isZoomedIn && !reduceMotion ? 1.04 : 1, anchor: .topTrailing)
             }
         }

@@ -2,15 +2,14 @@ import SwiftUI
 import UIKit
 
 struct HeroArtwork: Equatable {
-    private static let colorCacheLimit = 64
-    private static var colorCache: [[String]: [Color]] = [:]
-
     var path: String?
+    /// The picture of the focused card, which colours the lower half next to the rows.
+    var cardPath: String?
     /// Finds the server of the artwork.
     var owner: MediaDisplayItem
 
     var key: String {
-        "\(owner.id)-\(path ?? "none")"
+        "\(owner.id)-\(path ?? "none")-\(cardPath ?? "none")"
     }
 
     init(path: String?, owner: MediaDisplayItem) {
@@ -29,40 +28,70 @@ struct HeroArtwork: Equatable {
         registry?.services(for: owner, scoped: scoped)
     }
 
-    func loadBackdrop(services: MediaServices?) async -> HeroBackdrop {
+    func loadBackdrop(services: MediaServices?, page: ShowPageColors?) async -> HeroBackdrop {
         guard let path, let services, let resource = await resource(services: services) else {
             return HeroBackdrop(colors: MediaBackdropGradient.colors(for: owner))
         }
         await ArtworkResourceView.preload(resource)
-        let backdrop = await HeroBackdrop(resource: resource, colors: colors(services: services))
+        if let page, page.background == nil, let background = await background(path: path, services: services) {
+            page.open(with: background, services: services)
+        }
+        var backdrop = HeroBackdrop(resource: resource)
+        if let page, let palette = page.palette {
+            backdrop.colors = palette.colors
+            backdrop.colorFade = page.fade
+        } else {
+            backdrop.colors = await colors(services: services)
+        }
         if case let .url(url) = resource {
             Task {
                 guard let data = await ArtworkSession.changedData(for: url) else { return }
                 await ArtworkResourceView.replaceCachedImage(for: url, with: data)
-                Self.colorCache[[services.identity.id, path]] = nil
+                FingerprintStore.shared.forget(FingerprintStore.key(server: services.identity, path: path))
             }
         }
         return backdrop
     }
 
     func cachedColors(services: MediaServices?) -> [Color]? {
-        guard let path, let services else { return nil }
-        return Self.colorCache[[services.identity.id, path]]
+        guard let path, let services,
+              let background = FingerprintStore.shared[FingerprintStore.key(server: services.identity, path: path)]
+        else { return nil }
+        guard let cardPath else { return BackdropPalette(background).colors }
+        return FingerprintStore.shared[FingerprintStore.key(server: services.identity, path: cardPath)].map {
+            BackdropPalette(background: background, card: $0).colors
+        }
     }
 
-    /// Sampled from the picture itself: Plex sends an episode the colours of its still, or of an older background.
+    /// Read from the pictures themselves: Plex sends an episode the colours of its still, or of an older background.
     func colors(services: MediaServices?) async -> [Color] {
         if let cached = cachedColors(services: services) {
             return cached
         }
-        guard let path, let services, let resource = await resource(services: services),
-              let colors = try? await ImageCornerColorSampler.colors(from: resource), colors.count == 4
+        guard let path, let services, let background = await background(path: path, services: services)
         else { return MediaBackdropGradient.colors(for: owner) }
-        if Self.colorCache.count >= Self.colorCacheLimit {
-            Self.colorCache.removeAll()
+        guard let cardPath, let card = await FingerprintStore.shared.fingerprint(
+            FingerprintStore.key(server: services.identity, path: cardPath),
+            of: { await cardPicture(path: cardPath, services: services) },
+        ) else { return BackdropPalette(background).colors }
+        return BackdropPalette(background: background, card: card).colors
+    }
+
+    private func background(path: String, services: MediaServices) async -> ArtworkFingerprint? {
+        await FingerprintStore.shared.fingerprint(FingerprintStore.key(server: services.identity, path: path)) {
+            guard let resource = await resource(services: services) else { return nil }
+            return await ArtworkResourceView.uiImage(for: resource)
         }
-        Self.colorCache[[services.identity.id, path]] = colors
-        return colors
+    }
+
+    /// The picture the focused card shows, or the same one in a small size while the card still loads.
+    private func cardPicture(path: String, services: MediaServices) async -> UIImage? {
+        if let shown = CardArtworkLoader.shownImage(address: path, server: services.identity) {
+            return shown
+        }
+        guard let resource = try? await services.artwork.artwork(path: path, width: 320, height: 320)
+        else { return nil }
+        return await ArtworkResourceView.uiImage(for: resource)
     }
 
     private func resource(services: MediaServices) async -> ArtworkResource? {
@@ -78,9 +107,14 @@ struct MediaHeroBackgroundView: View {
     private let media: MediaItem?
     private let fixedArtwork: HeroArtwork?
     private var scrollFade: HeaderScrollFade?
+    private var page: ShowPageColors?
+    private var isBehindRows = false
 
-    init(media: MediaItem) {
+    /// - Parameter isBehindRows: whether `media` is the focused card, which then shares its colours.
+    init(media: MediaItem, page: ShowPageColors? = nil, isBehindRows: Bool = false) {
         self.media = media
+        self.page = page
+        self.isBehindRows = isBehindRows
         fixedArtwork = nil
     }
 
@@ -92,16 +126,31 @@ struct MediaHeroBackgroundView: View {
 
     var body: some View {
         HeroBackdropView(
-            key: "\(artwork?.key ?? "none")-\(settingsManager.interface.spoilerProtection.rawValue)",
+            key: "\(key)-\(settingsManager.interface.spoilerProtection.rawValue)",
             artworkOpacity: scrollFade?.artworkOpacity ?? 1,
             load: loadBackdrop,
         )
     }
 
+    /// A show's page keeps its picture while its item changes from the opened episode to the loaded show.
+    private var key: String {
+        guard let page, let path = artwork?.path else { return artwork?.key ?? "none" }
+        return "\(FingerprintStore.stablePath(path))-\(page.changes)"
+    }
+
     private var artwork: HeroArtwork? {
-        fixedArtwork ?? media.map {
-            HeroArtwork(media: $0, spoilerProtection: settingsManager.interface.spoilerProtection)
+        fixedArtwork ?? media.map { media in
+            var artwork = HeroArtwork(media: media, spoilerProtection: settingsManager.interface.spoilerProtection)
+            if isBehindRows {
+                artwork.cardPath = Self.cardPath(for: media)
+            }
+            return artwork
         }
+    }
+
+    /// A film in progress shows its background on the card already.
+    private static func cardPath(for media: MediaItem) -> String? {
+        media.type == .movie && (media.viewOffset ?? 0) > 0 ? nil : media.thumbPath
     }
 
     static func artworkPath(for media: MediaItem, spoilerProtection: SpoilerProtectionLevel) -> String? {
@@ -118,7 +167,7 @@ struct MediaHeroBackgroundView: View {
     private func loadBackdrop() async -> HeroBackdrop {
         guard let artwork else { return HeroBackdrop() }
         let services = artwork.services(registry: registry, scoped: scopedServices)
-        async let backdrop = artwork.loadBackdrop(services: services)
+        async let backdrop = artwork.loadBackdrop(services: services, page: page)
         // Loaded alongside the backdrop so the hero shows the logo from its first frame instead of swapping it in.
         if let media, let services, settingsManager.interface.showsTitleLogo {
             await TitleLogoView.preload(media: media, services: services, maxSize: LayoutMetrics.heroLogoMaxSize)

@@ -5,7 +5,7 @@ struct HomeContent {
     let rows: [HomeRow]
 }
 
-enum ArtworkResource {
+enum ArtworkResource: Equatable {
     case url(URL)
     case data(Data)
 }

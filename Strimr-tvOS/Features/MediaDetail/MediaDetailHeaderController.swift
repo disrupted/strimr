@@ -7,6 +7,7 @@ struct MediaDetailHeaderModel {
     var heroBadges: [String]?
     var showsEpisodes: Bool
     var showsSeasons: Bool
+    var pageColors: ShowPageColors?
     var isActivatingSharePlay: Bool
     var environment: EnvironmentValues
     var cardMenu: MediaCardMenuController
@@ -71,6 +72,8 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
     private weak var focusBeforeLeavingPage: UIView?
     private var focusTarget: UIView?
     private let playColors = PlayButtonColorLoader()
+    private var shownPalette: BackdropPalette?
+    private var playColorFade: Task<Void, Never>?
 
     init(viewModel: MediaDetailViewModel) {
         self.viewModel = viewModel
@@ -220,6 +223,46 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
         }
     }
 
+    private func updatePlayColor(_ model: MediaDetailHeaderModel) {
+        let isRightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        guard let pageColors = model.pageColors else {
+            playColors.load(
+                for: viewModel.media.mediaItem, environment: model.environment, isRightToLeft: isRightToLeft,
+            ) { [weak self] in
+                self?.setNeedsUpdateProperties()
+            }
+            if let color = playColors.color {
+                playButton.configuration?.baseBackgroundColor = color
+            }
+            return
+        }
+        guard let palette = pageColors.palette, palette != shownPalette else { return }
+        let isFirst = shownPalette == nil
+        shownPalette = palette
+        let color = HeroButtonStyle.playColor(from: palette.colors.map { UIColor($0) }, isRightToLeft: isRightToLeft)
+        fadePlayButton(to: color, duration: isFirst ? 0 : pageColors.fade)
+    }
+
+    /// In steps of the colour alone: a transition of the whole button would drag a new title along.
+    private func fadePlayButton(to color: UIColor, duration: TimeInterval) {
+        playColorFade?.cancel()
+        guard duration > 0, let old = playButton.configuration?.baseBackgroundColor else {
+            playButton.configuration?.baseBackgroundColor = color
+            return
+        }
+        let steps = Int(duration * 20)
+        playColorFade = Task { [weak self] in
+            for step in 1 ... steps {
+                try? await Task.sleep(for: .seconds(duration / Double(steps)))
+                guard !Task.isCancelled else { return }
+                let share = CGFloat(step) / CGFloat(steps)
+                self?.playButton.configuration?.baseBackgroundColor = old.mixed(
+                    with: color, share: share * share * (3 - 2 * share),
+                )
+            }
+        }
+    }
+
     override func updateProperties() {
         super.updateProperties()
         guard let model else { return }
@@ -261,16 +304,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             shownPlayProgress = progress
             playButton.configuration?.image = Self.playImage(progress: progress)
         }
-        playColors.load(
-            for: viewModel.media.mediaItem,
-            environment: model.environment,
-            isRightToLeft: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
-        ) { [weak self] in
-            self?.setNeedsUpdateProperties()
-        }
-        if let color = playColors.color {
-            playButton.configuration?.baseBackgroundColor = color
-        }
+        updatePlayColor(model)
 
         playFromStartButton.isHidden = !viewModel.shouldShowPlayFromStartButton
 
@@ -516,5 +550,17 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
 private extension UIView {
     var enclosingCollectionView: UICollectionView? {
         sequence(first: self) { $0.superview }.lazy.compactMap { $0 as? UICollectionView }.first
+    }
+}
+
+private extension UIColor {
+    func mixed(with other: UIColor, share: CGFloat) -> UIColor {
+        var from: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0), to = from
+        getRed(&from.0, green: &from.1, blue: &from.2, alpha: &from.3)
+        other.getRed(&to.0, green: &to.1, blue: &to.2, alpha: &to.3)
+        return UIColor(
+            red: from.0 + (to.0 - from.0) * share, green: from.1 + (to.1 - from.1) * share,
+            blue: from.2 + (to.2 - from.2) * share, alpha: from.3 + (to.3 - from.3) * share,
+        )
     }
 }

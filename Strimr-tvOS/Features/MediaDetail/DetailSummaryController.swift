@@ -15,12 +15,18 @@ final class DetailSummaryController: UIViewController, DismissReporting {
     private let text = SummaryScrollView()
 
     /// - Parameter overVideo: shows the playing video, blurred, behind the text instead of the artwork.
-    convenience init(media: MediaItem, logoPath: String?, environment: EnvironmentValues, overVideo: Bool = false) {
+    convenience init(
+        media: MediaItem,
+        logoPath: String?,
+        pageColors: ShowPageColors? = nil,
+        environment: EnvironmentValues,
+        overVideo: Bool = false,
+    ) {
         let interface = environment[SettingsManager.self]?.interface
         self.init(
             summary: media.summary ?? "",
             backdrop: overVideo ? nil : UIHostingController(
-                rootView: MediaHeroBackgroundView(media: media).environment(\.self, environment),
+                rootView: MediaHeroBackgroundView(media: media, page: pageColors).environment(\.self, environment),
             ),
         ) { hero in
             hero.show(

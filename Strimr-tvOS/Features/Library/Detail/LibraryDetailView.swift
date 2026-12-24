@@ -404,7 +404,7 @@ private struct LibraryBackdrop: View {
 
     var body: some View {
         if let media = HomeHeroState.browsingMedia(among: rowMedia, focused: focusModel.focusedMedia) {
-            MediaHeroBackgroundView(media: media)
+            MediaHeroBackgroundView(media: media, isBehindRows: true)
                 .opacity(state.showsGrid ? 0 : 1)
         }
     }
