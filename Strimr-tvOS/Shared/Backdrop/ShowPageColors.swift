@@ -29,7 +29,7 @@ final class ShowPageColors {
 
     func open(with background: ArtworkFingerprint, services: MediaServices) {
         guard self.background == nil else { return }
-        episodes = FingerprintStore.shared.episodes(ofPage: ShowPreparer.page(
+        episodes = FingerprintStore.shared.episodes(ofPage: DetailPreparer.page(
             showID: showID, seasonID: openedSeasonID, services: services,
         ))
         self.background = background
@@ -39,7 +39,7 @@ final class ShowPageColors {
     func update(from list: [MediaItem], around anchorID: String?, isPickedSeason: Bool, context: MediaCardCell.Context)
         async
     {
-        let found = await ShowPreparer.learn(
+        let found = await DetailPreparer.learn(
             list, around: anchorID, showID: showID,
             isDefaultSeason: !isPickedSeason && openedSeasonID == nil, context: context,
         )

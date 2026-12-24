@@ -485,7 +485,7 @@ struct MediaDetailView: View {
         await pageColors.update(
             from: viewModel.episodes, around: nextEpisodeID, isPickedSeason: hasUserSelectedSeason,
             context: MediaCardCell.Context(
-                style: ShowPreparer.cardStyle, services: mediaServices, settings: settingsManager,
+                style: DetailPreparer.cardStyle, services: mediaServices, settings: settingsManager,
                 scale: displayScale,
             ),
         )

@@ -22,7 +22,7 @@ final class MediaDetailViewModel {
     @ObservationIgnored private let watchlists: ExploreSourceRegistry?
     @ObservationIgnored private var watchlistTask: Task<Void, Never>?
     @ObservationIgnored private let onSelectCopy: ((MediaItem) -> Void)?
-    @ObservationIgnored private let takePreparedShow: (() async -> PreparedShow?)?
+    @ObservationIgnored private let takePreparedDetails: (() async -> PreparedDetails?)?
     @ObservationIgnored private var copiesTask: Task<Void, Never>?
     /// Copies of the title on the profile's servers, shown in the Version menu.
     private(set) var copies: [MediaCopy] = []
@@ -103,7 +103,7 @@ final class MediaDetailViewModel {
     @ObservationIgnored private var hasLoadedDetails = false
     @ObservationIgnored private var hasAppliedDetails = false
     /// Set until the first load, which then keeps what the page opened with.
-    @ObservationIgnored private var isShowingPreparedShow = false
+    @ObservationIgnored private var isShowingPreparedDetails = false
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
     @ObservationIgnored private var extrasLoadedFor: MediaIdentity?
     @ObservationIgnored private var extrasNeedReload = false
@@ -126,8 +126,8 @@ final class MediaDetailViewModel {
         copyFinder: MediaCopyFinder? = nil,
         watchlists: ExploreSourceRegistry? = nil,
         onSelectCopy: ((MediaItem) -> Void)? = nil,
-        preparedShow: PreparedShow? = nil,
-        takePreparedShow: (() async -> PreparedShow?)? = nil,
+        preparedDetails: PreparedDetails? = nil,
+        takePreparedDetails: (() async -> PreparedDetails?)? = nil,
     ) {
         self.media = media
         self.services = services
@@ -135,13 +135,13 @@ final class MediaDetailViewModel {
         self.copyFinder = copyFinder
         self.watchlists = watchlists
         self.onSelectCopy = onSelectCopy
-        self.takePreparedShow = takePreparedShow
+        self.takePreparedDetails = takePreparedDetails
         requestedEpisodeID = resolutionMode == .seriesRoot && media.type == .episode
             && media.metadataRatingKey != media.id ? media.id : nil
-        if let preparedShow, media.type == .show {
-            isShowingPreparedShow = true
-            show(preparedShow.content, onDeck: preparedShow.content.onDeck, episodes: preparedShow.episodes)
-            selectedSeasonId = preparedShow.seasonID
+        if let preparedDetails, canOpenPrepared {
+            isShowingPreparedDetails = true
+            show(preparedDetails.content, onDeck: preparedDetails.content.onDeck, episodes: preparedDetails.episodes)
+            selectedSeasonId = preparedDetails.seasonID
             isNextEpisodeKnown = onDeckItem != nil
         }
         _ = resolveArtwork()
@@ -1488,6 +1488,11 @@ final class MediaDetailViewModel {
         )
     }
 
+    /// An episode or a season opens the page of its show, for which its card prepares nothing.
+    private var canOpenPrepared: Bool {
+        media.type == .show || media.type == .movie
+    }
+
     private func show(_ content: MediaDetailContent, onDeck: MediaItem?, episodes: [MediaItem]) {
         if let mapped = PlayableMediaItem(mediaItem: content.media) {
             media = mapped
@@ -1503,8 +1508,8 @@ final class MediaDetailViewModel {
     }
 
     private func loadCommonDetails(preservingExistingContent isRefresh: Bool) async {
-        let opensPrepared = isShowingPreparedShow
-        isShowingPreparedShow = false
+        let opensPrepared = isShowingPreparedDetails
+        isShowingPreparedDetails = false
         let preservingExistingContent = isRefresh || opensPrepared
         isLoading = true
         isNextEpisodeKnown = opensPrepared && onDeckItem != nil
@@ -1544,7 +1549,7 @@ final class MediaDetailViewModel {
                 ? media.mediaItem
                 : try await services.detail.mediaItem(id: detailTargetID)
             async let requestedEpisode = loadRequestedEpisode()
-            let prepared = isRefresh || media.type != .show ? nil : await takePreparedShow?()
+            let prepared = isRefresh || !canOpenPrepared ? nil : await takePreparedDetails?()
             let content = if let prepared {
                 prepared.content
             } else {

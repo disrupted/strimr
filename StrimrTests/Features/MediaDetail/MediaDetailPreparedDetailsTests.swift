@@ -2,7 +2,7 @@
 import Testing
 
 @MainActor
-struct MediaDetailPreparedShowTests {
+struct MediaDetailPreparedDetailsTests {
     private final class DetailService: FakeMediaService {
         var detailRequests = 0
         var episodeRequests = 0
@@ -41,11 +41,11 @@ struct MediaDetailPreparedShowTests {
 
     @Test func `a prepared show opens without asking the server for it`() async throws {
         let service = DetailService()
-        let prepared = PreparedShow(content: content, seasonID: "s1", episodes: [episode("e1"), episode("e2")])
+        let prepared = PreparedDetails(content: content, seasonID: "s1", episodes: [episode("e1"), episode("e2")])
         let viewModel = try MediaDetailViewModel(
             media: #require(PlayableMediaItem(mediaItem: series)),
             services: .fake(service, server: server),
-            takePreparedShow: { prepared },
+            takePreparedDetails: { prepared },
         )
 
         await viewModel.loadDetails()
@@ -59,12 +59,12 @@ struct MediaDetailPreparedShowTests {
 
     @Test func `a page built with a prepared show keeps its content while it loads the rest`() async throws {
         let service = DetailService()
-        let prepared = PreparedShow(content: content, seasonID: "s1", episodes: [episode("e1"), episode("e2")])
+        let prepared = PreparedDetails(content: content, seasonID: "s1", episodes: [episode("e1"), episode("e2")])
         let viewModel = try MediaDetailViewModel(
             media: #require(PlayableMediaItem(mediaItem: series)),
             services: .fake(service, server: server),
-            preparedShow: prepared,
-            takePreparedShow: { prepared },
+            preparedDetails: prepared,
+            takePreparedDetails: { prepared },
         )
 
         #expect(viewModel.episodes.map(\.id) == ["e1", "e2"])
@@ -78,6 +78,30 @@ struct MediaDetailPreparedShowTests {
         #expect(viewModel.selectedSeasonId == "s1")
     }
 
+    @Test func `a film opens with its cast and related titles`() async throws {
+        let service = DetailService()
+        let film = MediaItem.make(id: "film", server: server, type: .movie)
+        let prepared = PreparedDetails(content: MediaDetailContent(
+            media: film, parentSeries: nil, onDeck: nil, seasons: [], episodes: [],
+            cast: [CastMember(id: "actor", personID: nil, name: "Actor", character: nil, thumbPath: nil)],
+            relatedHubs: [],
+        ))
+        let viewModel = try MediaDetailViewModel(
+            media: #require(PlayableMediaItem(mediaItem: film)),
+            services: .fake(service, server: server),
+            preparedDetails: prepared,
+            takePreparedDetails: { prepared },
+        )
+
+        #expect(viewModel.cast.count == 1)
+
+        await viewModel.loadDetailsIfNeeded()
+
+        #expect(service.detailRequests == 0)
+        #expect(viewModel.cast.count == 1)
+        #expect(!viewModel.isLoadingCast)
+    }
+
     @Test func `a prepared show that got outdated is loaded again`() async throws {
         let service = DetailService()
         service.content = content
@@ -85,8 +109,8 @@ struct MediaDetailPreparedShowTests {
         let viewModel = try MediaDetailViewModel(
             media: #require(PlayableMediaItem(mediaItem: series)),
             services: .fake(service, server: server),
-            preparedShow: PreparedShow(content: content, seasonID: "s1", episodes: [episode("e1")]),
-            takePreparedShow: { nil },
+            preparedDetails: PreparedDetails(content: content, seasonID: "s1", episodes: [episode("e1")]),
+            takePreparedDetails: { nil },
         )
 
         await viewModel.loadDetailsIfNeeded()
@@ -102,7 +126,7 @@ struct MediaDetailPreparedShowTests {
         let viewModel = try MediaDetailViewModel(
             media: #require(PlayableMediaItem(mediaItem: series)),
             services: .fake(service, server: server),
-            takePreparedShow: { nil },
+            takePreparedDetails: { nil },
         )
 
         await viewModel.loadDetails()
@@ -116,11 +140,11 @@ struct MediaDetailPreparedShowTests {
         let service = DetailService()
         service.content = content
         service.listed = [episode("e1"), episode("e2"), episode("e3")]
-        let prepared = PreparedShow(content: content, seasonID: "s1", episodes: [episode("e1")])
+        let prepared = PreparedDetails(content: content, seasonID: "s1", episodes: [episode("e1")])
         let viewModel = try MediaDetailViewModel(
             media: #require(PlayableMediaItem(mediaItem: series)),
             services: .fake(service, server: server),
-            takePreparedShow: { prepared },
+            takePreparedDetails: { prepared },
         )
 
         await viewModel.loadDetails()

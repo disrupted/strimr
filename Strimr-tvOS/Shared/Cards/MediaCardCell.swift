@@ -176,7 +176,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         }
         // Episode cards are on the page of their show already.
         if isFocused, shape != .episode {
-            ShowPreparer.shared.cardFocused(media, context: self.context)
+            DetailPreparer.shared.cardFocused(media, context: self.context)
         }
     }
 

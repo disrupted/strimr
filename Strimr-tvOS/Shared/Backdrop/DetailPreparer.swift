@@ -1,17 +1,17 @@
 import UIKit
 
-/// Loads a show and finds its colours while its card has focus, so its page opens with both.
-final class ShowPreparer {
+/// Loads a film or show and its artwork while its card has focus, so its page opens with everything in place.
+final class DetailPreparer {
     private final class Preparation {
-        let load: Task<PreparedShow?, Never>
+        let load: Task<PreparedDetails?, Never>
         /// Set once the load is done.
-        var show: PreparedShow?
+        var details: PreparedDetails?
         private let page: String
         private let changes: MediaChangeRevision
         private let homeContent: Int
         private let start = ContinuousClock.now
 
-        init(page: String, services: MediaServices, load: Task<PreparedShow?, Never>) {
+        init(page: String, services: MediaServices, load: Task<PreparedDetails?, Never>) {
             self.page = page
             self.load = load
             changes = services.changeRevision
@@ -20,13 +20,15 @@ final class ShowPreparer {
 
         func suits(page: String, services: MediaServices) -> Bool {
             page == self.page && changes == services.changeRevision && homeContent == services.homeContentRevision
-                && ContinuousClock.now - start < ShowPreparer.maximumAge
+                && ContinuousClock.now - start < DetailPreparer.maximumAge
         }
     }
 
-    static let shared = ShowPreparer()
+    static let shared = DetailPreparer()
     static let cardStyle = MediaCardCell.Style(shape: .episode, cardWidth: CardRailsController.episodeWidth)
+    private static let castStyle = MediaCardCell.Style(shape: .round, cardWidth: LayoutMetrics.castCardWidth.rounded())
     private static let shownEpisodes = 4
+    private static let shownCast = 8
     /// Only a card the focus rests on is worth the requests.
     private static let restDelay: Duration = .milliseconds(350)
     private static let maximumAge: Duration = .seconds(90)
@@ -42,56 +44,58 @@ final class ShowPreparer {
         task?.cancel()
         preparation?.load.cancel()
         preparation = nil
-        guard let item = media?.playableItem, let showID = item.showID, let context, let services = context.services
-        else { return }
+        guard let item = media?.playableItem, let context, let services = context.services else { return }
         let cards = MediaCardCell.Context(
             style: Self.cardStyle, services: services, settings: context.settings, scale: context.scale,
         )
         task = Task {
             try? await Task.sleep(for: Self.restDelay)
             guard !Task.isCancelled else { return }
-            if item.type == .series {
-                guard let show = await prepare(item, services: services), !Task.isCancelled else { return }
-                await Self.preloadArtwork(of: show, context: cards)
+            switch item.type {
+            case .movie, .series:
+                guard let details = await prepare(item, services: services), !Task.isCancelled else { return }
+                await Self.preloadArtwork(of: details, context: cards)
+                guard let showID = item.showID else { return }
                 await Self.learn(
-                    show.episodes, around: show.content.onDeck?.id, showID: showID, isDefaultSeason: true,
+                    details.episodes, around: details.content.onDeck?.id, showID: showID, isDefaultSeason: true,
                     context: cards,
                 )
-            } else {
+            default:
+                guard let showID = item.showID else { return }
                 await learnColors(from: item, showID: showID, services: services, context: cards)
             }
         }
     }
 
-    /// What is ready for the show, so its page can be built with it.
-    func ready(showID: String, services: MediaServices) -> PreparedShow? {
+    /// What is ready for the film or show, so its page can be built with it.
+    func ready(mediaID: String, services: MediaServices) -> PreparedDetails? {
         guard let preparation,
-              preparation.suits(page: Self.page(showID: showID, seasonID: nil, services: services), services: services)
+              preparation.suits(page: Self.page(showID: mediaID, seasonID: nil, services: services), services: services)
         else { return nil }
-        return preparation.show
+        return preparation.details
     }
 
-    /// Hands out what was prepared for the show once: the next visit to its card loads it again.
-    func take(showID: String, services: MediaServices) async -> PreparedShow? {
+    /// Hands out what was prepared once: the next visit to the card loads it again.
+    func take(mediaID: String, services: MediaServices) async -> PreparedDetails? {
         guard let preparation else {
             // The page opened before the preparation began, which would only repeat the page's requests.
             task?.cancel()
             return nil
         }
-        guard preparation.suits(page: Self.page(showID: showID, seasonID: nil, services: services), services: services)
+        guard preparation.suits(page: Self.page(showID: mediaID, seasonID: nil, services: services), services: services)
         else { return nil }
         self.preparation = nil
         return await preparation.load.value
     }
 
-    private func prepare(_ series: MediaItem, services: MediaServices) async -> PreparedShow? {
-        let load = Task { try? await PreparedShow.load(series, services: services) }
+    private func prepare(_ media: MediaItem, services: MediaServices) async -> PreparedDetails? {
+        let load = Task { try? await PreparedDetails.load(media, services: services) }
         let preparation = Preparation(
-            page: Self.page(showID: series.id, seasonID: nil, services: services), services: services, load: load,
+            page: Self.page(showID: media.id, seasonID: nil, services: services), services: services, load: load,
         )
         self.preparation = preparation
-        preparation.show = await load.value
-        return preparation.show
+        preparation.details = await load.value
+        return preparation.details
     }
 
     private func learnColors(
@@ -111,7 +115,7 @@ final class ShowPreparer {
             )
         } else {
             guard let series = try? await services.detail.mediaItem(id: showID),
-                  let show = try? await PreparedShow.load(series, services: services)
+                  let show = try? await PreparedDetails.load(series, services: services)
             else { return }
             await Self.learn(
                 show.episodes, around: show.content.onDeck?.id, showID: showID, isDefaultSeason: true,
@@ -133,13 +137,13 @@ final class ShowPreparer {
         }
     }
 
-    private static func preloadArtwork(of show: PreparedShow, context: MediaCardCell.Context) async {
+    private static func preloadArtwork(of details: PreparedDetails, context: MediaCardCell.Context) async {
         guard let services = context.services else { return }
-        let media = show.content.media
+        let media = details.content.media
         let backdrop = HeroArtwork(
             media: media, spoilerProtection: context.settings?.interface.spoilerProtection ?? .off,
         )
-        let thumbnails = openingThumbnails(of: show.episodes, around: show.content.onDeck?.id, context: context)
+        let thumbnails = openingThumbnails(of: details.episodes, around: details.content.onDeck?.id, context: context)
         await withTaskGroup { group in
             group.addTask { await backdrop.preload(services: services) }
             if context.settings?.interface.showsTitleLogo ?? true {
@@ -147,6 +151,14 @@ final class ShowPreparer {
             }
             for path in thumbnails {
                 group.addTask { _ = await MediaCardCell.image(path: path, context: context) }
+            }
+            if media.type == .movie {
+                let context = MediaCardCell.Context(
+                    style: castStyle, services: services, settings: context.settings, scale: context.scale,
+                )
+                for path in details.content.cast.prefix(shownCast).compactMap(\.thumbPath) {
+                    group.addTask { _ = await MediaCardCell.image(path: path, context: context) }
+                }
             }
         }
     }
