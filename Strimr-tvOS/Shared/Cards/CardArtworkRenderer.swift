@@ -1,4 +1,5 @@
 import CoreImage
+import CoreImage.CIFilterBuiltins
 import UIKit
 
 /// Watch status drawn into the artwork bitmap, so it moves exactly with the system focus lift and tilt.
@@ -32,17 +33,46 @@ nonisolated enum CardArtworkRenderer {
         let focused: UIImage
     }
 
-    private static let inset: CGFloat = 16
+    /// tvOS enlarges a focused picture a little more than its card and cuts this share off each side.
+    private static let focusCrop: CGFloat = 0.009
+    private static let blurRadius: CGFloat = 10
     private static let rowFont = UIFont.systemFont(ofSize: 18, weight: .semibold)
     private static let countFont = UIFont.systemFont(ofSize: 18, weight: .bold)
     private static let blurContext = CIContext(options: [.cacheIntermediates: false])
 
     static func images(_ image: UIImage, size: CGSize, scale: CGFloat, status: CardArtworkStatus) -> Images {
-        let blurred = frosts(status) ? blurred(image) : nil
-        let resting = render(image, blurred: blurred, size: size, scale: scale, status: status, focused: false)
-        guard status.showsRow else { return Images(resting: resting, focused: resting) }
-        let focused = render(image, blurred: blurred, size: size, scale: scale, status: status, focused: true)
-        return Images(resting: resting, focused: focused)
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = scale * ArtworkPixelSize.focusScale
+        format.opaque = true
+        format.preferredRange = .standard
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let base = renderer.image { context in
+            let fill = max(size.width / image.size.width, size.height / image.size.height)
+            let drawn = CGSize(width: image.size.width * fill, height: image.size.height * fill)
+            image.draw(in: CGRect(
+                x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
+                width: drawn.width, height: drawn.height,
+            ))
+            if status.showsRow {
+                softenCorner(beside: rowWidth(status: status, size: size), size: size, context: context)
+            }
+            if let count = status.unwatchedCount {
+                drawCount(count, size: size)
+            } else if status.watched, status.progress == nil {
+                drawWatched(size: size)
+            }
+            if status.hidesSpoiler {
+                drawSpoilerMark()
+            }
+        }
+        guard status.showsRow else { return Images(resting: base, focused: base) }
+        func withRow(focused: Bool) -> UIImage {
+            renderer.image { context in
+                base.draw(at: .zero)
+                drawRow(status: status, size: size, focused: focused, context: context.cgContext)
+            }
+        }
+        return Images(resting: withRow(focused: false), focused: withRow(focused: true))
     }
 
     /// The focus effect follows the transparent corners, so a round photo is drawn round rather than masked.
@@ -60,57 +90,6 @@ nonisolated enum CardArtworkRenderer {
         }
     }
 
-    /// A lone checkmark needs no frost, and blurring a logo behind it only smears the logo.
-    private static func frosts(_ status: CardArtworkStatus) -> Bool {
-        status.progress != nil || status.label != nil
-    }
-
-    private static func render(
-        _ image: UIImage,
-        blurred: UIImage?,
-        size: CGSize,
-        scale: CGFloat,
-        status: CardArtworkStatus,
-        focused: Bool,
-    ) -> UIImage {
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.scale = scale * ArtworkPixelSize.focusScale
-        format.opaque = true
-        format.preferredRange = .standard
-        return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let cg = context.cgContext
-            let fill = max(size.width / image.size.width, size.height / image.size.height)
-            let drawn = CGSize(width: image.size.width * fill, height: image.size.height * fill)
-            let artRect = CGRect(
-                x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
-                width: drawn.width, height: drawn.height,
-            )
-            image.draw(in: artRect)
-            if status.showsRow {
-                let spot = spotEllipse(rowWidth: rowWidth(status: status, size: size), size: size)
-                if let blurred {
-                    cg.beginTransparencyLayer(auxiliaryInfo: nil)
-                    blurred.draw(in: artRect)
-                    cg.setBlendMode(.destinationIn)
-                    drawSpot(spot, color: .black, alphas: [1, 1, 0.75, 0.3, 0], context: cg)
-                    cg.setBlendMode(.normal)
-                    cg.endTransparencyLayer()
-                }
-                let tint = sampledTint(image, artRect: artRect, size: size, region: spot)
-                drawSpot(spot, color: tint, alphas: [0.55, 0.48, 0.28, 0.08, 0], context: cg)
-                drawRow(status: status, size: size, focused: focused, context: cg)
-            }
-            if let count = status.unwatchedCount {
-                drawCount(count, size: size)
-            } else if status.watched, status.progress == nil {
-                drawWatched(size: size)
-            }
-            if status.hidesSpoiler {
-                drawSpoilerMark()
-            }
-        }
-    }
-
     private static func rowWidth(status: CardArtworkStatus, size: CGSize) -> CGFloat {
         let attributes: [NSAttributedString.Key: Any] = [.font: rowFont]
         if status.progress != nil {
@@ -118,80 +97,132 @@ nonisolated enum CardArtworkRenderer {
             return 40 + text
         }
         let text = ((status.label ?? "") as NSString).size(withAttributes: attributes).width
-        return min(size.width - inset * 2, (status.labelSymbol == nil ? 0 : 15 + 8) + text)
+        return min(size.width - inset(size).width * 2, (status.labelSymbol == nil ? 0 : 15 + 8) + text)
     }
 
-    private static func spotEllipse(rowWidth: CGFloat, size: CGSize) -> CGRect {
-        let center = CGPoint(x: inset + rowWidth * 0.4, y: size.height - inset - rowFont.lineHeight / 2 + 6)
-        let radiusX = rowWidth * 0.6 + inset + 22
-        let radiusY = rowFont.lineHeight / 2 + inset + 10
-        return CGRect(x: center.x - radiusX, y: center.y - radiusY, width: radiusX * 2, height: radiusY * 2)
+    /// Room beside the row, which looks the same on every side of a focused card.
+    private static func inset(_ size: CGSize) -> CGSize {
+        CGSize(width: 16 + size.width * focusCrop, height: 16 + size.height * focusCrop)
     }
 
-    private static func drawSpot(_ ellipse: CGRect, color: UIColor, alphas: [CGFloat], context: CGContext) {
+    // MARK: Corner
+
+    /// Blurs and tints the picture out of the bottom left corner, so the row is readable on any artwork.
+    private static func softenCorner(beside rowWidth: CGFloat, size: CGSize, context: UIGraphicsImageRendererContext) {
+        let inset = inset(size)
+        let reach = CGSize(
+            width: min(inset.width + rowWidth + 64, size.width * 1.1), height: inset.height + rowFont.lineHeight + 46,
+        )
+        guard let sharp = context.currentImage.cgImage else { return }
+        let scale = CGFloat(sharp.width) / size.width
+        let area = CGRect(
+            x: 0,
+            y: size.height - reach.height,
+            width: min(reach.width, size.width),
+            height: reach.height,
+        )
+        if let blurred = blurred(sharp, area: area, reach: reach, scale: scale) {
+            UIImage(cgImage: blurred).draw(in: area)
+        }
+        let row = CGRect(
+            x: 0, y: size.height - inset.height - rowFont.lineHeight,
+            width: min(inset.width + rowWidth, size.width), height: inset.height + rowFont.lineHeight,
+        )
+        let average = averageColor(of: sharp, in: row, scale: scale)
+        let tint = UIColor(
+            hue: average.hue, saturation: min(average.saturation * 1.1, 0.7),
+            brightness: min(average.brightness * 0.35, 0.16), alpha: 1,
+        )
+        // Dark artwork carries white text on its own, bright artwork needs all of the tint.
+        let strength = 0.22 + 0.46 * smooth((average.brightness - 0.15) / 0.5)
+        drawCorner(
+            color: tint,
+            strength: strength,
+            at: CGPoint(x: 0, y: size.height),
+            reach: reach,
+            context: context.cgContext,
+        )
+    }
+
+    private static func smooth(_ value: CGFloat) -> CGFloat {
+        let value = min(1, max(0, value))
+        return value * value * (3 - 2 * value)
+    }
+
+    /// Full strength around the row, then a soft fall to nothing at `reach`.
+    private static func drawCorner(
+        color: UIColor, strength: CGFloat, at corner: CGPoint, reach: CGSize, context: CGContext,
+    ) {
+        let locations = stride(from: CGFloat(0), through: 1, by: 0.1).map(\.self)
+        let colors = locations.map { color.withAlphaComponent(strength * (1 - smooth(($0 - 0.3) / 0.7))).cgColor }
         guard let gradient = CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: alphas.map { color.withAlphaComponent($0).cgColor } as CFArray,
-            locations: [0, 0.4, 0.7, 0.88, 1],
+            colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: locations,
         ) else { return }
-        let radius = ellipse.height / 2
         context.saveGState()
-        context.translateBy(x: ellipse.midX, y: ellipse.midY)
-        context.scaleBy(x: ellipse.width / ellipse.height, y: 1)
+        context.translateBy(x: corner.x, y: corner.y)
+        context.scaleBy(x: reach.width / reach.height, y: 1)
         context.drawRadialGradient(
-            gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: radius,
-            options: .drawsAfterEndLocation,
+            gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: reach.height, options: [],
         )
         context.restoreGState()
     }
 
-    /// The artwork's own colour under the row, darkened, so the spot reads as part of the poster.
-    private static func sampledTint(_ image: UIImage, artRect: CGRect, size: CGSize, region: CGRect) -> UIColor {
-        let region = region.intersection(CGRect(origin: .zero, size: size))
-        guard let cgImage = image.cgImage, !region.isEmpty else { return .black }
-        let side = 8
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        let average: (CGFloat, CGFloat, CGFloat)? = pixels.withUnsafeMutableBytes { buffer in
-            guard let context = CGContext(
-                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue,
-            ) else { return nil }
-            context.interpolationQuality = .medium
-            let sx = CGFloat(side) / region.width
-            let sy = CGFloat(side) / region.height
-            context.draw(cgImage, in: CGRect(
-                x: (artRect.minX - region.minX) * sx,
-                y: (region.maxY - artRect.maxY) * sy,
-                width: artRect.width * sx, height: artRect.height * sy,
-            ))
-            var sum: (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
-            for index in stride(from: 0, to: buffer.count, by: 4) {
-                sum.0 += CGFloat(buffer[index])
-                sum.1 += CGFloat(buffer[index + 1])
-                sum.2 += CGFloat(buffer[index + 2])
-            }
-            let count = CGFloat(side * side) * 255
-            return (sum.0 / count, sum.1 / count, sum.2 / count)
+    /// The blur itself gets weaker with the distance, as fading a blurred picture over the sharp one shows both.
+    private static func blurred(_ image: CGImage, area: CGRect, reach: CGSize, scale: CGFloat) -> CGImage? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        format.preferredRange = .standard
+        let mask = UIGraphicsImageRenderer(size: area.size, format: format).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: area.size))
+            drawCorner(
+                color: .white, strength: 1, at: CGPoint(x: 0, y: area.height), reach: reach,
+                context: context.cgContext,
+            )
         }
-        guard let average else { return .black }
-        var hue: CGFloat = 0
-        var saturation: CGFloat = 0
-        var brightness: CGFloat = 0
-        UIColor(red: average.0, green: average.1, blue: average.2, alpha: 1)
-            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
-        return UIColor(
-            hue: hue,
-            saturation: min(saturation * 1.1, 0.7),
-            brightness: min(brightness * 0.35, 0.16),
-            alpha: 1,
+        let pixels = CGRect(
+            x: 0, y: CGFloat(image.height) - (area.height * scale).rounded(), width: (area.width * scale).rounded(),
+            height: (area.height * scale).rounded(),
         )
+        guard let corner = image.cropping(to: pixels), let mask = mask.cgImage else { return nil }
+        let source = CIImage(cgImage: corner)
+        let filter = CIFilter.maskedVariableBlur()
+        filter.inputImage = source.clampedToExtent()
+        filter.mask = CIImage(cgImage: mask).clampedToExtent()
+        filter.radius = Float(blurRadius * scale)
+        return filter.outputImage.flatMap {
+            blurContext.createCGImage($0, from: source.extent, format: .RGBA8, colorSpace: corner.colorSpace)
+        }
     }
+
+    private static func averageColor(
+        of image: CGImage, in area: CGRect, scale: CGFloat,
+    ) -> (hue: CGFloat, saturation: CGFloat, brightness: CGFloat) {
+        let pixels = CGRect(
+            x: area.minX * scale, y: area.minY * scale, width: area.width * scale, height: area.height * scale,
+        )
+        var bytes = [UInt8](repeating: 0, count: 4)
+        guard let corner = image.cropping(to: pixels), let context = CGContext(
+            data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue,
+        ) else { return (0, 0, 0) }
+        context.interpolationQuality = .medium
+        context.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
+        UIColor(
+            red: CGFloat(bytes[0]) / 255, green: CGFloat(bytes[1]) / 255, blue: CGFloat(bytes[2]) / 255, alpha: 1,
+        ).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
+        return (hue, saturation, brightness)
+    }
+
+    // MARK: Row
 
     private static func drawRow(status: CardArtworkStatus, size: CGSize, focused: Bool, context: CGContext) {
         let color = UIColor.white.withAlphaComponent(focused ? 1 : 0.75)
-        let midY = size.height - inset - rowFont.lineHeight / 2
-        var x = inset
+        let inset = inset(size)
+        let midY = size.height - inset.height - rowFont.lineHeight / 2
+        var x = inset.width
         if let progress = status.progress {
             let track = CGRect(x: x, y: midY - 3, width: 40, height: 6)
             let shape = UIBezierPath(roundedRect: track, cornerRadius: 3)
@@ -213,7 +244,7 @@ nonisolated enum CardArtworkRenderer {
                 symbol.draw(at: CGPoint(x: x, y: midY - symbol.size.height / 2))
                 x += symbol.size.width + 8
             }
-            drawText(label, x: x, midY: midY, color: color, maxX: size.width - inset)
+            drawText(label, x: x, midY: midY, color: color, maxX: size.width - inset.width)
         }
     }
 
@@ -279,12 +310,5 @@ nonisolated enum CardArtworkRenderer {
             withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold),
         )?
             .withTintColor(color, renderingMode: .alwaysOriginal)
-    }
-
-    private static func blurred(_ image: UIImage) -> UIImage? {
-        guard let cgImage = image.cgImage else { return nil }
-        let small = CIImage(cgImage: cgImage).transformed(by: CGAffineTransform(scaleX: 0.25, y: 0.25))
-        let output = small.clampedToExtent().applyingGaussianBlur(sigma: 6).cropped(to: small.extent)
-        return blurContext.createCGImage(output, from: small.extent).map { UIImage(cgImage: $0) }
     }
 }
