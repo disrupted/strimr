@@ -123,7 +123,7 @@ final class MediaHeroTextView: UIView {
         factsLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         factsRow.spacing = 14
-        ratingsRow.spacing = 16
+        ratingsRow.spacing = HeroRatingView.spacing
         metaRow.spacing = 24
         for row in [factsRow, ratingsRow, metaRow] {
             row.alignment = .center
@@ -266,7 +266,7 @@ final class MediaHeroTextView: UIView {
         factsRow.isHidden = factsRow.arrangedSubviews.isEmpty
         ratingsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for rating in catalog.ratings {
-            ratingsRow.addArrangedSubview(Self.ratingView(rating))
+            ratingsRow.addArrangedSubview(HeroRatingView(rating))
         }
         if let status = catalog.status {
             ratingsRow.addArrangedSubview(StatusBadgeView(status))
@@ -436,7 +436,7 @@ final class MediaHeroTextView: UIView {
 
         ratingsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for rating in media.ratings {
-            ratingsRow.addArrangedSubview(Self.ratingView(rating))
+            ratingsRow.addArrangedSubview(HeroRatingView(rating))
         }
         if let userRating = content.userRating {
             ratingsRow.addArrangedSubview(Self.userRatingView(userRating))
@@ -445,36 +445,6 @@ final class MediaHeroTextView: UIView {
 
         metaMinHeight.isActive = content.reservesLines
         metaRow.isHidden = factsRow.isHidden && ratingsRow.isHidden && !content.reservesLines
-    }
-
-    private static func ratingView(_ rating: MediaRating) -> UIView {
-        let iconHeight: CGFloat = 18
-        let icon = UIImageView()
-        switch rating.icon {
-        case let .asset(name):
-            let image = UIImage(named: name)
-            icon.image = image
-            icon.contentMode = .scaleAspectFit
-            let ratio = image.map { $0.size.width / max($0.size.height, 1) } ?? 1
-            icon.heightAnchor.constraint(equalToConstant: iconHeight).isActive = true
-            icon.widthAnchor.constraint(equalToConstant: iconHeight * ratio).isActive = true
-        case let .system(name):
-            icon.image = UIImage(
-                systemName: name,
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: iconHeight),
-            )
-            icon.tintColor = .systemYellow
-        }
-        let label = UILabel()
-        label.font = .systemFont(ofSize: 24, weight: .medium)
-        label.textColor = textSecondary
-        label.text = rating.formattedValue
-        let row = UIStackView(arrangedSubviews: [icon, label])
-        row.spacing = 6
-        row.alignment = .center
-        row.isAccessibilityElement = true
-        row.accessibilityLabel = rating.accessibilityLabel
-        return row
     }
 
     private static func userRatingView(_ rating: UserRating) -> UIView {
