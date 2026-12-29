@@ -537,12 +537,14 @@ private final class LibraryTileCell: UICollectionViewCell {
         // Tiles start at different times so they never all change together.
         try? await Task.sleep(for: .milliseconds(Int.random(in: 0 ... 4000)))
         while !Task.isCancelled {
-            try? await Task.sleep(for: Self.rotationInterval)
-            guard !Task.isCancelled, !isFocused, !artworks.isEmpty else { continue }
             let next = (artworkIndex + 1) % artworks.count
-            guard let image = await image(for: artworks[next]), !Task.isCancelled else { continue }
+            let image = await image(for: artworks[next])
+            try? await Task.sleep(for: Self.rotationInterval)
+            guard !Task.isCancelled, !isFocused else { continue }
             artworkIndex = next
-            show(image, animated: true)
+            if let image {
+                show(image, animated: true)
+            }
         }
     }
 
