@@ -188,7 +188,7 @@ private final class LiveTVWhatsOnHeroView: UIView {
     }
 
     let watchButton = UIButton(configuration: HeroButtonStyle.play)
-    let detailsButton = UIButton(configuration: HeroButtonStyle.muted(symbol: "info.circle"))
+    let detailsButton = UIButton(configuration: HeroButtonStyle.muted())
     private let backdrop = UIImageView()
     private let backdropMask = CAGradientLayer()
     private let eyebrow = UILabel()

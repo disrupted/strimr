@@ -37,7 +37,7 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
     private let showcaseText = MediaHeroTextView()
     private let browsingText = MediaHeroTextView()
     private let playButton = UIButton(configuration: HeroButtonStyle.play)
-    private let detailsButton = UIButton(configuration: HeroButtonStyle.muted(symbol: "info.circle"))
+    private let detailsButton = UIButton(configuration: HeroButtonStyle.muted())
     private lazy var actions = UIStackView(arrangedSubviews: [playButton, detailsButton])
     private let actionsMask = UIView()
     private let pageControl = UIPageControl()

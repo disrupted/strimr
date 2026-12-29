@@ -17,10 +17,10 @@ enum HeroButtonStyle {
         return configuration
     }
 
-    static func muted(symbol: String) -> UIButton.Configuration {
+    static func muted(symbol: String? = nil) -> UIButton.Configuration {
         var configuration = UIButton.Configuration.bordered()
         configuration.baseBackgroundColor = mutedFill
-        configuration.image = UIImage(systemName: symbol)
+        configuration.image = symbol.flatMap { UIImage(systemName: $0) }
         configuration.imagePadding = 12
         return configuration
     }
