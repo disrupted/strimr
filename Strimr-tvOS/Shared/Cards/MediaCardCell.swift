@@ -370,6 +370,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     private func load(_ artwork: CardArtwork, missingArtwork: MediaKind?) {
         let key = artwork.key
         guard loadedKey != key else { return }
+        let keepsPicture = key.hasSamePicture(as: loadedKey)
         loadedKey = key
         loadTask?.cancel()
         overlay.showsMissingArtwork(nil)
@@ -377,8 +378,10 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
             show(images)
             return
         }
-        artworkImages = nil
-        imageView.image = artwork.placeholder
+        if !keepsPicture {
+            artworkImages = nil
+            imageView.image = artwork.placeholder
+        }
         loadTask = Task { [weak self] in
             guard let loaded = await CardArtworkLoader.load(artwork), let self, loadedKey == key else { return }
             if loaded.isMissing {

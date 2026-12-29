@@ -8,6 +8,13 @@ struct CardArtwork {
         var pixelSize: ArtworkPixelSize?
         var isRound: Bool
         var status: CardArtworkStatus
+
+        /// Whether only the badges differ, so the shown card can stay until the new one is ready.
+        func hasSamePicture(as other: Key?) -> Bool {
+            guard var other else { return false }
+            other.status = status
+            return other == self
+        }
     }
 
     let key: Key
@@ -149,6 +156,10 @@ enum CardArtworkLoader {
 
     static func cached(_ key: CardArtwork.Key) -> CardArtworkRenderer.Images? {
         cache.object(forKey: CacheKey(key))?.images
+    }
+
+    static func remove(_ key: CardArtwork.Key) {
+        cache.removeObject(forKey: CacheKey(key))
     }
 
     /// Nil once the caller is cancelled. The work itself only stops when nobody waits for it any more.

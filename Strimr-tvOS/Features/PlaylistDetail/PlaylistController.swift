@@ -494,14 +494,17 @@ private final class PlaylistEntryCell: UICollectionViewCell {
         let artwork = CardArtwork(media: media, context: context)
         let key = artwork.key
         guard key != loadedKey else { return }
+        let keepsPicture = key.hasSamePicture(as: loadedKey)
         loadedKey = key
         loadTask?.cancel()
         if let images = CardArtworkLoader.cached(key) {
             show(images)
             return
         }
-        images = nil
-        imageView.image = artwork.placeholder
+        if !keepsPicture {
+            images = nil
+            imageView.image = artwork.placeholder
+        }
         loadTask = Task { [weak self] in
             guard let loaded = await CardArtworkLoader.load(artwork), let self, loadedKey == key else { return }
             show(loaded.images)
