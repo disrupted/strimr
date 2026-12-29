@@ -58,6 +58,7 @@ extension MediaItem {
             summary: jellyfinItem.overview,
             title: jellyfinItem.name,
             type: type,
+            extraKind: type == .clip ? ExtraKind(serverName: jellyfinItem.extraType) : nil,
             parentRatingKey: jellyfinItem.parentID,
             grandparentRatingKey: jellyfinItem.seriesID,
             genres: jellyfinItem.genres ?? [],

@@ -916,6 +916,7 @@ nonisolated struct PlexItem: Codable, Equatable {
 
     // Collection
     let subtype: PlexItemType?
+    let subtypeName: String?
     let minYear: PlexLenient<String>?
     let maxYear: PlexLenient<String>?
 
@@ -1043,6 +1044,7 @@ nonisolated extension PlexItem {
         playQueueItemID = container.decodePlexIntIfPresent(forKey: .playQueueItemID)
 
         subtype = try? container.decodeIfPresent(PlexItemType.self, forKey: .subtype)
+        subtypeName = try? container.decodeIfPresent(String.self, forKey: .subtype)
         minYear = try? container.decodeIfPresent(PlexLenient<String>.self, forKey: .minYear)
         maxYear = try? container.decodeIfPresent(PlexLenient<String>.self, forKey: .maxYear)
 

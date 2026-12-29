@@ -9,6 +9,7 @@ struct MediaItem: Identifiable, Hashable, Codable {
     /// Plex edition, e.g. `Director's Cut`. Each edition is its own item.
     let editionTitle: String?
     let type: MediaKind
+    let extraKind: ExtraKind?
     let parentRatingKey: String?
     let grandparentRatingKey: String?
     let genres: [String]
@@ -70,6 +71,7 @@ struct MediaItem: Identifiable, Hashable, Codable {
         title: String,
         editionTitle: String? = nil,
         type: MediaKind,
+        extraKind: ExtraKind? = nil,
         parentRatingKey: String?,
         grandparentRatingKey: String?,
         genres: [String],
@@ -114,6 +116,7 @@ struct MediaItem: Identifiable, Hashable, Codable {
         let editionTitle = editionTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.editionTitle = editionTitle?.isEmpty == false ? editionTitle : nil
         self.type = type
+        self.extraKind = extraKind
         self.parentRatingKey = parentRatingKey
         self.grandparentRatingKey = grandparentRatingKey
         self.genres = genres
@@ -287,7 +290,10 @@ struct MediaItem: Identifiable, Hashable, Codable {
             guard let childCount else { return nil }
             return String(localized: "media.labels.elementsCount \(childCount)")
 
-        case .clip, .playlist, .folder, .unknown:
+        case .clip:
+            return extraKind?.title
+
+        case .playlist, .folder, .unknown:
             return nil
         }
     }

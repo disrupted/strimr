@@ -342,6 +342,7 @@ nonisolated struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
     let canDelete: Bool?
     /// Position of the item in the playlist it was listed from.
     let playlistItemID: String?
+    let extraType: String?
 
     private enum CodingKeys: String, CodingKey {
         case id = "Id"
@@ -393,6 +394,7 @@ nonisolated struct JellyfinItem: Decodable, Identifiable, Hashable, Sendable {
         case canDownload = "CanDownload"
         case canDelete = "CanDelete"
         case playlistItemID = "PlaylistItemId"
+        case extraType = "ExtraType"
     }
 
     static func == (lhs: JellyfinItem, rhs: JellyfinItem) -> Bool {

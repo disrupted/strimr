@@ -44,6 +44,7 @@ extension MediaItem {
             title: plexItem.title,
             editionTitle: plexItem.editionTitle,
             type: type,
+            extraKind: type == .clip ? ExtraKind(serverName: plexItem.subtypeName) : nil,
             parentRatingKey: plexItem.parentRatingKey,
             grandparentRatingKey: plexItem.grandparentRatingKey,
             genres: plexItem.genres?.map(\.tag) ?? [],

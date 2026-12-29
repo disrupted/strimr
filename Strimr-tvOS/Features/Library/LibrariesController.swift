@@ -149,7 +149,7 @@ final class LibrariesController: UIViewController, UICollectionViewDelegate {
         } else {
             configuration.image = UIImage(systemName: "rectangle.stack.fill")
             configuration.text = String(localized: "library.empty.title")
-            configuration.secondaryText = String(localized: "library.empty.description")
+            configuration.secondaryText = String(localized: "library.empty.description.tv")
         }
         return configuration
     }
