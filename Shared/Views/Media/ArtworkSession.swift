@@ -14,6 +14,22 @@ nonisolated enum ArtworkSession {
         return URLSession(configuration: configuration)
     }()
 
+    /// For pictures another session loaded. Their address must change with the picture.
+    @concurrent
+    static func storedData(for url: URL, in cache: URLCache) async -> Data? {
+        cache.cachedResponse(for: URLRequest(url: url))?.data
+    }
+
+    static func store(_ data: Data, for url: URL, in cache: URLCache) {
+        guard let response = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Cache-Control": "max-age=31536000"],
+        ) else { return }
+        cache.storeCachedResponse(CachedURLResponse(response: response, data: data), for: URLRequest(url: url))
+    }
+
     private static let maximumAge: TimeInterval = 60 * 60
 
     /// Plex addresses a show's background by the last update of the episode it comes with, so a changed picture can

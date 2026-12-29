@@ -13,6 +13,15 @@ final class JellyfinMediaServiceAdapter: MediaHomeService, MediaLibraryService, 
         return cache
     }()
 
+    /// Other platforms keep artwork in the offline cache.
+    nonisolated static var defaultArtworkDiskCache: URLCache? {
+        #if os(tvOS)
+            ArtworkSession.shared.configuration.urlCache
+        #else
+            nil
+        #endif
+    }
+
     /// Bounds artwork requested without a size: sharp on a 4K tvOS card, small enough to decode quickly.
     private static let defaultArtworkSide = 1080
 
@@ -20,14 +29,20 @@ final class JellyfinMediaServiceAdapter: MediaHomeService, MediaLibraryService, 
     private let catalog: JellyfinCatalogService
     private let playbackService: JellyfinPlaybackService
     private let server: ServerIdentity
+    private let artworkDiskCache: URLCache?
     private var activePlans: [String: JellyfinPlaybackPlan] = [:]
     private var trackSelectionOverrides: [String: JellyfinTrackSelectionOverride] = [:]
     private var enabledTrackSelectionMemory: Set<PlaybackTrackKind> = []
     weak var services: MediaServices?
 
-    init(context: JellyfinAPIContext, server: ServerIdentity) {
+    init(
+        context: JellyfinAPIContext,
+        server: ServerIdentity,
+        artworkDiskCache: URLCache? = JellyfinMediaServiceAdapter.defaultArtworkDiskCache,
+    ) {
         self.context = context
         self.server = server
+        self.artworkDiskCache = artworkDiskCache
         catalog = JellyfinCatalogService(context: context)
         playbackService = JellyfinPlaybackService(context: context)
     }
@@ -473,14 +488,21 @@ final class JellyfinMediaServiceAdapter: MediaHomeService, MediaLibraryService, 
             imagePath.append(String(imageIndex))
         }
         let url = try context.url(path: imagePath, query: query)
-        // tvOS skips the offline artwork cache, and hero art is too large for URLCache: without this, every focus
-        // move re-downloaded it.
         if let cached = Self.artworkCache.object(forKey: url as NSURL) {
             return .data(cached as Data)
+        }
+        // Only a tagged address changes with its picture.
+        let diskCache = descriptor.tag?.isEmpty == false ? artworkDiskCache : nil
+        if let diskCache, let stored = await ArtworkSession.storedData(for: url, in: diskCache) {
+            Self.artworkCache.setObject(stored as NSData, forKey: url as NSURL, cost: stored.count)
+            return .data(stored)
         }
         let request = try context.mediaRequest(url: url)
         let data = try await context.data(for: request)
         Self.artworkCache.setObject(data as NSData, forKey: url as NSURL, cost: data.count)
+        if let diskCache {
+            ArtworkSession.store(data, for: url, in: diskCache)
+        }
         return .data(data)
     }
 
