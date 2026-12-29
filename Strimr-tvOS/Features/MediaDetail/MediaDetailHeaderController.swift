@@ -320,7 +320,8 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             : viewModel.watchActionTitle
 
         let isBusyWithFavorite = viewModel.isLoadingFavoriteStatus || viewModel.isUpdatingFavoriteStatus
-        favoriteButton.isHidden = !viewModel.shouldShowFavoriteButton
+        let offersFavorites = model.environment[SettingsManager.self]?.interface.offersFavorites ?? true
+        favoriteButton.isHidden = !viewModel.shouldShowFavoriteButton || !offersFavorites
         favoriteButton.configuration?.image = UIImage(systemName: viewModel.favoriteActionIcon)
         favoriteButton.configuration?.showsActivityIndicator = isBusyWithFavorite
         favoriteButton.isEnabled = !viewModel.isLoading && !isBusyWithFavorite

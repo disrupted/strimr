@@ -653,6 +653,14 @@ struct InterfaceSettings: Codable, Equatable {
         static let displaysFavoritesTabByDefault = false
     #endif
 
+    var offersFavorites: Bool {
+        #if os(tvOS)
+            displayFavoritesTab
+        #else
+            true
+        #endif
+    }
+
     var homeRowsByProfile: [String: HomeRowPreferences] = [:]
     var librariesByProfile: [String: LibraryPreferences] = [:]
     // Pre-multi-server settings, only read by the migration and cleared once it succeeds.

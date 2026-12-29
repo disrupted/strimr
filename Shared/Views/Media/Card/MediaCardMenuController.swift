@@ -8,6 +8,7 @@ struct MediaCardMenuEnvironment {
     var offersDetails = false
     var isInContinueWatching = false
     var hidesGoToSeries = false
+    var hidesFavorites = false
     var reload: ((MediaItem) -> Void)?
     var reloadAfterPlaylistChange: ((ServerIdentity) -> Void)?
     var hideFromContinueWatching: ((MediaItem) -> () -> Void)?
@@ -22,6 +23,7 @@ extension MediaCardMenuEnvironment {
         offersDetails = environment.mediaCardOffersDetails
         isInContinueWatching = environment.mediaCardIsInContinueWatching
         hidesGoToSeries = environment.mediaCardHidesGoToSeries
+        hidesFavorites = environment[SettingsManager.self]?.interface.offersFavorites == false
         reload = environment.reloadAfterMediaCardAction
         reloadAfterPlaylistChange = environment.reloadAfterPlaylistChange
         hideFromContinueWatching = environment.hideFromContinueWatching
@@ -90,6 +92,7 @@ final class MediaCardMenuController {
             canManage: isOnline,
         )
         .filter { ($0 != .rate || isOnline) && ($0 != .goToSeries || !environment.hidesGoToSeries) }
+        .filter { ![.addFavorite, .removeFavorite].contains($0) || !environment.hidesFavorites }
         .map(MediaCardMenuEntry.action)
 
         if ExploreItemKind(mediaKind: item.type) != nil,

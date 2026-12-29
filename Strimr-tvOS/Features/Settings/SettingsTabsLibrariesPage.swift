@@ -29,6 +29,7 @@ extension SettingsPages {
                     .toggle(
                         "favoritesTab",
                         title: String(localized: "settings.interface.displayFavoritesTab"),
+                        footnote: String(localized: "settings.interface.displayFavoritesTab.footer"),
                         isOn: Binding(get: { interface.displayFavoritesTab }, set: settings.setDisplayFavoritesTab),
                     ),
                     context.exploreRegistry.hasConnectedSources ? .toggle(

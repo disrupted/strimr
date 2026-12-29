@@ -25787,6 +25787,22 @@
         }
       }
     },
+    "settings.interface.displayFavoritesTab.footer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning this off also hides the heart buttons and menu entries. Your favorites are kept."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La désactivation masque aussi les boutons cœur et les entrées de menu. Vos favoris sont conservés."
+          }
+        }
+      }
+    },
     "settings.interface.displayLiveTVTab" : {
       "localizations" : {
         "en" : {
