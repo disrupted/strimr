@@ -147,6 +147,9 @@ final class HomeViewModel {
     }
 
     private static func groupID(of row: HomeRow) -> String {
+        if row.libraryName == nil, row.serverName == nil {
+            return "other"
+        }
         let server = row.hub.server ?? HomeRow.server(fromRowID: row.id)
         return [server?.provider.rawValue, server?.id, row.libraryName].compactMap(\.self).joined(separator: ":")
     }
