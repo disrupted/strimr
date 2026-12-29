@@ -22,7 +22,7 @@ final class LiveTVCardCell: UICollectionViewCell {
     private let overlay = LiveTVCardOverlayView()
     private let caption = MediaCardCaptionView()
     private var loadTask: Task<Void, Never>?
-    private var loadedKey: String?
+    private var loadedKey: CardArtwork.Key?
     private var artworkImages: CardArtworkRenderer.Images?
 
     override init(frame: CGRect) {
@@ -82,7 +82,7 @@ final class LiveTVCardCell: UICollectionViewCell {
         return lift > 0 ? lift : imageView.bounds.height * 0.06
     }
 
-    func configure(_ content: Content, style: MediaCardCell.Style, services: MediaServices?) {
+    func configure(_ content: Content, context: MediaCardCell.Context) {
         caption.configure(layout: .media, title: content.title, secondary: content.subtitle, tertiary: nil)
         caption.setFocused(isFocused, lift: focusedLift)
         accessibilityLabel = content.accessibilityLabel
@@ -92,47 +92,49 @@ final class LiveTVCardCell: UICollectionViewCell {
             hasArtwork: content.artworkPath != nil,
             badgeSymbol: content.badgeSymbol,
             placeholderSymbol: content.placeholderSymbol,
-            services: services,
+            services: context.services,
         )
 
-        let size = style.artSize
-        let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
-        let key = "\(content.artworkPath ?? "")-\(size.width)x\(size.height)-\(content.status.hashValue)"
+        let artwork = content.artwork(context: context)
+        let key = artwork.key
         guard loadedKey != key else { return }
+        let previousKey = key.hasSamePicture(as: loadedKey) ? loadedKey : nil
         loadedKey = key
         loadTask?.cancel()
-        artworkImages = nil
-        let placeholder = MediaCardCell.placeholder(size: size)
-        imageView.image = placeholder
-        let status = content.status
-        let path = content.artworkPath
-        let context = MediaCardCell.Context(style: style, services: services, settings: nil, scale: scale)
+        if let images = CardArtworkLoader.cached(key) {
+            show(images, replacing: previousKey)
+            return
+        }
+        if previousKey == nil {
+            artworkImages = nil
+            imageView.image = artwork.placeholder
+        }
         loadTask = Task { [weak self] in
-            let artwork = path == nil ? nil : await MediaCardCell.image(path: path, context: context)
-            var images: CardArtworkRenderer.Images?
-            if !status.isEmpty {
-                let base = artwork ?? placeholder
-                images = await Task.detached(priority: .userInitiated) {
-                    CardArtworkRenderer.images(base, size: size, scale: scale, status: status)
-                }.value
-            }
-            guard !Task.isCancelled, let self, loadedKey == key else { return }
-            artworkImages = images
-            if let images {
-                imageView.image = isFocused ? images.focused : images.resting
-            } else if let artwork {
-                imageView.image = artwork
-            }
+            guard let loaded = await CardArtworkLoader.load(artwork), let self, loadedKey == key else { return }
+            show(loaded.images, replacing: previousKey)
+        }
+    }
+
+    /// The status of a running programme changes every minute, so its outdated cards would fill the cache.
+    private func show(_ images: CardArtworkRenderer.Images, replacing previousKey: CardArtwork.Key?) {
+        artworkImages = images
+        imageView.image = isFocused ? images.focused : images.resting
+        if let previousKey {
+            CardArtworkLoader.remove(previousKey)
         }
     }
 }
 
 extension LiveTVCardCell.Content {
+    func artwork(context: MediaCardCell.Context) -> CardArtwork {
+        CardArtwork(path: artworkPath, status: status, context: context)
+    }
+
     init(item: LiveTVShelfItem, showsStartTime: Bool, now: Date) {
         let program = item.program
         var status = CardArtworkStatus()
         if let program, program.isAiring(at: now) {
-            status.progress = program.progress(at: now)
+            status.progress = (program.progress(at: now) * 100).rounded() / 100
             status.remaining = CardArtworkStatus.remainingText(
                 duration: program.endDate.timeIntervalSince(program.startDate),
                 viewOffset: now.timeIntervalSince(program.startDate),

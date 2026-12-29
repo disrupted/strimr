@@ -22,7 +22,7 @@ struct LiveTVRailItem {
     var menu: (() -> [UIMenuElement])?
 }
 
-final class LiveTVRailsController: UIViewController, UICollectionViewDelegate {
+final class LiveTVRailsController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
     private nonisolated struct ItemID: Hashable {
         let rail: String
         let id: String
@@ -44,6 +44,7 @@ final class LiveTVRailsController: UIViewController, UICollectionViewDelegate {
     private lazy var dataSource = makeDataSource()
     private var rails: [String: LiveTVRail] = [:]
     private var items: [ItemID: LiveTVRailItem] = [:]
+    private let preloader = CardArtworkPreloader()
     private var focusedSection: String?
     private var lastFocused: [String: ItemID] = [:]
 
@@ -74,6 +75,7 @@ final class LiveTVRailsController: UIViewController, UICollectionViewDelegate {
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.delegate = self
+        collectionView.prefetchDataSource = self
         collectionView.remembersLastFocusedIndexPath = true
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.frame = view.bounds
@@ -202,7 +204,7 @@ final class LiveTVRailsController: UIViewController, UICollectionViewDelegate {
     private func makeDataSource() -> UICollectionViewDiffableDataSource<String, ItemID> {
         let card = UICollectionView.CellRegistration<LiveTVCardCell, ItemID> { [weak self] cell, _, id in
             guard let self, let item = items[id] else { return }
-            cell.configure(item.content, style: LiveTVCardCell.style(posterScale: posterScale), services: services)
+            cell.configure(item.content, context: cardContext)
         }
         let row = UICollectionView.CellRegistration<UICollectionViewListCell, ItemID> { [weak self] cell, _, id in
             guard let item = self?.items[id] else { return }
@@ -247,6 +249,32 @@ final class LiveTVRailsController: UIViewController, UICollectionViewDelegate {
 
     private func item(at indexPath: IndexPath) -> LiveTVRailItem? {
         dataSource.itemIdentifier(for: indexPath).flatMap { items[$0] }
+    }
+
+    private var cardContext: MediaCardCell.Context {
+        MediaCardCell.Context(
+            style: LiveTVCardCell.style(posterScale: posterScale),
+            services: services,
+            settings: nil,
+            scale: traitCollection.displayScale,
+        )
+    }
+
+    // MARK: Prefetching
+
+    func collectionView(_: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+        preloader.preload(indexPaths.compactMap(artwork(at:)))
+    }
+
+    func collectionView(_: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+        preloader.cancel(indexPaths.compactMap(artwork(at:)))
+    }
+
+    private func artwork(at indexPath: IndexPath) -> CardArtwork? {
+        guard let id = dataSource.itemIdentifier(for: indexPath), rails[id.rail]?.kind == .cards,
+              let content = items[id]?.content, content.artworkPath != nil
+        else { return nil }
+        return content.artwork(context: cardContext)
     }
 
     // MARK: Interaction
