@@ -39,6 +39,7 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
     private let header = MediaSetHeaderController()
     private var entriesByID: [String: PlaylistEntry] = [:]
     private var isFocusInHeader = false
+    private let preloader = CardArtworkPreloader()
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
     private lazy var dataSource = makeDataSource()
 
@@ -269,7 +270,19 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
         return entriesByID[id]
     }
 
+    private func artwork(at index: Int) -> CardArtwork? {
+        guard let section = dataSource.index(for: .entries) else { return nil }
+        return entry(at: IndexPath(item: index, section: section)).map {
+            CardArtwork(media: $0.media, context: context(for: $0.media))
+        }
+    }
+
     // MARK: Interaction
+
+    func collectionView(_: UICollectionView, willDisplay _: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard entry(at: indexPath) != nil else { return }
+        preloader.readAhead(from: indexPath.item, columns: 1, artwork: artwork(at:))
+    }
 
     private var focusRows: [FocusRow] {
         guard !entriesByID.isEmpty, let entries = dataSource.index(for: .entries) else { return header.focusRows }
@@ -397,45 +410,8 @@ private struct PlaylistEntryText {
     }
 }
 
-private enum PlaylistArtwork {
-    static let placeholderColor = UIColor(white: 0.12, alpha: 1)
-
-    static func images(
-        for media: MediaDisplayItem,
-        size: CGSize,
-        context: MediaCardCell.Context,
-    ) async -> CardArtworkRenderer.Images? {
-        guard let artwork = await MediaCardCell.image(for: media, context: context) else { return nil }
-        let showsBadges = context.settings?.interface.showsWatchStatusBadges ?? true
-        let status = CardArtworkStatus(
-            progress: media.viewProgressPercentage.map { min(max($0 / 100, 0), 1) },
-            remaining: CardArtworkStatus.remainingText(
-                duration: media.playableItem?.duration,
-                viewOffset: media.playableItem?.viewOffset,
-            ),
-            watched: showsBadges && media.isFullyWatched,
-        )
-        guard !status.isEmpty else { return CardArtworkRenderer.Images(resting: artwork, focused: artwork) }
-        return await Task.detached(priority: .userInitiated) {
-            CardArtworkRenderer.images(artwork, size: size, scale: context.scale, status: status)
-        }.value
-    }
-
-    static func key(for media: MediaDisplayItem) -> String {
-        "\(media.id)-\(media.viewProgressPercentage ?? -1)-\(media.isFullyWatched)"
-    }
-
-    static func placeholder(size: CGSize) -> UIImage {
-        UIGraphicsImageRenderer(size: size).image { context in
-            placeholderColor.setFill()
-            context.fill(CGRect(origin: .zero, size: size))
-        }
-    }
-}
-
 private final class PlaylistEntryCell: UICollectionViewCell {
     static let artworkSize = MediaCardCell.Style.artSize(width: CardRailsController.episodeWidth, shape: .episode)
-    private static let placeholder = PlaylistArtwork.placeholder(size: artworkSize)
 
     private static let eyebrowFont = UIFont.systemFont(ofSize: 24, weight: .medium)
     private static let titleFont = UIFont.systemFont(ofSize: 38, weight: .semibold)
@@ -448,7 +424,7 @@ private final class PlaylistEntryCell: UICollectionViewCell {
     private let textStack = UIStackView()
     private var images: CardArtworkRenderer.Images?
     private var loadTask: Task<Void, Never>?
-    private var loadedKey: String?
+    private var loadedKey: CardArtwork.Key?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -515,18 +491,26 @@ private final class PlaylistEntryCell: UICollectionViewCell {
         detailLabel.isHidden = text.detail == nil
         accessibilityLabel = [text.eyebrow, text.title, text.detail].compactMap(\.self).joined(separator: ", ")
 
-        let key = PlaylistArtwork.key(for: media)
+        let artwork = CardArtwork(media: media, context: context)
+        let key = artwork.key
         guard key != loadedKey else { return }
         loadedKey = key
         loadTask?.cancel()
-        images = nil
-        imageView.image = Self.placeholder
-        loadTask = Task { [weak self] in
-            let images = await PlaylistArtwork.images(for: media, size: Self.artworkSize, context: context)
-            guard !Task.isCancelled, let self, loadedKey == key, let images else { return }
-            self.images = images
-            imageView.image = isFocused ? images.focused : images.resting
+        if let images = CardArtworkLoader.cached(key) {
+            show(images)
+            return
         }
+        images = nil
+        imageView.image = artwork.placeholder
+        loadTask = Task { [weak self] in
+            guard let loaded = await CardArtworkLoader.load(artwork), let self, loadedKey == key else { return }
+            show(loaded.images)
+        }
+    }
+
+    private func show(_ images: CardArtworkRenderer.Images) {
+        self.images = images
+        imageView.image = isFocused ? images.focused : images.resting
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
