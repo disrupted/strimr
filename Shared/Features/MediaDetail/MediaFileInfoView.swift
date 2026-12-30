@@ -1,47 +1,25 @@
 import SwiftUI
 
 private enum MediaFileInfoLayout {
-    #if os(tvOS)
-        static let outerHorizontalPadding: CGFloat = 12
-        static let maximumContentWidth: CGFloat = 1400
-        static let minimumFieldWidth: CGFloat = 300
-        static let outerVerticalPadding: CGFloat = 32
-        static let contentSpacing: CGFloat = 32
-        static let versionSpacing: CGFloat = 24
-        static let partListSpacing: CGFloat = 20
-        static let attachmentListSpacing: CGFloat = 18
-        static let subsectionSpacing: CGFloat = 18
-        static let cardContentSpacing: CGFloat = 18
-        static let cardPadding: CGFloat = 20
-        static let gridSpacing: CGFloat = 16
-        static let disclosureContentPadding: CGFloat = 16
-        static let nestedLabelSpacing: CGFloat = 12
-        static let streamSpacing: CGFloat = 16
-        static let streamPadding: CGFloat = 16
-        static let streamListSpacing: CGFloat = 14
-        static let disclosureSpacing: CGFloat = 14
-        static let partVerticalPadding: CGFloat = 6
-    #else
-        static let outerHorizontalPadding: CGFloat = 24
-        static let maximumContentWidth: CGFloat = 1000
-        static let minimumFieldWidth: CGFloat = 190
-        static let outerVerticalPadding: CGFloat = 24
-        static let contentSpacing: CGFloat = 24
-        static let versionSpacing: CGFloat = 16
-        static let partListSpacing: CGFloat = 16
-        static let attachmentListSpacing: CGFloat = 14
-        static let subsectionSpacing: CGFloat = 14
-        static let cardContentSpacing: CGFloat = 14
-        static let cardPadding: CGFloat = 16
-        static let gridSpacing: CGFloat = 12
-        static let disclosureContentPadding: CGFloat = 12
-        static let nestedLabelSpacing: CGFloat = 8
-        static let streamSpacing: CGFloat = 12
-        static let streamPadding: CGFloat = 12
-        static let streamListSpacing: CGFloat = 10
-        static let disclosureSpacing: CGFloat = 0
-        static let partVerticalPadding: CGFloat = 4
-    #endif
+    static let outerHorizontalPadding: CGFloat = 24
+    static let maximumContentWidth: CGFloat = 1000
+    static let minimumFieldWidth: CGFloat = 190
+    static let outerVerticalPadding: CGFloat = 24
+    static let contentSpacing: CGFloat = 24
+    static let versionSpacing: CGFloat = 16
+    static let partListSpacing: CGFloat = 16
+    static let attachmentListSpacing: CGFloat = 14
+    static let subsectionSpacing: CGFloat = 14
+    static let cardContentSpacing: CGFloat = 14
+    static let cardPadding: CGFloat = 16
+    static let gridSpacing: CGFloat = 12
+    static let disclosureContentPadding: CGFloat = 12
+    static let nestedLabelSpacing: CGFloat = 8
+    static let streamSpacing: CGFloat = 12
+    static let streamPadding: CGFloat = 12
+    static let streamListSpacing: CGFloat = 10
+    static let disclosureSpacing: CGFloat = 0
+    static let partVerticalPadding: CGFloat = 4
 }
 
 struct MediaFileInfoView: View {
@@ -58,13 +36,11 @@ struct MediaFileInfoView: View {
         TaskModalNavigationView {
             fileInfoScrollView
                 .taskModalTitle("media.fileInfo.title")
-            #if !os(tvOS)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("common.actions.close") { dismiss() }
                     }
                 }
-            #endif
         }
         .task {
             await viewModel.loadFileInfo(for: targetMedia)
@@ -91,9 +67,6 @@ struct MediaFileInfoView: View {
                 .padding(.vertical, MediaFileInfoLayout.outerVerticalPadding)
             }
         }
-        #if os(tvOS)
-        .focusSection()
-        #endif
     }
 
     private var activeVersionID: String? {
@@ -311,9 +284,6 @@ private struct MediaFileInfoVersionView: View {
             .surfaceSubtle,
             in: RoundedRectangle(cornerRadius: LayoutMetrics.cardCornerRadius, style: .continuous),
         )
-        #if os(tvOS)
-        .modifier(TVModalReadingFocus())
-        #endif
     }
 
     private func infoGrid(@ViewBuilder content: () -> some View) -> some View {
@@ -434,11 +404,7 @@ private struct MediaFileInfoDisclosureCard<Content: View>: View {
     let style: Style
     private let content: () -> Content
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded: Bool
-    #if os(tvOS)
-        @FocusState private var isHeaderFocused: Bool
-    #endif
 
     init(
         titleKey: LocalizedStringKey,
@@ -456,42 +422,12 @@ private struct MediaFileInfoDisclosureCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            #if os(tvOS)
-                Button {
-                    withAnimation(Motion.animation(Motion.crossfade, reduceMotion: reduceMotion)) {
-                        isExpanded.toggle()
-                    }
-                } label: {
-                    if style == .nested {
-                        disclosureLabel
-                            .padding(MediaFileInfoLayout.streamPadding)
-                            .background(
-                                .surfaceSubtle,
-                                in: RoundedRectangle(
-                                    cornerRadius: MediaArtworkMetrics.compactCornerRadius,
-                                    style: .continuous,
-                                ),
-                            )
-                            .overlay { focusOutline(cornerRadius: MediaArtworkMetrics.compactCornerRadius) }
-                    } else {
-                        disclosureLabel
-                    }
-                }
-                .buttonStyle(FileInfoDisclosureButtonStyle())
-                .focused($isHeaderFocused)
-
-                if isExpanded {
-                    content()
-                        .padding(.top, MediaFileInfoLayout.disclosureContentPadding)
-                }
-            #else
-                DisclosureGroup(isExpanded: $isExpanded) {
-                    content()
-                        .padding(.top, MediaFileInfoLayout.disclosureContentPadding)
-                } label: {
-                    disclosureLabel
-                }
-            #endif
+            DisclosureGroup(isExpanded: $isExpanded) {
+                content()
+                    .padding(.top, MediaFileInfoLayout.disclosureContentPadding)
+            } label: {
+                disclosureLabel
+            }
         }
         .padding(style == .card ? MediaFileInfoLayout.cardPadding : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -501,21 +437,7 @@ private struct MediaFileInfoDisclosureCard<Content: View>: View {
                     .fill(.surfaceSubtle)
             }
         }
-        #if os(tvOS)
-        .overlay {
-            if style == .card {
-                focusOutline(cornerRadius: LayoutMetrics.cardCornerRadius)
-            }
-        }
-        #endif
     }
-
-    #if os(tvOS)
-        private func focusOutline(cornerRadius: CGFloat) -> some View {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(isHeaderFocused ? Color.white.opacity(0.8) : .clear, lineWidth: 2)
-        }
-    #endif
 
     private var disclosureLabel: some View {
         HStack(spacing: MediaFileInfoLayout.nestedLabelSpacing) {
@@ -523,25 +445,10 @@ private struct MediaFileInfoDisclosureCard<Content: View>: View {
                 .font(style == .card ? .rowTitle : .facts.weight(.semibold))
 
             Spacer(minLength: 8)
-
-            #if os(tvOS)
-                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            #endif
         }
         .contentShape(Rectangle())
     }
 }
-
-#if os(tvOS)
-    /// Focus shows as the outline the reading cards use; the system platter overflows the tightly stacked rows.
-    private struct FileInfoDisclosureButtonStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-        }
-    }
-#endif
 
 private struct MediaFileInfoStreamView: View {
     let stream: MediaFileStream
@@ -596,9 +503,6 @@ private struct MediaFileInfoStreamView: View {
             .surfaceSubtle,
             in: RoundedRectangle(cornerRadius: MediaArtworkMetrics.compactCornerRadius, style: .continuous),
         )
-        #if os(tvOS)
-        .modifier(TVModalReadingFocus())
-        #endif
     }
 
     private var flagKeys: [String] {
@@ -643,35 +547,22 @@ private struct MediaFileInfoField: View {
     let value: String
 
     var body: some View {
-        #if os(tvOS)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(label)
-                    .font(.cardMetadata)
-                    .foregroundStyle(.textSecondary)
-                Text(value)
-                    .font(.facts)
-                    .foregroundStyle(.textPrimary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        #else
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(label)
-                    .font(.cardMetadata)
-                    .foregroundStyle(.textSecondary)
-                    .lineLimit(2)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label)
+                .font(.cardMetadata)
+                .foregroundStyle(.textSecondary)
+                .lineLimit(2)
 
-                Spacer(minLength: 4)
+            Spacer(minLength: 4)
 
-                Text(value)
-                    .font(.facts)
-                    .foregroundStyle(.textPrimary)
-                    .multilineTextAlignment(.trailing)
-                    .lineLimit(3)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        #endif
+            Text(value)
+                .font(.facts)
+                .foregroundStyle(.textPrimary)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

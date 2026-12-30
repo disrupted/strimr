@@ -226,20 +226,3 @@ extension View {
         #endif
     }
 }
-
-#if os(tvOS)
-    /// Focus treatment for information cards that must be reachable for scrolling.
-    struct TVModalReadingFocus: ViewModifier {
-        @FocusState private var isFocused: Bool
-
-        func body(content: Content) -> some View {
-            content
-                .overlay {
-                    RoundedRectangle(cornerRadius: LayoutMetrics.cardCornerRadius, style: .continuous)
-                        .stroke(isFocused ? Color.white.opacity(0.8) : .clear, lineWidth: 2)
-                }
-                .focusable()
-                .focused($isFocused)
-        }
-    }
-#endif

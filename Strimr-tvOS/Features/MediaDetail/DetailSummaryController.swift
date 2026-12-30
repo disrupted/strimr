@@ -12,7 +12,7 @@ final class DetailSummaryController: UIViewController, DismissReporting {
     private let backdrop: UIViewController?
     private let showHero: (MediaHeroTextView) -> Void
     private let hero = MediaHeroTextView()
-    private let text = SummaryScrollView()
+    private let text = ReadingScrollView(step: 240)
 
     /// - Parameter overVideo: shows the playing video, blurred, behind the text instead of the artwork.
     convenience init(
@@ -124,7 +124,7 @@ final class DetailSummaryController: UIViewController, DismissReporting {
         }
 
         hero.hidesSummary = true
-        text.setText(summary)
+        installSummary()
         let column = UIStackView(arrangedSubviews: [hero, text])
         column.axis = .vertical
         column.alignment = .fill
@@ -148,77 +148,27 @@ final class DetailSummaryController: UIViewController, DismissReporting {
 
         showHero(hero)
     }
-}
 
-/// Plain text has nothing to move focus to, so the scroll view holds it.
-private final class SummaryScrollView: UIScrollView {
-    private static let step: CGFloat = 240
-
-    private let label = UILabel()
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        clipsToBounds = true
-        showsVerticalScrollIndicator = false
-        contentInsetAdjustmentBehavior = .never
-        panGestureRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
-        label.numberOfLines = 0
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: contentLayoutGuide.leadingAnchor),
-            label.trailingAnchor.constraint(equalTo: contentLayoutGuide.trailingAnchor),
-            label.topAnchor.constraint(equalTo: contentLayoutGuide.topAnchor),
-            label.bottomAnchor.constraint(equalTo: contentLayoutGuide.bottomAnchor),
-            label.widthAnchor.constraint(equalTo: frameLayoutGuide.widthAnchor),
-        ])
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func setText(_ text: String) {
+    private func installSummary() {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 6
-        label.attributedText = NSAttributedString(string: text, attributes: [
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.attributedText = NSAttributedString(string: summary, attributes: [
             .font: UIFont.systemFont(ofSize: 26),
             .foregroundColor: UIColor(white: 1, alpha: 0.85),
             .paragraphStyle: paragraph,
         ])
-    }
-
-    private var maxOffset: CGFloat {
-        max(0, contentSize.height - bounds.height)
-    }
-
-    override var canBecomeFocused: Bool {
-        true
-    }
-
-    private static func direction(of presses: Set<UIPress>) -> CGFloat? {
-        switch presses.first?.type {
-        case .downArrow: 1
-        case .upArrow: -1
-        default: nil
-        }
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if Self.direction(of: presses) == nil {
-            super.pressesEnded(presses, with: event)
-        }
-    }
-
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard let direction = Self.direction(of: presses) else {
-            super.pressesBegan(presses, with: event)
-            return
-        }
-        let y = min(max(contentOffset.y + direction * Self.step, 0), maxOffset)
-        UIView.animate(springDuration: 0.35, bounce: 0) {
-            self.contentOffset.y = y
-        }
+        label.translatesAutoresizingMaskIntoConstraints = false
+        text.clipsToBounds = true
+        text.showsVerticalScrollIndicator = false
+        text.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: text.contentLayoutGuide.leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: text.contentLayoutGuide.trailingAnchor),
+            label.topAnchor.constraint(equalTo: text.contentLayoutGuide.topAnchor),
+            label.bottomAnchor.constraint(equalTo: text.contentLayoutGuide.bottomAnchor),
+            label.widthAnchor.constraint(equalTo: text.frameLayoutGuide.widthAnchor),
+        ])
     }
 }

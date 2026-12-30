@@ -123,12 +123,8 @@ struct MediaDetailView: View {
             )
         }
         .ratingPresentation($bindableViewModel.ratingEditor)
-        .uiKitPresentation(item: $fileInfoMedia) { [viewModel] media, environment in
-            PanelController(
-                swiftUI: MediaFileInfoView(viewModel: viewModel, targetMedia: media),
-                environment: environment,
-                placement: .center,
-            )
+        .uiKitPresentation(item: $fileInfoMedia) { [viewModel] media, _ in
+            FileInfoPanel.make(viewModel: viewModel, media: media)
         }
         .onChange(of: coordinator.isPresentingPlayer) { _, isPresenting in
             guard !isPresenting else { return }

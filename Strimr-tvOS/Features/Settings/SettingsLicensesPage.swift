@@ -22,7 +22,7 @@ extension SettingsPages {
 
 private final class LicenseTextController: UIViewController {
     private let license: OpenSourceLicense
-    private let scrollView = LicenseScrollView()
+    private let scrollView = ReadingScrollView()
 
     init(license: OpenSourceLicense) {
         self.license = license
@@ -69,33 +69,5 @@ private final class LicenseTextController: UIViewController {
             label.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -30),
             label.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -60),
         ])
-    }
-}
-
-/// Focusable so the remote can scroll it: a swipe pans, a click on up or down turns a page.
-private final class LicenseScrollView: UIScrollView {
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        panGestureRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
-        contentInsetAdjustmentBehavior = .never
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override var canBecomeFocused: Bool {
-        true
-    }
-
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard let type = presses.first?.type, type == .upArrow || type == .downArrow else {
-            super.pressesBegan(presses, with: event)
-            return
-        }
-        let page = bounds.height * 0.8 * (type == .downArrow ? 1 : -1)
-        let bottom = max(0, contentSize.height - bounds.height)
-        setContentOffset(CGPoint(x: 0, y: min(max(contentOffset.y + page, 0), bottom)), animated: true)
     }
 }

@@ -131,6 +131,7 @@
 				Features/MediaDetail/ExtrasSection.swift,
 				Features/MediaDetail/MediaDeletionView.swift,
 				Features/MediaDetail/MediaDetailTrackSelectionView.swift,
+				Features/MediaDetail/MediaFileInfoView.swift,
 				Features/MediaDetail/OtherEditionsButton.swift,
 				Features/MediaDetail/PlayProgressIcon.swift,
 				Features/MediaDetail/ReachableCopyPlayButton.swift,

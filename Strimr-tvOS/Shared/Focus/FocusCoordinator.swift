@@ -198,7 +198,7 @@ final class FocusCoordinator {
 
     static func firstFocusable(in views: [UIView]) -> UIView? {
         views.lazy.compactMap { view in
-            if !(view is UIScrollView), isAvailable(view) {
+            if !(view is UIScrollView) || view is ReadingScrollView, isAvailable(view) {
                 return view
             }
             return firstFocusable(in: view.subviews)

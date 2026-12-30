@@ -1,4 +1,3 @@
-import SwiftUI
 import UIKit
 
 final class PanelController: UIViewController, DismissReporting {
@@ -25,22 +24,10 @@ final class PanelController: UIViewController, DismissReporting {
         self.placement = placement
         self.contentInset = contentInset
         super.init(nibName: nil, bundle: nil)
+        preferredContentSize = content.preferredContentSize
         modalPresentationStyle = .custom
         transitioningDelegate = transition
         overrideUserInterfaceStyle = .dark
-    }
-
-    convenience init(
-        swiftUI rootView: some View,
-        environment: EnvironmentValues,
-        placement: Placement,
-        contentInset: CGFloat = 40,
-    ) {
-        let host = UIHostingController(
-            rootView: rootView.environment(\.self, environment).environment(\.colorScheme, .dark),
-        )
-        host.view.backgroundColor = .clear
-        self.init(content: host, placement: placement, contentInset: contentInset)
     }
 
     @available(*, unavailable)
@@ -62,6 +49,10 @@ final class PanelController: UIViewController, DismissReporting {
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         focusCoordinator.allows(context) && super.shouldUpdateFocus(in: context)
+    }
+
+    override func loadView() {
+        view = focusCoordinator.makePageView()
     }
 
     override func viewDidLoad() {
@@ -92,11 +83,14 @@ final class PanelController: UIViewController, DismissReporting {
         shape.addSubview(surface)
 
         addChild(content)
-        content.view.frame = shape.bounds.insetBy(dx: contentInset, dy: contentInset)
-        content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         content.view.backgroundColor = .clear
         shape.addSubview(content.view)
         content.didMove(toParent: self)
+    }
+
+    override func preferredContentSizeDidChange(forChildContentContainer container: any UIContentContainer) {
+        super.preferredContentSizeDidChange(forChildContentContainer: container)
+        preferredContentSize = container.preferredContentSize
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -108,6 +102,7 @@ final class PanelController: UIViewController, DismissReporting {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        content.view.frame = view.bounds.insetBy(dx: contentInset, dy: contentInset)
         view.layer.shadowPath = UIBezierPath(
             roundedRect: view.bounds, cornerRadius: LayoutMetrics.overlayCornerRadius,
         ).cgPath
@@ -153,7 +148,10 @@ private final class PanelPresentationController: UIPresentationController {
         case .center:
             let inset = PanelController.centerInset
             let width = min(PanelController.centerMaxWidth, bounds.width - inset * 2)
-            return CGRect(x: bounds.midX - width / 2, y: inset, width: width, height: bounds.height - inset * 2)
+            let maxHeight = bounds.height - inset * 2
+            let fitting = presentedViewController.preferredContentSize.height
+            let height = fitting > 0 ? min(fitting, maxHeight) : maxHeight
+            return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
         }
     }
 
@@ -174,6 +172,18 @@ private final class PanelPresentationController: UIPresentationController {
     override func containerViewWillLayoutSubviews() {
         super.containerViewWillLayoutSubviews()
         presentedView?.frame = frameOfPresentedViewInContainerView
+    }
+
+    override func preferredContentSizeDidChange(forChildContentContainer container: any UIContentContainer) {
+        super.preferredContentSizeDidChange(forChildContentContainer: container)
+        guard let containerView, let presentedView, presentedView.frame != frameOfPresentedViewInContainerView else {
+            return
+        }
+        containerView.setNeedsLayout()
+        UIView.animate(springDuration: 0.35, bounce: 0) {
+            containerView.layoutIfNeeded()
+            presentedView.layoutIfNeeded()
+        }
     }
 
     private func animateDimming(to alpha: CGFloat) {
