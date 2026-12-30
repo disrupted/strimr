@@ -56,6 +56,7 @@ final class LibraryController: UIViewController {
     private let slideFade = CAGradientLayer()
     private let gridHeader = LibraryGridHeaderController()
     private let heroText = MediaHeroTextView()
+    private lazy var heroTextTop = heroText.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
     private lazy var railsTop = rails.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
     private lazy var railsBottom = rails.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
 
@@ -131,7 +132,7 @@ final class LibraryController: UIViewController {
 
             heroText.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
             heroText.widthAnchor.constraint(equalTo: safeArea.widthAnchor, multiplier: Self.textWidth),
-            heroText.topAnchor.constraint(equalTo: safeArea.topAnchor),
+            heroTextTop,
         ])
     }
 
@@ -146,11 +147,16 @@ final class LibraryController: UIViewController {
         model?.environment[SettingsManager.self]?.interface
     }
 
+    private var textInset: CGFloat {
+        model?.environment.sidebarLabelInset ?? 0
+    }
+
     private var rowsTop: CGFloat {
         LayoutMetrics.heroRowsTop(
             screenHeight: view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom,
             posterScale: interface?.posterSize.scale ?? 1,
             heroSize: interface?.heroSize ?? .standard,
+            textInset: textInset,
         )
     }
 
@@ -163,7 +169,8 @@ final class LibraryController: UIViewController {
             slideDistance == nil ? Self.rowsOverhang : rowsTop + distance
         }
         rails.browsingHeight = view.bounds.height - view.safeAreaInsets.top - rowsTop
-        heroText.maxHeight = rowsTop - LayoutMetrics.heroRowsGap
+        heroTextTop.constant = textInset
+        heroText.maxHeight = rowsTop - LayoutMetrics.heroRowsGap - textInset
     }
 
     // MARK: Content

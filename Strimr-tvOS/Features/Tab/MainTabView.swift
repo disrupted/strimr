@@ -37,6 +37,7 @@ struct MainTabView: View {
                         viewModel: homeViewModel,
                         onSelectMedia: coordinator.showMediaDetail,
                     )
+                    .clearsSidebarLabel(settingsManager.interface.tabBarPlacement)
                     .navigationDestination(for: MainCoordinator.Route.self) { route in
                         destination(for: route)
                     }
@@ -53,6 +54,7 @@ struct MainTabView: View {
                             onShowRequests: coordinator.showSeerrRequests,
                             onShowSearch: { coordinator.explorePath.append(ExploreSearchRoute()) },
                         )
+                        .clearsSidebarLabel(settingsManager.interface.tabBarPlacement)
                         .navigationDestination(for: ExploreSearchRoute.self) { _ in
                             ExploreSearchView(
                                 viewModel: ExploreSearchViewModel(registry: exploreRegistry),
@@ -183,6 +185,7 @@ struct MainTabView: View {
                                 onSelectMedia: coordinator.showMediaDetail,
                             )
                         }
+                        .clearsSidebarLabel(settingsManager.interface.tabBarPlacement)
                         .navigationDestination(for: MainCoordinator.Route.self) { route in
                             destination(for: route)
                         }
