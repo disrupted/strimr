@@ -50,20 +50,20 @@ struct LiveTVScreenActions {
 
     func menu(for item: LiveTVShelfItem) -> [UIMenuElement] {
         var elements: [UIMenuElement] = []
+        if let program = item.program {
+            elements.append(UIAction(
+                title: String(localized: "livetv.program.details"), image: UIImage(systemName: "info.circle"),
+            ) { _ in showDetails(program) })
+        }
         if item.program?.isCurrentlyAiring ?? true {
             elements.append(UIAction(
                 title: String(localized: "livetv.watchLive"), image: UIImage(systemName: "play.fill"),
             ) { _ in watch(item.channel, item.program) })
         }
-        if let program = item.program {
+        if let program = item.program, canRecord, !program.isScheduledForRecording {
             elements.append(UIAction(
-                title: String(localized: "livetv.program.details"), image: UIImage(systemName: "info.circle"),
-            ) { _ in showDetails(program) })
-            if canRecord, !program.isScheduledForRecording {
-                elements.append(UIAction(
-                    title: String(localized: "livetv.record"), image: UIImage(systemName: "record.circle"),
-                ) { _ in record(program) })
-            }
+                title: String(localized: "livetv.record"), image: UIImage(systemName: "record.circle"),
+            ) { _ in record(program) })
         }
         elements.append(favoriteAction(for: item.channel))
         return elements

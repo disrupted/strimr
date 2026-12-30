@@ -449,22 +449,23 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
     private func moreMenuElements() -> [UIMenuElement] {
         guard let model else { return [] }
         let viewModel = viewModel
-        var elements: [UIMenuElement] = []
+        var play: [UIMenuElement] = []
+        var personal: [UIMenuElement] = []
         if model.showsEpisodes {
-            elements.append(UIAction(
+            play.append(UIAction(
                 title: String(localized: "common.actions.shuffle"),
                 image: UIImage(systemName: "shuffle"),
             ) { _ in model.onShuffle() })
         }
         if viewModel.canSharePlay {
-            elements.append(UIAction(
+            play.append(UIAction(
                 title: String(localized: "sharePlay.action"),
                 image: UIImage(systemName: "shareplay"),
                 attributes: model.isActivatingSharePlay ? .disabled : [],
             ) { _ in model.onSharePlay() })
         }
         if viewModel.shouldShowBothWatchActions {
-            elements.append(UIAction(
+            personal.append(UIAction(
                 title: String(localized: "media.detail.watchAction.markUnwatched"),
                 image: UIImage(systemName: "checkmark.circle.fill"),
                 attributes: viewModel.isLoading || viewModel.isUpdatingWatchStatus ? .disabled : [],
@@ -473,7 +474,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             })
         }
         for option in viewModel.watchlistOptions {
-            elements.append(UIAction(
+            personal.append(UIAction(
                 title: option.title,
                 image: UIImage(systemName: option.systemImage),
                 attributes: viewModel.isLoading || option.isUpdating ? .disabled : [],
@@ -484,7 +485,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
         if AddToPlaylistViewModel.canAdd(viewModel.media.mediaItem),
            let services = model.environment[MediaServices.self]
         {
-            elements.append(AddToPlaylistMenu.make(for: viewModel.media.mediaItem, services: services) {
+            personal.append(AddToPlaylistMenu.make(for: viewModel.media.mediaItem, services: services) {
                 [weak self] alert in self?.present(alert, animated: true)
             })
         }
@@ -500,13 +501,8 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
         {
             management.append(manage)
         }
-        if !management.isEmpty {
-            elements.append(UIMenu(options: .displayInline, children: management))
-        }
-        if !viewModel.listsCopiesWithVersions {
-            elements += viewModel.copyMenuElements(libraryStore: libraryStore)
-        }
-        return elements
+        let copies = viewModel.listsCopiesWithVersions ? [] : viewModel.copyMenuElements(libraryStore: libraryStore)
+        return MediaMenuSection.menu([.play: play, .personal: personal, .tracks: copies, .manage: management])
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {

@@ -441,34 +441,31 @@ struct MediaDetailView: View {
                 Task { await viewModel.loadTrackSelection(for: episode.id) }
             }
         }
-        rail.menuElements = { media in
-            guard let episode = media.playableItem else { return [] }
-            return episodeMenuElements(for: episode)
+        rail.menuExtras = { media in
+            guard let episode = media.playableItem else { return [:] }
+            return episodeMenuExtras(for: episode)
         }
         return rail
     }
 
-    private func episodeMenuElements(for episode: MediaItem) -> [UIMenuElement] {
-        var elements: [UIMenuElement] = [UIAction(
+    private func episodeMenuExtras(for episode: MediaItem) -> [MediaMenuSection: [UIMenuElement]] {
+        var extras: [MediaMenuSection: [UIMenuElement]] = [.play: [UIAction(
             title: String(localized: "sharePlay.action"),
             image: UIImage(systemName: "shareplay"),
             attributes: sharePlayCoordinator.isActivating ? .disabled : [],
         ) { _ in
             Task { await activateSharePlay(for: episode) }
-        }]
+        }]]
         if viewModel.hasTrackSelection(for: episode.id) {
-            elements.append(UIMenu(
-                options: .displayInline,
-                children: viewModel.trackMenuElements(libraryStore: libraryStore),
-            ))
+            extras[.tracks] = viewModel.trackMenuElements(libraryStore: libraryStore)
         }
-        elements.append(UIAction(
+        extras[.manage] = [UIAction(
             title: String(localized: "media.fileInfo.title"),
             image: UIImage(systemName: "doc.text.magnifyingglass"),
         ) { _ in
             fileInfoMedia = episode
-        })
-        return elements
+        }]
+        return extras
     }
 
     private struct PageColorsTrigger: Equatable {

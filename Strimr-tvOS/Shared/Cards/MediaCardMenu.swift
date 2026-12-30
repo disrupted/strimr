@@ -5,26 +5,22 @@ extension MediaCardMenuController {
         for media: MediaDisplayItem,
         services: MediaServices?,
         in environment: MediaCardMenuEnvironment,
+        extras: [MediaMenuSection: [UIMenuElement]] = [:],
     ) -> UIMenu? {
         let disabled: UIMenuElement.Attributes = isPerforming ? .disabled : []
         if let item = media.playableItem, let services, environment.actions != nil {
-            let children = entries(for: item, services: services, in: environment)
-                .compactMap { entry -> UIMenuElement? in
-                    if let submenu = submenu(for: entry, on: item, services: services, in: environment) {
-                        return submenu
-                    }
-                    let (title, symbol) = switch entry {
-                    case let .action(action): (action.title, action.systemImage)
-                    case .watchlist: (String(localized: "explore.watchlist.menu"), "bookmark")
-                    }
-                    return UIAction(
-                        title: title,
-                        image: UIImage(systemName: symbol),
-                        attributes: disabled,
-                    ) { [weak self] _ in
-                        self?.perform(entry, on: item, services: services, in: environment)
-                    }
-                }
+            var sections: [MediaMenuSection: [UIMenuElement]] = [:]
+            for entry in entries(for: item, services: services, in: environment) {
+                sections[entry.section, default: []].append(
+                    element(for: entry, on: item, services: services, in: environment),
+                )
+            }
+            // Manage closes the menu, also after what a screen adds.
+            for (section, elements) in extras {
+                let own = sections[section] ?? []
+                sections[section] = section == .manage ? elements + own : own + elements
+            }
+            let children = MediaMenuSection.menu(sections)
             return children.isEmpty ? nil : UIMenu(children: children)
         }
         if let target = Self.managesPlaylist(media, services: services) {
@@ -59,13 +55,35 @@ extension MediaCardMenuController {
         return nil
     }
 
+    private func element(
+        for entry: MediaCardMenuEntry,
+        on item: MediaItem,
+        services: MediaServices,
+        in environment: MediaCardMenuEnvironment,
+    ) -> UIMenuElement {
+        if let submenu = submenu(for: entry, on: item, services: services, in: environment) {
+            return submenu
+        }
+        let (title, symbol) = switch entry {
+        case let .action(action): (action.title, action.systemImage)
+        case .watchlist: (String(localized: "explore.watchlist.menu"), "bookmark")
+        }
+        return UIAction(
+            title: title,
+            image: UIImage(systemName: symbol),
+            attributes: isPerforming ? .disabled : [],
+        ) { [weak self] _ in
+            self?.perform(entry, on: item, services: services, in: environment)
+        }
+    }
+
     /// Choices that used to open a dialog, as submenus: UIKit menus nest well on tvOS, unlike SwiftUI ones.
     private func submenu(
         for entry: MediaCardMenuEntry,
         on item: MediaItem,
         services: MediaServices,
         in environment: MediaCardMenuEnvironment,
-    ) -> UIMenu? {
+    ) -> UIMenuElement? {
         switch entry {
         case .action(.addToPlaylist):
             AddToPlaylistMenu.make(for: item, services: services, present: Self.present)
@@ -89,7 +107,7 @@ extension MediaCardMenuController {
         for item: MediaItem,
         services: MediaServices,
         in environment: MediaCardMenuEnvironment,
-    ) -> UIMenu? {
+    ) -> UIMenuElement? {
         guard let registry = environment.exploreRegistry else { return nil }
         let options = UIDeferredMenuElement.uncached { [weak self] completion in
             Task {
@@ -113,6 +131,9 @@ extension MediaCardMenuController {
                     }
                 })
             }
+        }
+        if registry.watchlistSources.count == 1 {
+            return options
         }
         return UIMenu(
             title: String(localized: "explore.watchlist.menu"),

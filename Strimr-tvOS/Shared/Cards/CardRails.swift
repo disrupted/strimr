@@ -43,7 +43,7 @@ struct CardRail: Identifiable {
     var revealedItemID: String?
     var onFocus: ((MediaDisplayItem) -> Void)?
     var hidesGoToSeries = false
-    var menuElements: ((MediaDisplayItem) -> [UIMenuElement])?
+    var menuExtras: ((MediaDisplayItem) -> [MediaMenuSection: [UIMenuElement]])?
 
     fileprivate var hasCards: Bool {
         !items.isEmpty || !people.isEmpty || !exploreItems.isEmpty || !artworks.isEmpty
@@ -933,9 +933,10 @@ final class CardRailsController: UIViewController, UICollectionViewDelegate,
                     menuEnvironment.isInContinueWatching = rail.isInContinueWatching
                     menuEnvironment.hidesGoToSeries = menuEnvironment.hidesGoToSeries || rail.hidesGoToSeries
                 }
-                let shared = menu?.menu(for: media, services: services(for: media), in: menuEnvironment)
-                let children = (shared?.children ?? []) + (rail?.menuElements?(media) ?? [])
-                return children.isEmpty ? nil : UIMenu(children: children)
+                return menu?.menu(
+                    for: media, services: services(for: media), in: menuEnvironment,
+                    extras: rail?.menuExtras?(media) ?? [:],
+                )
             }
         case let .person(railID, id):
             guard let person = peopleByRail[railID]?[id] else { return }

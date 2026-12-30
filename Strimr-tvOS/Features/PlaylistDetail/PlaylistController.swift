@@ -312,13 +312,13 @@ final class PlaylistController: UIViewController, UICollectionViewDelegate {
     private func menu(for entry: PlaylistEntry, actions: PlaylistScreenActions) -> UIMenu {
         var children: [UIMenuElement] = [
             UIAction(
-                title: String(localized: "playlist.actions.playFromHere"),
-                image: UIImage(systemName: "play.fill"),
-            ) { _ in actions.onPlayEntry(entry) },
-            UIAction(
                 title: String(localized: "playlist.actions.showDetails"),
                 image: UIImage(systemName: "info.circle"),
             ) { _ in actions.onSelectMedia(entry.media) },
+            UIAction(
+                title: String(localized: "playlist.actions.playFromHere"),
+                image: UIImage(systemName: "play.fill"),
+            ) { _ in actions.onPlayEntry(entry) },
         ]
         guard viewModel.canEdit else { return UIMenu(children: children) }
         let viewModel = viewModel

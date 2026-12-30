@@ -99,7 +99,11 @@ final class MediaCardMenuController {
            environment.exploreRegistry?.watchlistSources.isEmpty == false,
            isOnline
         {
-            entries.append(.watchlist)
+            let index = entries.lastIndex {
+                [.addFavorite, .removeFavorite, .markWatched, .markUnwatched].map(MediaCardMenuEntry.action)
+                    .contains($0)
+            }
+            entries.insert(.watchlist, at: index.map { $0 + 1 } ?? entries.endIndex)
         }
         return entries
     }
