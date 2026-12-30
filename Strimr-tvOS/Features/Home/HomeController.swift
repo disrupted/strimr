@@ -46,7 +46,6 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
     private let pageBackGuide = UIFocusGuide()
     private let pageForwardGuide = UIFocusGuide()
     private let playColors = PlayButtonColorLoader()
-    private lazy var browsingTextTop = browsingText.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
     private lazy var railsTop = rails.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
     private lazy var railsHeight = rails.view.heightAnchor.constraint(equalToConstant: 0)
 
@@ -146,7 +145,7 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
             textGap,
             browsingText.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
             browsingText.widthAnchor.constraint(equalTo: safeArea.widthAnchor, multiplier: Self.textWidth),
-            browsingTextTop,
+            browsingText.topAnchor.constraint(equalTo: safeArea.topAnchor),
 
             messageLabel.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
             messageLabel.trailingAnchor.constraint(lessThanOrEqualTo: safeArea.trailingAnchor),
@@ -194,10 +193,6 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         model?.environment[SettingsManager.self]?.interface
     }
 
-    private var textInset: CGFloat {
-        model?.environment.sidebarLabelInset ?? 0
-    }
-
     private func rowsTop(isShowcase: Bool) -> CGFloat {
         let height = view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom
         let posterScale = interface?.posterSize.scale ?? 1
@@ -206,7 +201,6 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
                 screenHeight: height,
                 posterScale: posterScale,
                 heroSize: interface?.heroSize ?? .standard,
-                textInset: textInset,
             )
         }
         // The focus engine ignores cards too far below the screen, so moving down from the hero would go nowhere.
@@ -218,8 +212,7 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         let browsingTop = rowsTop(isShowcase: false)
         railsTop.constant = isShowcase == true ? rowsTop(isShowcase: true) : browsingTop
         railsHeight.constant = max(0, view.bounds.height - view.safeAreaInsets.top - browsingTop)
-        browsingTextTop.constant = textInset
-        browsingText.maxHeight = browsingTop - LayoutMetrics.heroRowsGap - textInset
+        browsingText.maxHeight = browsingTop - LayoutMetrics.heroRowsGap
     }
 
     // MARK: Content

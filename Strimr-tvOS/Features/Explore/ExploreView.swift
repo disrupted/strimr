@@ -4,7 +4,6 @@ import UIKit
 /// The Explore tab on tvOS: a hero describing the focused card above the actions and the rails of the active source.
 @MainActor
 struct ExploreView: View {
-    @Environment(\.sidebarLabelInset) private var sidebarLabelInset
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(ExploreSourceRegistry.self) private var registry
@@ -38,7 +37,7 @@ struct ExploreView: View {
                     ExploreHero(
                         fallback: viewModel.rails.first?.items.first,
                         maxWidth: proxy.size.width * 0.60,
-                        maxHeight: rowsTop(in: proxy) - LayoutMetrics.heroRowsGap - sidebarLabelInset,
+                        maxHeight: rowsTop(in: proxy) - LayoutMetrics.heroRowsGap,
                     )
 
                     // The rails keep the lower part of the screen, so they never jump when the hero arrives.
@@ -71,7 +70,6 @@ struct ExploreView: View {
             screenHeight: proxy.size.height,
             posterScale: settingsManager.interface.posterSize.scale,
             heroSize: settingsManager.interface.heroSize,
-            textInset: sidebarLabelInset,
         )
     }
 
@@ -140,7 +138,6 @@ struct ExploreView: View {
 /// Reads the focused card apart from `ExploreView`, so a focus move never rebuilds the rails.
 private struct ExploreHero: View {
     @Environment(ExploreFocusModel.self) private var focusModel
-    @Environment(\.sidebarLabelInset) private var sidebarLabelInset
     let fallback: ExploreItem?
     let maxWidth: CGFloat
     let maxHeight: CGFloat
@@ -157,7 +154,6 @@ private struct ExploreHero: View {
                     }
                 }
                 .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: .topLeading)
-                .padding(.top, sidebarLabelInset)
             }
         }
     }

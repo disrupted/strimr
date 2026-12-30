@@ -204,19 +204,14 @@ enum LayoutMetrics {
 
         /// Where rows start below a hero. Rows of tall posters rise so a whole row still fits above the bottom safe
         /// area, where the focus engine skips cards. A compact hero never pushes the rows below the standard one.
-        static func heroRowsTop(
-            screenHeight: CGFloat,
-            posterScale: CGFloat,
-            heroSize: HeroSize,
-            textInset: CGFloat = 0,
-        ) -> CGFloat {
+        static func heroRowsTop(screenHeight: CGFloat, posterScale: CGFloat, heroSize: HeroSize) -> CGFloat {
             let growth = cardGrowth(for: .portrait, posterScale: posterScale)
             let standard = screenHeight * 0.40 - growth
             switch heroSize {
             case .standard:
                 return standard
             case .compact:
-                return min(max(screenHeight * 0.30 - growth, heroRowsMinTop + textInset), standard)
+                return min(max(screenHeight * 0.30 - growth, heroRowsMinTop), standard)
             }
         }
 
