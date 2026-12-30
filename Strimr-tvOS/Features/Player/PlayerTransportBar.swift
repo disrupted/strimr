@@ -361,9 +361,9 @@ final class PlayerTransportBar: UIView {
     }
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
-        guard isFocused else { return }
         switch recognizer.state {
         case .began, .changed:
+            guard isFocused else { return }
             let width = window?.bounds.width ?? 1920
             onPan?(Double(recognizer.translation(in: self).x / width))
         case .ended, .cancelled, .failed:

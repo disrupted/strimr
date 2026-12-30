@@ -401,7 +401,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
         let bar = controls.transportBar
         bar.onArrowPress = { [weak self] forward in
             guard let self, chrome.beginArrowPress(forward: forward) else { return }
-            if chrome.viewModel.isPaused || chrome.isScrubActive {
+            if chrome.canScrub {
                 chrome.scrubStep(forward: forward)
             } else {
                 chrome.jump(forward: forward)
@@ -419,7 +419,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
         // Swipes only scrub while paused, as in the system player; during playback they keep the controls up.
         bar.onPan = { [weak self] fraction in
             guard let self else { return }
-            if chrome.viewModel.isPaused || chrome.isScrubActive {
+            if chrome.canScrub {
                 chrome.scrubPan(fraction: fraction)
             } else if abs(fraction) * 1920 >= Self.swipeDistance {
                 chrome.registerInteraction()

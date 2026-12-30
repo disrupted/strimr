@@ -62,6 +62,10 @@ final class PlayerChrome: ChangeObserving {
     @ObservationIgnored private let settingsManager: SettingsManager
     @ObservationIgnored private var scrub = PlayerScrubSession()
     @ObservationIgnored private var panStartPosition: Double?
+    /// A swipe that already ended a scrub must not start the next one before the finger lifts.
+    @ObservationIgnored private var ignoresPan = false
+    /// The player still reports a pause until it plays again, and a moving thumb must not start a scrub in between.
+    @ObservationIgnored private var isResuming = false
     @ObservationIgnored private var arrowPressOrigin: Double?
     @ObservationIgnored private var arrowPressStart: Double?
     @ObservationIgnored private var arrowHoldWorkItem: DispatchWorkItem?
@@ -223,6 +227,11 @@ final class PlayerChrome: ChangeObserving {
     }
 
     private func handlePauseChange(isPaused: Bool) {
+        isResuming = false
+        // A scrub keeps the controls up, so none may outlast the pause.
+        if !isPaused, scrub.isActive {
+            cancelScrub()
+        }
         if isPaused {
             guard !pauseScreen.isPresented, !isShowingLiveChannels, adjustmentBar != .zoom else { return }
             showControls(temporarily: false)
@@ -290,6 +299,11 @@ final class PlayerChrome: ChangeObserving {
             session.sleepTimer.pauseNow()
             return
         }
+        if scrub.isActive {
+            commitScrub(resuming: true)
+            return
+        }
+        isResuming = playerController.isPaused && !isResuming
         playerController.togglePlayback()
         // The zoom bar keeps the picture clear, and its open bar would keep the controls from hiding again.
         if adjustmentBar == .zoom {
@@ -343,7 +357,7 @@ final class PlayerChrome: ChangeObserving {
             }
         case .resumeFromPauseScreen:
             _ = dismissPauseScreen()
-            playerController.resume()
+            resume()
         case .togglePlayPause:
             togglePlayPause()
         case .showControls:
@@ -454,6 +468,16 @@ final class PlayerChrome: ChangeObserving {
         scrub.isActive
     }
 
+    /// As in the system player, the timeline only scrubs while paused.
+    var canScrub: Bool {
+        scrub.isActive || playerController.isPaused && !isResuming
+    }
+
+    private func resume() {
+        isResuming = playerController.isPaused
+        playerController.resume()
+    }
+
     private func beginScrubIfNeeded() {
         guard scrub.begin(at: timelinePosition) else { return }
         timelinePosition = viewModel.position
@@ -477,7 +501,7 @@ final class PlayerChrome: ChangeObserving {
 
     /// Follows a swipe on the touch surface: `fraction` is how far it went across the surface.
     func scrubPan(fraction: Double) {
-        guard autoScroll == nil else { return }
+        guard autoScroll == nil, !ignoresPan else { return }
         if panStartPosition == nil {
             beginScrubIfNeeded()
             panStartPosition = timelinePosition
@@ -490,12 +514,18 @@ final class PlayerChrome: ChangeObserving {
     /// The playhead stays where the swipe left it, previewing, until a click commits it.
     func endScrubPan() {
         panStartPosition = nil
+        ignoresPan = false
+    }
+
+    private func releasePan() {
+        ignoresPan = panStartPosition != nil
+        panStartPosition = nil
     }
 
     /// Like the system player, confirming a scrub made while paused resumes playback.
     func commitScrub(resuming: Bool) {
-        panStartPosition = nil
         guard scrub.commit() else { return }
+        releasePan()
         session.isScrubbing = false
         animated(Motion.crossfade) { scrubOrigin = nil }
         playerController.endScrubPreviewing()
@@ -508,8 +538,8 @@ final class PlayerChrome: ChangeObserving {
     }
 
     func cancelScrub() {
-        panStartPosition = nil
         guard scrub.cancel() != nil else { return }
+        releasePan()
         session.isScrubbing = false
         animated(Motion.crossfade) { scrubOrigin = nil }
         playerController.endScrubPreviewing()
@@ -575,7 +605,7 @@ final class PlayerChrome: ChangeObserving {
         let target = commit ? timelinePosition : autoScroll.origin
         session.seek(to: target)
         timelinePosition = target
-        playerController.resume()
+        resume()
     }
 
     private func endAutoScrollSession() {
@@ -595,7 +625,7 @@ final class PlayerChrome: ChangeObserving {
         session.seek(to: 0)
         timelinePosition = 0
         if playerController.isPaused {
-            playerController.resume()
+            resume()
         }
         hideTabs()
     }
