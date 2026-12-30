@@ -210,7 +210,7 @@ extension PlaybackStatistics {
         var rows: [Row] = []
         let format = source.videoStreamFormat
 
-        if let codec = source.videoCodec.map(videoCodecLabel) {
+        if let codec = source.videoCodec.map(CodecLabel.video) {
             rows.append(Row(field: .codec, value: joined(codec, format?.profile)))
         }
 
@@ -292,7 +292,7 @@ extension PlaybackStatistics {
         guard let renderer = source.subtitleRenderer else { return [] }
         var rows: [Row] = []
         if let codec = source.subtitleCodec, renderer != .burnedIn {
-            rows.append(Row(field: .subtitleFormat, value: subtitleCodecLabel(codec)))
+            rows.append(Row(field: .subtitleFormat, value: CodecLabel.subtitle(codec)))
         }
         let rendering = switch renderer {
         case .burnedIn: String(localized: "player.statistics.subtitles.burnedIn")
@@ -493,35 +493,8 @@ extension PlaybackStatistics {
         return String(localized: "player.statistics.channels \(track.channels)")
     }
 
-    private static func videoCodecLabel(_ codec: String) -> String {
-        switch codec.lowercased() {
-        case "h264": "H.264"
-        case "hevc", "h265": "HEVC"
-        case "av1": "AV1"
-        case "vp9": "VP9"
-        case "vp8": "VP8"
-        case "mpeg2video": "MPEG-2"
-        case "mpeg4": "MPEG-4"
-        case "vc1": "VC-1"
-        case let other: other.uppercased()
-        }
-    }
-
     private static func audioCodecLabel(_ track: TrackInfo) -> String {
-        let codec = switch track.codec.lowercased() {
-        case "truehd": "TrueHD"
-        case "eac3": "E-AC-3"
-        case "ac3": "AC-3"
-        case "dts", "dca": "DTS"
-        case "aac": "AAC"
-        case "flac": "FLAC"
-        case "opus": "Opus"
-        case "vorbis": "Vorbis"
-        case "mp3": "MP3"
-        case "alac": "ALAC"
-        case let other where other.hasPrefix("pcm"): "PCM"
-        case let other: other.uppercased()
-        }
+        let codec = CodecLabel.audio(track.codec)
         // libavcodec repeats the codec in its profiles, such as "Dolby TrueHD + Dolby Atmos" or "DTS-HD MA + DTS:X".
         var parts = (track.profile ?? "").components(separatedBy: " + ").compactMap { part -> String? in
             switch part {
@@ -540,19 +513,6 @@ extension PlaybackStatistics {
             parts.insert(codec, at: 0)
         }
         return parts.joined(separator: " · ")
-    }
-
-    private static func subtitleCodecLabel(_ codec: String) -> String {
-        switch codec.lowercased() {
-        case "subrip", "srt": "SRT"
-        case "ass", "ssa": "ASS"
-        case "webvtt", "vtt": "WebVTT"
-        case "hdmv_pgs_subtitle", "pgs", "pgssub": "PGS"
-        case "dvd_subtitle", "dvdsub", "vobsub": "VobSub"
-        case "dvb_subtitle", "dvbsub": "DVB"
-        case "mov_text": "TX3G"
-        case let other: other.uppercased()
-        }
     }
 
     private static func containerLabel(_ format: String) -> String? {

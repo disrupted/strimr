@@ -107,9 +107,7 @@ extension MediaFileVersion {
     private var videoCodecLabel: String? {
         switch signatureComponents.videoCodec {
         case "": nil
-        case "h264": "H.264"
-        case "hevc": "HEVC"
-        case let codec: codec.uppercased()
+        case let codec: CodecLabel.video(codec)
         }
     }
 
@@ -117,14 +115,7 @@ extension MediaFileVersion {
         let audio = primaryAudioStream
         let codec: String? = switch (audioCodec ?? audio?.codec)?.lowercased() {
         case nil, "": nil
-        case "truehd": "TrueHD"
-        case "eac3": "E-AC-3"
-        case "ac3": "AC-3"
-        case "dca", "dts": "DTS"
-        case "flac": "FLAC"
-        case "aac": "AAC"
-        case "opus": "Opus"
-        case let value?: value.uppercased()
+        case let value?: CodecLabel.audio(value)
         }
         let channels = (audioChannels ?? audio?.channels).map(Self.channelLabel)
         let components = [codec, audio?.spatialFormat, channels].compactMap(\.self)
