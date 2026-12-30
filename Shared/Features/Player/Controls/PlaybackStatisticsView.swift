@@ -113,7 +113,7 @@ private struct PlaybackStatisticsColumn: View {
 
     private func header(_ kind: PlaybackStatistics.SectionKind) -> some View {
         #if os(tvOS)
-            VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 14) {
                 Text(kind.title)
                     .fontWeight(.semibold)
                     .foregroundStyle(.textPrimary)
@@ -122,6 +122,7 @@ private struct PlaybackStatisticsColumn: View {
                     .fill(.white.opacity(0.2))
                     .frame(height: 1)
             }
+            .padding(.bottom, 6)
         #else
             Text(kind.title)
                 .eyebrowStyle()
