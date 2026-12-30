@@ -124,7 +124,10 @@ private final class FileInfoController: UIViewController {
             )
             if index == 0 {
                 let heading = FileInfoStyle.label(title, font: .systemFont(ofSize: 38, weight: .bold))
-                let top = UIStackView(arrangedSubviews: [heading, view])
+                let isMissing = info.versions.count == 1 && FileInfoVersionView.isMissing(version)
+                let top = UIStackView(arrangedSubviews: [
+                    isMissing ? FileInfoStyle.row([heading, FileInfoStyle.missingBadge()]) : heading, view,
+                ])
                 top.axis = .vertical
                 top.spacing = info.versions.count == 1 ? 8 : 32
                 stack.addArrangedSubview(top)
@@ -150,6 +153,26 @@ private enum FileInfoStyle {
         label.numberOfLines = 0
         return label
     }
+
+    static func missingBadge() -> UIView {
+        let badge = StatusBadgeView(StatusBadge(
+            symbol: "exclamationmark.triangle.fill",
+            color: .white,
+            text: String(localized: "media.versions.unavailable"),
+        ))
+        badge.backgroundColor = .systemRed
+        badge.setContentHuggingPriority(.required, for: .horizontal)
+        return badge
+    }
+
+    static func row(_ views: [UIView]) -> UIView {
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.fittingSizeLevel, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: views + [spacer])
+        row.spacing = 18
+        row.alignment = .center
+        return row
+    }
 }
 
 /// The file's path across the whole width, with its details in columns below.
@@ -159,7 +182,7 @@ private final class FileInfoVersionView: UIStackView {
         axis = .vertical
         spacing = 8
         if let title {
-            addArrangedSubview(heading(title, isActive: isActive))
+            addArrangedSubview(heading(title, isActive: isActive, isMissing: Self.isMissing(version)))
         }
         for path in version.parts.compactMap(\.path) {
             addArrangedSubview(FileInfoStyle.label(path, font: .systemFont(ofSize: 24), color: FileInfoStyle.secondary))
@@ -179,19 +202,21 @@ private final class FileInfoVersionView: UIStackView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func heading(_ title: String, isActive: Bool) -> UIView {
+    static func isMissing(_ version: MediaFileVersion) -> Bool {
+        !version.isAvailable || version.parts.contains { $0.exists == false || $0.accessible == false }
+    }
+
+    private func heading(_ title: String, isActive: Bool, isMissing: Bool) -> UIView {
         let label = FileInfoStyle.label(title, font: .systemFont(ofSize: 30, weight: .semibold))
-        guard isActive else { return label }
+        let badges = isMissing ? [FileInfoStyle.missingBadge()] : []
+        guard isActive else { return FileInfoStyle.row([label] + badges) }
         let checkmark = UIImageView(image: UIImage(
             systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold),
         ))
         checkmark.tintColor = .white
         checkmark.setContentHuggingPriority(.required, for: .horizontal)
         label.accessibilityTraits.insert(.selected)
-        let row = UIStackView(arrangedSubviews: [checkmark, label])
-        row.spacing = 14
-        row.alignment = .center
-        return row
+        return FileInfoStyle.row([checkmark, label] + badges)
     }
 }
 
@@ -280,8 +305,7 @@ struct FileInfoSection {
     }
 
     private static func file(_ version: MediaFileVersion) -> FileInfoSection {
-        let no = String(localized: "media.fileInfo.no")
-        return FileInfoSection(title: String(localized: "media.fileInfo.file"), rows: [
+        FileInfoSection(title: String(localized: "media.fileInfo.file"), rows: [
             Row(String(localized: "media.fileInfo.container"), version.container?.uppercased()),
             Row(String(localized: "media.fileInfo.size"), version.totalSizeText),
             Row(String(localized: "media.fileInfo.duration"), version.durationText),
@@ -289,14 +313,6 @@ struct FileInfoSection {
             Row(
                 String(localized: "media.fileInfo.attachments"),
                 version.attachments.isEmpty ? nil : version.attachments.count.formatted(),
-            ),
-            Row(
-                String(localized: "media.fileInfo.filePresent"),
-                version.parts.contains { $0.exists == false } ? no : nil,
-            ),
-            Row(
-                String(localized: "media.fileInfo.fileReadable"),
-                version.parts.contains { $0.accessible == false } ? no : nil,
             ),
         ].compactMap(\.self))
     }
