@@ -402,7 +402,6 @@ private final class LibraryTileCell: UICollectionViewCell {
     private static let labelInset: CGFloat = 28
 
     private let imageView = UIImageView()
-    private let gradient = CAGradientLayer()
     private let symbolView = UIImageView()
     private let titleLabel = UILabel()
     private let captionLabel = UILabel()
@@ -424,16 +423,6 @@ private final class LibraryTileCell: UICollectionViewCell {
         contentView.addSubview(imageView)
 
         let overlay = imageView.overlayContentView
-        gradient.colors = [
-            UIColor.black.withAlphaComponent(0.8).cgColor,
-            UIColor.black.withAlphaComponent(0.35).cgColor,
-            UIColor.clear.cgColor,
-        ]
-        gradient.locations = [0, 0.45, 0.75]
-        gradient.startPoint = CGPoint(x: 0.5, y: 1)
-        gradient.endPoint = CGPoint(x: 0.5, y: 0)
-        overlay.layer.addSublayer(gradient)
-
         symbolView.tintColor = UIColor(Color.textSecondary)
         symbolView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
         symbolView.setContentHuggingPriority(.required, for: .horizontal)
@@ -465,14 +454,6 @@ private final class LibraryTileCell: UICollectionViewCell {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        gradient.frame = imageView.overlayContentView.bounds
-        CATransaction.commit()
     }
 
     override func prepareForReuse() {
@@ -519,8 +500,38 @@ private final class LibraryTileCell: UICollectionViewCell {
     }
 
     private func image(for artwork: ArtworkResource) async -> UIImage? {
-        guard let pixelSize else { return nil }
-        return await ArtworkResourceView.uiImage(for: artwork, pixelSize: pixelSize)
+        guard let pixelSize,
+              let image = await ArtworkResourceView.uiImage(for: artwork, pixelSize: pixelSize)
+        else { return nil }
+        return await Self.shaded(image, size: CGSize(width: pixelSize.width, height: pixelSize.height))
+    }
+
+    /// As a layer above the picture, the shade let a bright line through at the lower edge while the tile moved.
+    @concurrent
+    private nonisolated static func shaded(_ image: UIImage, size: CGSize) async -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let fill = max(size.width / image.size.width, size.height / image.size.height)
+            let drawn = CGSize(width: image.size.width * fill, height: image.size.height * fill)
+            image.draw(in: CGRect(
+                x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
+                width: drawn.width, height: drawn.height,
+            ))
+            drawShade(size: size, context: context.cgContext)
+        }
+    }
+
+    private nonisolated static func drawShade(size: CGSize, context: CGContext) {
+        let colors = [0.8, 0.35, 0].map { UIColor.black.withAlphaComponent($0).cgColor }
+        guard let gradient = CGGradient(
+            colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: [0, 0.45, 0.75],
+        ) else { return }
+        context.drawLinearGradient(
+            gradient, start: CGPoint(x: 0, y: size.height), end: .zero, options: [],
+        )
     }
 
     private func show(_ image: UIImage, animated: Bool) {
@@ -554,12 +565,13 @@ private final class LibraryTileCell: UICollectionViewCell {
             systemName: symbol,
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 44, weight: .medium),
         )?.withTintColor(UIColor(Color.textTertiary), renderingMode: .alwaysOriginal)
-        return UIGraphicsImageRenderer(size: size).image { _ in
+        return UIGraphicsImageRenderer(size: size).image { context in
             UIColor(Color.surfaceSubtle).setFill()
             UIRectFill(CGRect(origin: .zero, size: size))
             if let icon {
                 icon.draw(at: CGPoint(x: (size.width - icon.size.width) / 2, y: (size.height - icon.size.height) / 2))
             }
+            Self.drawShade(size: size, context: context.cgContext)
         }
     }
 }
