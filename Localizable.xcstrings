@@ -21193,7 +21193,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reset Settings"
+            "value" : "Reset settings"
           }
         },
         "fr" : {
@@ -24008,7 +24008,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove Address"
+            "value" : "Remove address"
           }
         },
         "fr" : {
@@ -24054,7 +24054,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect with a Custom Address"
+            "value" : "Connect with a custom address"
           }
         },
         "fr" : {
@@ -25452,7 +25452,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Downloads"
+            "value" : "Manage downloads"
           }
         },
         "fr" : {
@@ -25474,7 +25474,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Default Quality"
+            "value" : "Default quality"
           }
         },
         "fr" : {
@@ -25540,7 +25540,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Download on Wi-Fi Only"
+            "value" : "Download on Wi-Fi only"
           }
         },
         "fr" : {
@@ -25716,7 +25716,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Titles Under Posters"
+            "value" : "Titles under posters"
           }
         },
         "fr" : {
@@ -26028,7 +26028,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Group Search Results"
+            "value" : "Group search results"
           }
         },
         "fr" : {
@@ -26072,7 +26072,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Header Size"
+            "value" : "Header size"
           }
         },
         "fr" : {
@@ -26710,7 +26710,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tint Guide by Category"
+            "value" : "Tint guide by category"
           }
         },
         "fr" : {
@@ -27210,7 +27210,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Startup Screen"
+            "value" : "Startup screen"
           }
         },
         "fr" : {
@@ -27452,7 +27452,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Title Logo"
+            "value" : "Title logo"
           }
         },
         "fr" : {
@@ -27496,7 +27496,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Watched Badges"
+            "value" : "Watched badges"
           }
         },
         "fr" : {
@@ -28228,7 +28228,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit Custom Player"
+            "value" : "Edit custom player"
           }
         },
         "fr" : {
@@ -28382,7 +28382,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "URL Template"
+            "value" : "URL template"
           }
         },
         "fr" : {
@@ -28404,7 +28404,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Custom Player"
+            "value" : "Custom player"
           }
         },
         "fr" : {
@@ -28439,6 +28439,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将在 %@ 中播放，始终从头开始，每次只播放一个项目。播放进度和“已观看”状态不会同步到服务器。传递的链接包含您的服务器访问令牌。"
+          }
+        }
+      }
+    },
+    "settings.playback.externalPlayer.playIn" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play videos in"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire les vidéos dans"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频播放方式"
           }
         }
       }
@@ -29262,7 +29284,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show Info When Paused"
+            "value" : "Show info when paused"
           }
         },
         "fr" : {
@@ -30768,7 +30790,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Move to Bottom"
+            "value" : "Move to bottom"
           }
         },
         "fr" : {
@@ -30790,7 +30812,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Move to Top"
+            "value" : "Move to top"
           }
         },
         "fr" : {
@@ -30950,7 +30972,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Custom Address"
+            "value" : "Custom address"
           }
         },
         "fr" : {
@@ -31019,7 +31041,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Server Details"
+            "value" : "Server details"
           }
         },
         "fr" : {
@@ -31042,7 +31064,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enabled for This Profile"
+            "value" : "Enabled for this profile"
           }
         },
         "fr" : {

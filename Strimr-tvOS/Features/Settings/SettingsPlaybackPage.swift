@@ -11,21 +11,26 @@ extension SettingsPages {
             // Commercial markers come from DVR recordings in practice, so the settings stay hidden without Live TV.
             let hasLiveTV = !context.registry.liveTVServices.isEmpty
             return [
-                SettingsSection("externalPlayer", footer: viewModel.externalPlayerFooter, rows: [
-                    .link(
-                        "externalPlayer",
-                        title: String(localized: "settings.playback.externalPlayer.title"),
-                        value: viewModel.title(for: viewModel.selectedExternalPlayerOption),
-                    ) { externalPlayerOptions(viewModel) },
-                    viewModel.customExternalPlayer.map { player in
+                SettingsSection(
+                    "externalPlayer",
+                    header: String(localized: "settings.playback.externalPlayer.title"),
+                    footer: viewModel.externalPlayerFooter,
+                    rows: [
                         .link(
-                            "customPlayer",
-                            title: String(localized: "settings.playback.externalPlayer.custom.edit"),
-                        ) {
-                            customExternalPlayer(player) { viewModel.saveCustomExternalPlayer($0) }
-                        }
-                    },
-                ]),
+                            "externalPlayer",
+                            title: String(localized: "settings.playback.externalPlayer.playIn"),
+                            value: viewModel.title(for: viewModel.selectedExternalPlayerOption),
+                        ) { externalPlayerOptions(viewModel) },
+                        viewModel.customExternalPlayer.map { player in
+                            .link(
+                                "customPlayer",
+                                title: String(localized: "settings.playback.externalPlayer.custom.edit"),
+                            ) {
+                                customExternalPlayer(player) { viewModel.saveCustomExternalPlayer($0) }
+                            }
+                        },
+                    ],
+                ),
                 SettingsSection("quality", header: String(localized: "settings.playback.quality.section"), rows: [
                     .picker(
                         "quality",
