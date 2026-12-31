@@ -120,7 +120,8 @@ final class CardArtworkView: UIImageView {
     }
 
     private var isCardFocused: Bool {
-        sequence(first: self as UIView, next: \.superview).contains(where: \.isFocused)
+        guard let focused = window?.windowScene?.focusSystem?.focusedItem as? UIView else { return false }
+        return isDescendant(of: focused)
     }
 
     /// A new image ends the system's focus animation at once, so it waits for the end of it.

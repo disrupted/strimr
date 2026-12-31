@@ -36,7 +36,35 @@ private final class SeasonButton: UIButton {
     }
 }
 
+/// Creates a button when it first shows, as each one takes over a millisecond on the TV.
+private final class LazyButtonRow<Key: CaseIterable & Hashable>: UIStackView {
+    private var buttons: [Key: UIButton] = [:]
+
+    var showsNothing: Bool {
+        buttons.values.allSatisfy(\.isHidden)
+    }
+
+    func show(_ key: Key, if isShown: Bool = true, make: () -> UIButton, update: (UIButton) -> Void) {
+        buttons[key]?.isHidden = !isShown
+        guard isShown else { return }
+        let button = buttons[key] ?? make()
+        if buttons[key] == nil {
+            insertArrangedSubview(button, at: Key.allCases.prefix { $0 != key }.count { buttons[$0] != nil })
+            buttons[key] = button
+        }
+        update(button)
+    }
+}
+
 final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
+    private enum Action: CaseIterable {
+        case play, playFromStart, playCopy, watched, favorite, rate, more
+    }
+
+    private enum Pill: CaseIterable {
+        case version, audio, subtitles, editions
+    }
+
     private static let heroWidth: CGFloat = 0.6
     private static let roundSize = HeroButtonStyle.height
     private static let mutedFill = HeroButtonStyle.mutedFill
@@ -49,24 +77,12 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
     private let viewModel: MediaDetailViewModel
     private let hero = MediaHeroTextView()
     private let playButton = UIButton(configuration: HeroButtonStyle.play)
-    private let playFromStartButton = HeroButtonStyle.round()
-    private let copyPlayButton = MediaDetailHeaderController.copyPlayButton()
-    private let watchButton = HeroButtonStyle.round()
-    private let favoriteButton = HeroButtonStyle.round()
-    private let rateButton = HeroButtonStyle.round()
-    private let moreButton = HeroButtonStyle.round()
-    private let versionPill = HeroButtonStyle.picker(symbol: "film.stack")
-    private let audioPill = HeroButtonStyle.picker(symbol: "speaker.wave.2.fill")
-    private let subtitlePill = HeroButtonStyle.picker(symbol: "captions.bubble.fill")
-    private let editionsPill = HeroButtonStyle.picker(symbol: "rectangle.stack")
     private let trackError = UILabel()
     private let seasonStatus = UILabel()
     private let seasonScroll = UIScrollView()
     private let seasonRow = UIStackView()
-    private lazy var actionRow = UIStackView(arrangedSubviews: [
-        playButton, playFromStartButton, copyPlayButton, watchButton, favoriteButton, rateButton, moreButton,
-    ])
-    private lazy var pillRow = UIStackView(arrangedSubviews: [versionPill, audioPill, subtitlePill, editionsPill])
+    private let actionRow = LazyButtonRow<Action>()
+    private let pillRow = LazyButtonRow<Pill>()
     private var seasonButtons: [(season: MediaItem, button: SeasonButton)] = []
     private var shownPlayProgress: Double?
     private weak var focusBeforeLeavingPage: UIView?
@@ -97,12 +113,6 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
         ]
     }
 
-    private static func copyPlayButton() -> UIButton {
-        let button = UIButton(configuration: HeroButtonStyle.muted(symbol: "play.fill"))
-        button.heightAnchor.constraint(equalToConstant: roundSize).isActive = true
-        return button
-    }
-
     private static func playImage(progress: Double?) -> UIImage? {
         let glyph = UIImage(systemName: "play.fill")
         guard let progress else { return glyph }
@@ -123,7 +133,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        for row in [actionRow, pillRow, seasonRow] {
+        for row in [actionRow, pillRow, seasonRow] as [UIStackView] {
             row.spacing = 16
             row.alignment = .center
         }
@@ -162,39 +172,55 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
         ])
 
         playButton.addAction(UIAction { [weak self] _ in self?.model?.onPlay() }, for: .primaryActionTriggered)
-        playFromStartButton.addAction(
-            UIAction { [weak self] _ in self?.model?.onPlayFromStart() }, for: .primaryActionTriggered,
-        )
-        playFromStartButton.configuration?.image = UIImage(systemName: "arrow.counterclockwise")
-        playFromStartButton.accessibilityLabel = String(localized: "media.detail.playFromStart")
-        copyPlayButton.addAction(UIAction { [weak self] _ in
+        actionRow.show(.play, make: { playButton }, update: { _ in })
+    }
+
+    private func roundButton(
+        symbol: String? = nil, label: String? = nil, action: @escaping (MediaDetailHeaderController) -> Void,
+    ) -> UIButton {
+        let button = HeroButtonStyle.round()
+        if let symbol {
+            button.configuration?.image = UIImage(systemName: symbol)
+        }
+        button.accessibilityLabel = label
+        button.addAction(UIAction { [weak self] _ in self.map(action) }, for: .primaryActionTriggered)
+        return button
+    }
+
+    private func playCopyButton() -> UIButton {
+        let button = UIButton(configuration: HeroButtonStyle.muted(symbol: "play.fill"))
+        button.heightAnchor.constraint(equalToConstant: Self.roundSize).isActive = true
+        button.addAction(UIAction { [weak self] _ in
             guard let self, let copy = reachableCopy else { return }
             model?.onPlayCopy(copy)
         }, for: .primaryActionTriggered)
-        watchButton.addAction(UIAction { [weak self] _ in self?.toggleWatched() }, for: .primaryActionTriggered)
-        favoriteButton.addAction(UIAction { [weak self] _ in
-            guard let viewModel = self?.viewModel else { return }
-            Task { await viewModel.toggleFavoriteStatus() }
-        }, for: .primaryActionTriggered)
-        rateButton.addAction(UIAction { [weak self] _ in self?.viewModel.beginRating() }, for: .primaryActionTriggered)
-        rateButton.accessibilityLabel = String(localized: "media.detail.action.rate")
-        moreButton.configuration?.image = UIImage(systemName: "ellipsis")
-        moreButton.accessibilityLabel = String(localized: "common.actions.more")
-        moreButton.showsMenuAsPrimaryAction = true
-        moreButton.menu = deferredMenu { $0.moreMenuElements() }
-        versionPill.menu = deferredMenu { $0.viewModel.versionMenuElements(libraryStore: $0.libraryStore) }
-        audioPill.menu = deferredMenu { $0.viewModel.audioMenuElements() }
-        subtitlePill.menu = deferredMenu {
-            $0.viewModel.subtitleMenuElements(onSearch: $0.model?.onSearchSubtitles)
-        }
-        editionsPill.addAction(UIAction { [weak self] _ in
+        return button
+    }
+
+    private func moreButton() -> UIButton {
+        let button = HeroButtonStyle.round()
+        button.configuration?.image = UIImage(systemName: "ellipsis")
+        button.accessibilityLabel = String(localized: "common.actions.more")
+        button.showsMenuAsPrimaryAction = true
+        button.menu = deferredMenu { $0.moreMenuElements() }
+        return button
+    }
+
+    private func pill(symbol: String, label: String.LocalizationValue, menu: UIMenu) -> UIButton {
+        let pill = HeroButtonStyle.picker(symbol: symbol)
+        pill.accessibilityLabel = String(localized: label)
+        pill.menu = menu
+        return pill
+    }
+
+    private func editionsPill() -> UIButton {
+        let pill = HeroButtonStyle.picker(symbol: "rectangle.stack")
+        pill.addAction(UIAction { [weak self] _ in
             guard let viewModel = self?.viewModel, viewModel.otherEditions.count == 1,
                   let edition = viewModel.otherEditions.first else { return }
             viewModel.selectEdition(edition)
         }, for: .primaryActionTriggered)
-        versionPill.accessibilityLabel = String(localized: "media.versions.title")
-        audioPill.accessibilityLabel = String(localized: "player.settings.audio")
-        subtitlePill.accessibilityLabel = String(localized: "player.settings.subtitles")
+        return pill
     }
 
     private func deferredMenu(_ elements: @escaping (MediaDetailHeaderController) -> [UIMenuElement]) -> UIMenu {
@@ -306,68 +332,106 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
         }
         updatePlayColor(model)
 
-        playFromStartButton.isHidden = !viewModel.shouldShowPlayFromStartButton
+        actionRow.show(.playFromStart, if: viewModel.shouldShowPlayFromStartButton) {
+            roundButton(
+                symbol: "arrow.counterclockwise", label: String(localized: "media.detail.playFromStart"),
+            ) { $0.model?.onPlayFromStart() }
+        } update: { _ in }
 
         let copy = reachableCopy
-        copyPlayButton.isHidden = copy == nil
-        copyPlayButton.configuration?.title = copy.map { String(localized: "media.availableOn.play \($0.serverName)") }
+        actionRow.show(.playCopy, if: copy != nil, make: playCopyButton) { button in
+            button.configuration?.title = copy
+                .map { String(localized: "media.availableOn.play \($0.serverName)") }
+        }
 
-        watchButton.configuration?.image = UIImage(systemName: viewModel.watchActionIcon)
-        watchButton.configuration?.showsActivityIndicator = viewModel.isUpdatingWatchStatus
-        watchButton.isEnabled = !viewModel.isLoading && !viewModel.isUpdatingWatchStatus
-        watchButton.accessibilityLabel = viewModel.shouldShowBothWatchActions
-            ? String(localized: "media.detail.watchAction.markWatched")
-            : viewModel.watchActionTitle
+        actionRow.show(.watched) {
+            roundButton { $0.toggleWatched() }
+        } update: { button in
+            button.configuration?.image = UIImage(systemName: viewModel.watchActionIcon)
+            button.configuration?.showsActivityIndicator = viewModel.isUpdatingWatchStatus
+            button.isEnabled = !viewModel.isLoading && !viewModel.isUpdatingWatchStatus
+            button.accessibilityLabel = viewModel.shouldShowBothWatchActions
+                ? String(localized: "media.detail.watchAction.markWatched")
+                : viewModel.watchActionTitle
+        }
 
-        let isBusyWithFavorite = viewModel.isLoadingFavoriteStatus || viewModel.isUpdatingFavoriteStatus
         let offersFavorites = model.environment[SettingsManager.self]?.interface.offersFavorites ?? true
-        favoriteButton.isHidden = !viewModel.shouldShowFavoriteButton || !offersFavorites
-        favoriteButton.configuration?.image = UIImage(systemName: viewModel.favoriteActionIcon)
-        favoriteButton.configuration?.showsActivityIndicator = isBusyWithFavorite
-        favoriteButton.isEnabled = !viewModel.isLoading && !isBusyWithFavorite
-        favoriteButton.accessibilityLabel = viewModel.favoriteActionTitle
+        actionRow.show(.favorite, if: viewModel.shouldShowFavoriteButton && offersFavorites) {
+            roundButton { controller in
+                Task { [viewModel = controller.viewModel] in await viewModel.toggleFavoriteStatus() }
+            }
+        } update: { button in
+            let isBusy = viewModel.isLoadingFavoriteStatus || viewModel.isUpdatingFavoriteStatus
+            button.configuration?.image = UIImage(systemName: viewModel.favoriteActionIcon)
+            button.configuration?.showsActivityIndicator = isBusy
+            button.isEnabled = !viewModel.isLoading && !isBusy
+            button.accessibilityLabel = viewModel.favoriteActionTitle
+        }
 
-        rateButton.isHidden = !viewModel.canRate
-        rateButton.configuration?.image = UIImage(systemName: viewModel.userRating == nil ? "star" : "star.fill")
-        rateButton.isEnabled = !viewModel.isLoading
-        rateButton.accessibilityValue = UserRating.accessibilityValue(viewModel.userRating?.value ?? 0)
+        actionRow.show(.rate, if: viewModel.canRate) {
+            roundButton(label: String(localized: "media.detail.action.rate")) { $0.viewModel.beginRating() }
+        } update: { button in
+            button.configuration?.image = UIImage(systemName: viewModel.userRating == nil ? "star" : "star.fill")
+            button.isEnabled = !viewModel.isLoading
+            button.accessibilityValue = UserRating.accessibilityValue(viewModel.userRating?.value ?? 0)
+        }
 
-        moreButton.configuration?.showsActivityIndicator = model.isActivatingSharePlay
-            || viewModel.isUpdatingWatchStatus
-            || viewModel.isUpdatingWatchlistStatus
-            || model.manage.isPerforming
+        actionRow.show(.more, make: moreButton) { button in
+            button.configuration?.showsActivityIndicator = model.isActivatingSharePlay
+                || viewModel.isUpdatingWatchStatus
+                || viewModel.isUpdatingWatchlistStatus
+                || model.manage.isPerforming
+        }
     }
 
     private func updatePills() {
-        let badges = viewModel.selectedVersion?.badgeLabels ?? []
-        versionPill.isHidden = !viewModel.showsVersionSelection
-        versionPill.configuration?.title = badges.isEmpty
-            ? viewModel.selectedVersionShortLabel
-            : badges.joined(separator: " · ")
-        audioPill.isHidden = viewModel.audioTracks.count <= 1 || viewModel.selectedAudioTrackTitle == nil
-        audioPill.configuration?.title = viewModel.selectedAudioTrackTitle
-        subtitlePill.isHidden = viewModel.subtitleTracks.isEmpty && !viewModel.canSearchSubtitles
-        subtitlePill.configuration?.title = viewModel.selectedSubtitleTrackTitle
-        updateEditions()
-        let pills = [versionPill, audioPill, subtitlePill, editionsPill]
-        for pill in pills {
-            pill.isEnabled = !viewModel.isUpdatingTracks
+        let isEnabled = !viewModel.isUpdatingTracks
+        pillRow.show(.version, if: viewModel.showsVersionSelection) {
+            pill(symbol: "film.stack", label: "media.versions.title", menu: deferredMenu {
+                $0.viewModel.versionMenuElements(libraryStore: $0.libraryStore)
+            })
+        } update: { pill in
+            let badges = viewModel.selectedVersion?.badgeLabels ?? []
+            pill.configuration?.title = badges.isEmpty
+                ? viewModel.selectedVersionShortLabel
+                : badges.joined(separator: " · ")
+            pill.isEnabled = isEnabled
         }
-        pillRow.isHidden = pills.allSatisfy(\.isHidden)
+        let audioTitle = viewModel.selectedAudioTrackTitle
+        pillRow.show(.audio, if: viewModel.audioTracks.count > 1 && audioTitle != nil) {
+            pill(symbol: "speaker.wave.2.fill", label: "player.settings.audio", menu: deferredMenu {
+                $0.viewModel.audioMenuElements()
+            })
+        } update: { pill in
+            pill.configuration?.title = audioTitle
+            pill.isEnabled = isEnabled
+        }
+        pillRow.show(.subtitles, if: !viewModel.subtitleTracks.isEmpty || viewModel.canSearchSubtitles) {
+            pill(symbol: "captions.bubble.fill", label: "player.settings.subtitles", menu: deferredMenu {
+                $0.viewModel.subtitleMenuElements(onSearch: $0.model?.onSearchSubtitles)
+            })
+        } update: { pill in
+            pill.configuration?.title = viewModel.selectedSubtitleTrackTitle
+            pill.isEnabled = isEnabled
+        }
+        pillRow.show(.editions, if: !viewModel.otherEditions.isEmpty, make: editionsPill) { pill in
+            updateEditions(pill)
+            pill.isEnabled = isEnabled
+        }
+        pillRow.isHidden = pillRow.showsNothing
         trackError.text = viewModel.trackSelectionErrorMessage
         trackError.isHidden = viewModel.trackSelectionErrorMessage == nil
     }
 
     /// Each edition is a separate item with its own progress, so this opens its page instead of switching what plays.
-    private func updateEditions() {
+    private func updateEditions(_ pill: UIButton) {
         let editions = viewModel.otherEditions
-        editionsPill.isHidden = editions.isEmpty
         let opensMenu = editions.count > 1
-        editionsPill.showsMenuAsPrimaryAction = opensMenu
-        editionsPill.configuration?.indicator = opensMenu ? .popup : .none
+        pill.showsMenuAsPrimaryAction = opensMenu
+        pill.configuration?.indicator = opensMenu ? .popup : .none
         if opensMenu {
-            editionsPill.configuration?.title = String(localized: "media.editions.otherCount \(editions.count)")
-            editionsPill.menu = deferredMenu { controller in
+            pill.configuration?.title = String(localized: "media.editions.otherCount \(editions.count)")
+            pill.menu = deferredMenu { controller in
                 let viewModel = controller.viewModel
                 return viewModel.otherEditions.map { edition in
                     UIAction(title: edition.editionLabel, subtitle: edition.remainingTimeText) { _ in
@@ -376,10 +440,10 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
                 }
             }
         } else {
-            editionsPill.configuration?.title = editions.first.map {
+            pill.configuration?.title = editions.first.map {
                 String(localized: "media.editions.otherOne \($0.editionLabel)")
             }
-            editionsPill.menu = nil
+            pill.menu = nil
         }
     }
 

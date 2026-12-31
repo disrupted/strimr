@@ -40,7 +40,7 @@ private struct PresentedFlag: Identifiable {
     }
 }
 
-private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable {
+private struct UIKitPresenter<Item: Identifiable>: UIViewRepresentable {
     @Binding var item: Item?
     let onDismiss: ((Item) -> Void)?
     let make: (Item, EnvironmentValues) -> any DismissReporting
@@ -53,11 +53,11 @@ private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable
         Coordinator()
     }
 
-    func makeUIViewController(context _: Context) -> PresentationAnchor {
+    func makeUIView(context _: Context) -> PresentationAnchor {
         PresentationAnchor()
     }
 
-    func updateUIViewController(_ presenter: PresentationAnchor, context: Context) {
+    func updateUIView(_ presenter: PresentationAnchor, context: Context) {
         let coordinator = context.coordinator
         if let presented = coordinator.presented, presented.id != item?.id {
             coordinator.presented = nil
@@ -76,7 +76,9 @@ private struct UIKitPresenter<Item: Identifiable>: UIViewControllerRepresentable
         }
         coordinator.presented = (id, controller)
         presenter.whenInWindow { [weak presenter] in
-            presenter?.presentFromFront(controller) { coordinator.presented?.id == id }
+            presenter?.root?.presentFromFront(controller) { [weak presenter] in
+                presenter?.window != nil && coordinator.presented?.id == id
+            }
         }
     }
 }
@@ -90,7 +92,7 @@ extension View {
     }
 }
 
-private struct UIKitAlertPresenter<Item: Identifiable>: UIViewControllerRepresentable {
+private struct UIKitAlertPresenter<Item: Identifiable>: UIViewRepresentable {
     @Binding var item: Item?
     let make: (Item, EnvironmentValues, @escaping () -> Void) -> UIAlertController
 
@@ -102,11 +104,11 @@ private struct UIKitAlertPresenter<Item: Identifiable>: UIViewControllerRepresen
         Coordinator()
     }
 
-    func makeUIViewController(context _: Context) -> PresentationAnchor {
+    func makeUIView(context _: Context) -> PresentationAnchor {
         PresentationAnchor()
     }
 
-    func updateUIViewController(_ presenter: PresentationAnchor, context: Context) {
+    func updateUIView(_ presenter: PresentationAnchor, context: Context) {
         let coordinator = context.coordinator
         guard let item else {
             coordinator.presentedID = nil
@@ -121,27 +123,37 @@ private struct UIKitAlertPresenter<Item: Identifiable>: UIViewControllerRepresen
             binding.wrappedValue = nil
         }
         presenter.whenInWindow { [weak presenter] in
-            presenter?.presentFromFront(alert) { coordinator.presentedID == id }
+            presenter?.root?.presentFromFront(alert) { [weak presenter] in
+                presenter?.window != nil && coordinator.presentedID == id
+            }
         }
     }
 }
 
 /// SwiftUI can create a presenter together with the item it presents, and updates it before it is in the window.
-private final class PresentationAnchor: UIViewController {
+private final class PresentationAnchor: UIView {
     private var pending: (() -> Void)?
 
+    var root: UIViewController? {
+        window?.rootViewController
+    }
+
     func whenInWindow(_ action: @escaping () -> Void) {
-        guard viewIfLoaded?.window == nil else {
+        guard window == nil else {
             action()
             return
         }
         pending = action
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        pending?()
-        pending = nil
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, pending != nil else { return }
+        Task { [weak self] in
+            guard let self, window != nil else { return }
+            pending?()
+            pending = nil
+        }
     }
 }
 
