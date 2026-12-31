@@ -32,7 +32,7 @@ private struct LibraryPage: View {
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(MediaFocusModel.self) private var focusModel
     @Environment(\.scenePhase) private var scenePhase
-    @EnvironmentObject private var coordinator: MainCoordinator
+    @Environment(MainCoordinator.self) private var coordinator
 
     let library: Library
     let onSelectMedia: (MediaDisplayItem) -> Void

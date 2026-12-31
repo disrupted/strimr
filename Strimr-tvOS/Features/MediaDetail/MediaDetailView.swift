@@ -3,8 +3,7 @@ import SwiftUI
 
 struct MediaDetailView: View {
     @Environment(MediaServices.self) private var mediaServices
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var coordinator: MainCoordinator
+    @Environment(MainCoordinator.self) private var coordinator
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(SharePlayCoordinator.self) private var sharePlayCoordinator
     @Environment(\.scenePhase) private var scenePhase
@@ -52,6 +51,7 @@ struct MediaDetailView: View {
             _hasHandledInitialEpisodePosition = State(initialValue: true)
         }
         _pageColors = State(initialValue: ShowPageColors(media: viewModel.media.mediaItem))
+        _focusedMedia = State(initialValue: viewModel.media.mediaItem)
         self.onPlay = onPlay
         self.onPlayFromStart = onPlayFromStart
         self.onShuffle = onShuffle
@@ -99,13 +99,11 @@ struct MediaDetailView: View {
             await updatePageColors()
         }
         .onChange(of: mediaServices.changeRevision) { seenRevision, _ in
-            guard !bindableViewModel.wasDeleted else {
-                dismiss()
-                return
-            }
+            guard !bindableViewModel.wasDeleted else { return }
             let changes = mediaServices.changes(since: seenRevision)
             Task { await bindableViewModel.refreshAfterChanges(changes) }
         }
+        .modifier(DismissAfterDeletion(viewModel: viewModel))
         .themeMusic(for: bindableViewModel.media.mediaItem)
         .uiKitPresentation(item: subtitleSearchRequest) { [viewModel] request, environment in
             SubtitleSearchPanel.make(
@@ -145,9 +143,6 @@ struct MediaDetailView: View {
             Task { await bindableViewModel.refreshIfNeeded() }
         }
         .onAppear {
-            if focusedMedia == nil {
-                focusedMedia = bindableViewModel.media.mediaItem
-            }
             Task { await bindableViewModel.refreshIfNeeded() }
         }
         .onChange(of: bindableViewModel.media) { oldValue, newValue in
@@ -592,5 +587,20 @@ struct MediaDetailView: View {
             initialPosition: episode.isFullyWatched ? 0 : Double(episode.viewOffset ?? 0),
             server: viewModel.server,
         )
+    }
+}
+
+/// On its own, as the dismiss action changes with every navigation and would update the whole page.
+private struct DismissAfterDeletion: ViewModifier {
+    @Environment(MediaServices.self) private var mediaServices
+    @Environment(\.dismiss) private var dismiss
+    let viewModel: MediaDetailViewModel
+
+    func body(content: Content) -> some View {
+        content.onChange(of: mediaServices.changeRevision) {
+            if viewModel.wasDeleted {
+                dismiss()
+            }
+        }
     }
 }

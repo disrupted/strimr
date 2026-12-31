@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 struct SeerrMediaDetailView: View {
-    @EnvironmentObject private var coordinator: MainCoordinator
+    @Environment(MainCoordinator.self) private var coordinator
     @State var viewModel: SeerrMediaDetailViewModel
     @State private var explore: ExploreDetailViewModel?
     @State private var requestPanel: SeerrPanelState<SeerrMediaRequestViewModel>?

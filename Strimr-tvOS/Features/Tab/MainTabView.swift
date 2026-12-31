@@ -9,13 +9,13 @@ struct MainTabView: View {
     @Environment(ExploreSourceRegistry.self) var exploreRegistry
     @Environment(SharePlayCoordinator.self) var sharePlayCoordinator
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject var coordinator: MainCoordinator
+    @State var coordinator: MainCoordinator
     @State private var homeViewModel: HomeViewModel
     @State private var libraryViewModel: LibraryViewModel
     @State private var settingsNavigationCache = SettingsNavigationCache()
 
     init(homeViewModel: HomeViewModel, libraryViewModel: LibraryViewModel, settingsManager: SettingsManager) {
-        _coordinator = StateObject(wrappedValue: MainCoordinator(settingsManager: settingsManager))
+        _coordinator = State(initialValue: MainCoordinator(settingsManager: settingsManager))
         _homeViewModel = State(initialValue: homeViewModel)
         _libraryViewModel = State(initialValue: libraryViewModel)
     }
@@ -209,7 +209,7 @@ struct MainTabView: View {
                 goBack: { coordinator.pathBinding(for: coordinator.tab).wrappedValue.removeLast() },
             ),
         )
-        .environmentObject(coordinator)
+        .environment(coordinator)
         .mediaCardActions(
             registry: registry,
             presenter: coordinator,

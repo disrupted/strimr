@@ -5,7 +5,7 @@ struct UserMenuView: View {
     @Environment(SessionManager.self) private var sessionManager
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(OfflineCoordinator.self) private var offlineCoordinator
-    @EnvironmentObject private var coordinator: MainCoordinator
+    @Environment(MainCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

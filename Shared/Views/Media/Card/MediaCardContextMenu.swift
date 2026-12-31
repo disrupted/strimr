@@ -32,7 +32,7 @@ extension View {
         showMedia: @escaping (MediaItem) -> Void,
         showItem: ((MediaItem) -> Void)? = nil,
     ) -> some View {
-        environment(\.mediaCardActions, MediaCardActions(
+        modifier(MediaCardActionsModifier(actions: MediaCardActions(
             play: { item, fromStart in
                 guard let services = registry.services(for: item.identity.server) else { return }
                 Task {
@@ -45,11 +45,20 @@ extension View {
             },
             showMedia: showMedia,
             showItem: showItem ?? showMedia,
-        ))
+        )))
     }
 
     func mediaCardContextMenu(_ media: MediaDisplayItem) -> some View {
         modifier(MediaCardContextMenu(media: media))
+    }
+}
+
+/// Keeps the first actions, as new closures would update every page on each navigation.
+private struct MediaCardActionsModifier: ViewModifier {
+    @State var actions: MediaCardActions
+
+    func body(content: Content) -> some View {
+        content.environment(\.mediaCardActions, actions)
     }
 }
 

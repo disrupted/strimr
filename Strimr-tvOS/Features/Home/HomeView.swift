@@ -10,7 +10,7 @@ struct HomeView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @Environment(\.mediaCardActions) private var mediaCardActions
     @Environment(MediaFocusModel.self) private var focusModel
-    @EnvironmentObject private var coordinator: MainCoordinator
+    @Environment(MainCoordinator.self) private var coordinator
 
     @State var viewModel: HomeViewModel
     let onSelectMedia: (MediaDisplayItem) -> Void

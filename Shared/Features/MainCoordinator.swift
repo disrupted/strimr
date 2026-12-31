@@ -1,8 +1,9 @@
-import Combine
+import Observation
 import SwiftUI
 
 @MainActor
-final class MainCoordinator: ObservableObject, PlaybackPresenting {
+@Observable
+final class MainCoordinator: PlaybackPresenting {
     private struct MediaRouteEntry {
         let media: MediaIdentity
         let depth: Int
@@ -46,7 +47,7 @@ final class MainCoordinator: ObservableObject, PlaybackPresenting {
         }
     }
 
-    @Published var tab: Tab = .home {
+    var tab: Tab = .home {
         didSet {
             if tab != oldValue {
                 pendingStartupTab = nil
@@ -57,7 +58,7 @@ final class MainCoordinator: ObservableObject, PlaybackPresenting {
         }
     }
 
-    @Published var homePath = NavigationPath() {
+    var homePath = NavigationPath() {
         didSet {
             if !homePath.isEmpty {
                 pendingStartupTab = nil
@@ -65,14 +66,14 @@ final class MainCoordinator: ObservableObject, PlaybackPresenting {
         }
     }
 
-    @Published var searchPath = NavigationPath()
-    @Published var downloadsPath = NavigationPath()
-    @Published var libraryPath = NavigationPath()
-    @Published var favoritesPath = NavigationPath()
-    @Published var liveTVPath = NavigationPath()
-    @Published var morePath = NavigationPath()
-    @Published var explorePath = NavigationPath()
-    @Published private var libraryDetailPaths: [LibraryIdentity: NavigationPath] = [:]
+    var searchPath = NavigationPath()
+    var downloadsPath = NavigationPath()
+    var libraryPath = NavigationPath()
+    var favoritesPath = NavigationPath()
+    var liveTVPath = NavigationPath()
+    var morePath = NavigationPath()
+    var explorePath = NavigationPath()
+    private var libraryDetailPaths: [LibraryIdentity: NavigationPath] = [:]
     private var mediaRouteEntries: [Tab: [MediaRouteEntry]] = [:]
     private let settingsManager: SettingsManager
     /// Explore and Live TV only appear once their sources have answered, so they are opened when they show up, unless
@@ -158,7 +159,7 @@ final class MainCoordinator: ObservableObject, PlaybackPresenting {
         }
     }
 
-    @Published var isPresentingPlayer = false {
+    var isPresentingPlayer = false {
         didSet {
             if isPresentingPlayer {
                 pendingStartupTab = nil
@@ -166,13 +167,13 @@ final class MainCoordinator: ObservableObject, PlaybackPresenting {
         }
     }
 
-    @Published var shouldResumeFromOffset = true
-    @Published var selectedMediaQueue: PlaybackQueue?
-    @Published var selectedMediaServices: MediaServices?
-    @Published var selectedLiveTVContext: LiveTVLaunchContext?
-    @Published var playerNotice: String?
+    var shouldResumeFromOffset = true
+    var selectedMediaQueue: PlaybackQueue?
+    var selectedMediaServices: MediaServices?
+    var selectedLiveTVContext: LiveTVLaunchContext?
+    var playerNotice: String?
     #if !os(tvOS)
-        @Published var selectedLocalPlayback: LocalPlaybackRequest?
+        var selectedLocalPlayback: LocalPlaybackRequest?
     #endif
 
     func pathBinding(for tab: Tab) -> Binding<NavigationPath> {

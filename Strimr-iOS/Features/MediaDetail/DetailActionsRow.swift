@@ -4,7 +4,7 @@ import SwiftUI
 struct DetailActionsRow: View {
     @Environment(DownloadManager.self) private var downloadManager
     @Environment(OfflineCoordinator.self) private var offlineCoordinator
-    @EnvironmentObject private var coordinator: MainCoordinator
+    @Environment(MainCoordinator.self) private var coordinator
     @Environment(MediaServices.self) private var mediaServices
     @Bindable var viewModel: MediaDetailViewModel
     let isStartingSharePlay: Bool

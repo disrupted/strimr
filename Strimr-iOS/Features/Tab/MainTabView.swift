@@ -11,19 +11,19 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @StateObject var coordinator: MainCoordinator
+    @State var coordinator: MainCoordinator
     @State var homeViewModel: HomeViewModel
     @State var libraryViewModel: LibraryViewModel
 
     init(homeViewModel: HomeViewModel, libraryViewModel: LibraryViewModel, settingsManager: SettingsManager) {
-        _coordinator = StateObject(wrappedValue: MainCoordinator(settingsManager: settingsManager))
+        _coordinator = State(initialValue: MainCoordinator(settingsManager: settingsManager))
         _homeViewModel = State(initialValue: homeViewModel)
         _libraryViewModel = State(initialValue: libraryViewModel)
     }
 
     var body: some View {
         tabView
-            .environmentObject(coordinator)
+            .environment(coordinator)
             .mediaCardActions(registry: registry, presenter: coordinator, showMedia: coordinator.showMediaDetail)
             .onChange(of: tabLayout, initial: true) { _, layout in
                 coordinator.updateTabLayout(layout)

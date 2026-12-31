@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 struct MediaDetailView: View {
-    @EnvironmentObject private var coordinator: MainCoordinator
+    @Environment(MainCoordinator.self) private var coordinator
     @Environment(\.scenePhase) private var scenePhase
     @Environment(MediaServices.self) private var mediaServices
     @Environment(\.dismiss) private var dismiss
