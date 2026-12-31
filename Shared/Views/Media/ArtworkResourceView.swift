@@ -146,13 +146,15 @@ private struct DataArtworkImage: View {
         loaded = (key, image)
     }
 
-    static func image(for data: Data, pixelSize: ArtworkPixelSize? = nil) async -> PlatformImage? {
+    static func image(for data: Data, pixelSize: ArtworkPixelSize? = nil, isKept: Bool = true) async -> PlatformImage? {
         let key = ArtworkCacheKey(source: data as NSData, pixelSize: pixelSize)
         if let cached = cache.image(for: key) {
             return cached
         }
         guard let (image, cost) = await ArtworkDecoder.decode(data, pixelSize: pixelSize) else { return nil }
-        cache.insert(image, for: key, cost: cost)
+        if isKept {
+            cache.insert(image, for: key, cost: cost)
+        }
         return image
     }
 
@@ -208,7 +210,11 @@ private struct RemoteArtworkImage: View {
         loaded = (key, image)
     }
 
-    static func image(for url: URL, pixelSize: ArtworkPixelSize? = nil) async throws -> PlatformImage {
+    static func image(
+        for url: URL,
+        pixelSize: ArtworkPixelSize? = nil,
+        isKept: Bool = true,
+    ) async throws -> PlatformImage {
         let key = ArtworkCacheKey(source: url as NSURL, pixelSize: pixelSize)
         if let cached = cache.image(for: key) {
             return cached
@@ -220,7 +226,9 @@ private struct RemoteArtworkImage: View {
         guard let (image, cost) = await ArtworkDecoder.decode(data, pixelSize: pixelSize) else {
             throw URLError(.cannotDecodeContentData)
         }
-        cache.insert(image, for: key, cost: cost)
+        if isKept {
+            cache.insert(image, for: key, cost: cost)
+        }
         return image
     }
 
@@ -337,13 +345,17 @@ private final nonisolated class ArtworkCacheKey: NSObject {
 
 #if os(tvOS)
     extension ArtworkResourceView {
-        /// The artwork decoded at `pixelSize`, for UIKit views.
-        static func uiImage(for resource: ArtworkResource, pixelSize: ArtworkPixelSize) async -> UIImage? {
+        /// The artwork decoded at `pixelSize`, for UIKit views. Pass `isKept: false` when the caller caches it itself.
+        static func uiImage(
+            for resource: ArtworkResource,
+            pixelSize: ArtworkPixelSize,
+            isKept: Bool = true,
+        ) async -> UIImage? {
             switch resource {
             case let .url(url):
-                try? await RemoteArtworkImage.image(for: url, pixelSize: pixelSize)
+                try? await RemoteArtworkImage.image(for: url, pixelSize: pixelSize, isKept: isKept)
             case let .data(data):
-                await DataArtworkImage.image(for: data, pixelSize: pixelSize)
+                await DataArtworkImage.image(for: data, pixelSize: pixelSize, isKept: isKept)
             }
         }
     }

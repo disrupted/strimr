@@ -18,12 +18,9 @@ final class LiveTVCardCell: UICollectionViewCell {
         return MediaCardCell.Style(shape: .landscape, cardWidth: width.rounded())
     }
 
-    private let imageView = UIImageView()
+    private let imageView = CardArtworkView()
     private let overlay = LiveTVCardOverlayView()
     private let caption = MediaCardCaptionView()
-    private var loadTask: Task<Void, Never>?
-    private var loadedKey: CardArtwork.Key?
-    private var artworkImages: CardArtworkRenderer.Images?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -31,8 +28,7 @@ final class LiveTVCardCell: UICollectionViewCell {
         contentView.clipsToBounds = false
         isAccessibilityElement = true
         accessibilityTraits = .button
-        imageView.adjustsImageWhenAncestorFocused = true
-        imageView.contentMode = .scaleAspectFill
+        imageView.dropsOutdatedImages = true
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         overlay.frame = imageView.overlayContentView.bounds
         imageView.overlayContentView.addSubview(overlay)
@@ -47,10 +43,7 @@ final class LiveTVCardCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        loadTask?.cancel()
-        loadTask = nil
-        loadedKey = nil
-        artworkImages = nil
+        imageView.reset()
     }
 
     override func layoutSubviews() {
@@ -69,9 +62,7 @@ final class LiveTVCardCell: UICollectionViewCell {
         super.didUpdateFocus(in: context, with: coordinator)
         let isFocused = isFocused
         layer.zPosition = isFocused ? 1 : 0
-        if let artworkImages {
-            imageView.image = isFocused ? artworkImages.focused : artworkImages.resting
-        }
+        imageView.cardFocusChanged(with: coordinator)
         coordinator.addCoordinatedAnimations { [self] in
             caption.setFocused(isFocused, lift: focusedLift)
         }
@@ -95,33 +86,7 @@ final class LiveTVCardCell: UICollectionViewCell {
             services: context.services,
         )
 
-        let artwork = content.artwork(context: context)
-        let key = artwork.key
-        guard loadedKey != key else { return }
-        let previousKey = key.hasSamePicture(as: loadedKey) ? loadedKey : nil
-        loadedKey = key
-        loadTask?.cancel()
-        if let images = CardArtworkLoader.cached(key) {
-            show(images, replacing: previousKey)
-            return
-        }
-        if previousKey == nil {
-            artworkImages = nil
-            imageView.image = artwork.placeholder
-        }
-        loadTask = Task { [weak self] in
-            guard let loaded = await CardArtworkLoader.load(artwork), let self, loadedKey == key else { return }
-            show(loaded.images, replacing: previousKey)
-        }
-    }
-
-    /// The status of a running programme changes every minute, so its outdated cards would fill the cache.
-    private func show(_ images: CardArtworkRenderer.Images, replacing previousKey: CardArtwork.Key?) {
-        artworkImages = images
-        imageView.image = isFocused ? images.focused : images.resting
-        if let previousKey {
-            CardArtworkLoader.remove(previousKey)
-        }
+        imageView.show(content.artwork(context: context))
     }
 }
 

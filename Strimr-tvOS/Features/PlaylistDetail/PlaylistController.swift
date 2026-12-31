@@ -417,14 +417,11 @@ private final class PlaylistEntryCell: UICollectionViewCell {
     private static let titleFont = UIFont.systemFont(ofSize: 38, weight: .semibold)
     private static let detailFont = UIFont.systemFont(ofSize: 24, weight: .regular)
 
-    private let imageView = UIImageView()
+    private let imageView = CardArtworkView()
     private let eyebrowLabel = UILabel()
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
     private let textStack = UIStackView()
-    private var images: CardArtworkRenderer.Images?
-    private var loadTask: Task<Void, Never>?
-    private var loadedKey: CardArtwork.Key?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -432,8 +429,6 @@ private final class PlaylistEntryCell: UICollectionViewCell {
         contentView.clipsToBounds = false
         isAccessibilityElement = true
         accessibilityTraits = .button
-        imageView.adjustsImageWhenAncestorFocused = true
-        imageView.contentMode = .scaleAspectFill
         imageView.translatesAutoresizingMaskIntoConstraints = false
 
         eyebrowLabel.font = Self.eyebrowFont
@@ -472,10 +467,7 @@ private final class PlaylistEntryCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        loadTask?.cancel()
-        loadTask = nil
-        loadedKey = nil
-        images = nil
+        imageView.reset()
     }
 
     func configure(entry: PlaylistEntry, context: MediaCardCell.Context) {
@@ -491,38 +483,14 @@ private final class PlaylistEntryCell: UICollectionViewCell {
         detailLabel.isHidden = text.detail == nil
         accessibilityLabel = [text.eyebrow, text.title, text.detail].compactMap(\.self).joined(separator: ", ")
 
-        let artwork = CardArtwork(media: media, context: context)
-        let key = artwork.key
-        guard key != loadedKey else { return }
-        let keepsPicture = key.hasSamePicture(as: loadedKey)
-        loadedKey = key
-        loadTask?.cancel()
-        if let images = CardArtworkLoader.cached(key) {
-            show(images)
-            return
-        }
-        if !keepsPicture {
-            images = nil
-            imageView.image = artwork.placeholder
-        }
-        loadTask = Task { [weak self] in
-            guard let loaded = await CardArtworkLoader.load(artwork), let self, loadedKey == key else { return }
-            show(loaded.images)
-        }
-    }
-
-    private func show(_ images: CardArtworkRenderer.Images) {
-        self.images = images
-        imageView.image = isFocused ? images.focused : images.resting
+        imageView.show(CardArtwork(media: media, context: context))
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         let isFocused = isFocused
         layer.zPosition = isFocused ? 1 : 0
-        if let images {
-            imageView.image = isFocused ? images.focused : images.resting
-        }
+        imageView.cardFocusChanged(with: coordinator)
         coordinator.addCoordinatedAnimations { [self] in
             setFocused(isFocused)
         }

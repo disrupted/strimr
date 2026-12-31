@@ -8,6 +8,7 @@ struct CardArtwork {
         var pixelSize: ArtworkPixelSize?
         var isRound: Bool
         var status: CardArtworkStatus
+        var isFocused = false
 
         /// Whether only the badges differ, so the shown card can stay until the new one is ready.
         func hasSamePicture(as other: Key?) -> Bool {
@@ -19,34 +20,42 @@ struct CardArtwork {
 
     let key: Key
     private let context: MediaCardCell.Context
-    private let fetch: () async -> UIImage?
+    private let fetch: (_ isFocused: Bool) async -> UIImage?
 
     private init(
         address: String?,
         status: CardArtworkStatus,
         context: MediaCardCell.Context,
-        fetch: @escaping () async -> UIImage?,
+        isFocused: Bool = false,
+        fetch: @escaping (_ isFocused: Bool) async -> UIImage?,
     ) {
         key = Key(
             server: context.services?.identity,
             address: address,
-            pixelSize: MediaCardCell.pixelSize(for: context),
+            pixelSize: MediaCardCell.pixelSize(for: context, isFocused: isFocused),
             isRound: context.style.shape == .round,
             status: status,
+            isFocused: isFocused,
         )
         self.context = context
         self.fetch = fetch
     }
 
+    /// The same card for its focused size, or nil when one image serves both.
+    var focused: CardArtwork? {
+        guard context.hasFocusedArtwork else { return nil }
+        return CardArtwork(address: key.address, status: key.status, context: context, isFocused: true, fetch: fetch)
+    }
+
     init(path: String?, status: CardArtworkStatus = CardArtworkStatus(), context: MediaCardCell.Context) {
         self.init(address: path, status: status, context: context) {
-            await MediaCardCell.image(path: path, context: context)
+            await MediaCardCell.image(path: path, context: context, isFocused: $0)
         }
     }
 
     init(url: URL?, status: CardArtworkStatus = CardArtworkStatus(), context: MediaCardCell.Context) {
         self.init(address: url?.absoluteString, status: status, context: context) {
-            await MediaCardCell.image(url: url, context: context)
+            await MediaCardCell.image(url: url, context: context, isFocused: $0)
         }
     }
 
@@ -73,7 +82,7 @@ struct CardArtwork {
             hidesSpoiler: model?.hidesSpoiler ?? false,
         )
         self.init(address: model?.artworkPath, status: status, context: context) {
-            await MediaCardCell.image(for: media, context: context)
+            await MediaCardCell.image(for: media, context: context, isFocused: $0)
         }
     }
 
@@ -107,26 +116,29 @@ struct CardArtwork {
             : MediaCardCell.placeholder(size: context.style.artSize)
     }
 
+    var rowImages: (resting: UIImage, focused: UIImage)? {
+        CardArtworkRenderer.row(status: key.status, size: context.style.artSize, scale: context.scale)
+    }
+
     fileprivate func render() async -> CardArtworkLoader.Artwork {
-        let artwork = await fetch()
+        let artwork = await fetch(key.isFocused)
         let base = artwork ?? placeholder
-        let (size, scale, status, isRound) = (context.style.artSize, context.scale, key.status, key.isRound)
-        let images = await Task.detached(priority: .userInitiated) {
-            if isRound {
-                let image = artwork.map { CardArtworkRenderer.circular($0, side: size.width, scale: scale) } ?? base
-                return CardArtworkRenderer.Images(resting: image, focused: image)
+        let (size, scale, key) = (context.style.artSize, context.scale, key)
+        let image = await Task.detached(priority: .userInitiated) {
+            if key.isRound {
+                return artwork.map { CardArtworkRenderer.circular($0, side: size.width, scale: scale) } ?? base
             }
-            return status.isEmpty
-                ? CardArtworkRenderer.Images(resting: base, focused: base)
-                : CardArtworkRenderer.images(base, size: size, scale: scale, status: status)
+            return key.status.isEmpty ? base : CardArtworkRenderer.image(
+                base, size: size, scale: scale, status: key.status, isFocused: key.isFocused,
+            )
         }.value
-        return CardArtworkLoader.Artwork(images: images, isMissing: artwork == nil)
+        return CardArtworkLoader.Artwork(image: image, isMissing: artwork == nil)
     }
 }
 
 enum CardArtworkLoader {
     struct Artwork {
-        let images: CardArtworkRenderer.Images
+        let image: UIImage
         let isMissing: Bool
     }
 
@@ -139,11 +151,19 @@ enum CardArtworkLoader {
         }
     }
 
-    private static let cache: NSCache<CacheKey, CacheEntry> = {
-        let cache = NSCache<CacheKey, CacheEntry>()
-        cache.totalCostLimit = 192 * 1024 * 1024
+    private static let resting = cache(megabytes: 192)
+    /// Only the focused card and its neighbours need theirs.
+    private static let focused = cache(megabytes: 32)
+
+    private static func cache(megabytes: Int) -> NSCache<CacheKey, UIImage> {
+        let cache = NSCache<CacheKey, UIImage>()
+        cache.totalCostLimit = megabytes * 1024 * 1024
         return cache
-    }()
+    }
+
+    private static func cache(for key: CardArtwork.Key) -> NSCache<CacheKey, UIImage> {
+        key.isFocused ? focused : resting
+    }
 
     private static var loads: [CardArtwork.Key: Load] = [:]
     /// The last finished card per picture, in whatever size and with whatever badges.
@@ -151,21 +171,21 @@ enum CardArtworkLoader {
 
     static func shownImage(address: String, server: ServerIdentity) -> UIImage? {
         guard let key = lastKeys[address], key.server == server else { return nil }
-        return cached(key)?.resting
+        return cached(key)
     }
 
-    static func cached(_ key: CardArtwork.Key) -> CardArtworkRenderer.Images? {
-        cache.object(forKey: CacheKey(key))?.images
+    static func cached(_ key: CardArtwork.Key) -> UIImage? {
+        cache(for: key).object(forKey: CacheKey(key))
     }
 
     static func remove(_ key: CardArtwork.Key) {
-        cache.removeObject(forKey: CacheKey(key))
+        cache(for: key).removeObject(forKey: CacheKey(key))
     }
 
     /// Nil once the caller is cancelled. The work itself only stops when nobody waits for it any more.
     static func load(_ artwork: CardArtwork) async -> Artwork? {
-        if let images = cached(artwork.key) {
-            return Artwork(images: images, isMissing: false)
+        if let image = cached(artwork.key) {
+            return Artwork(image: image, isMissing: false)
         }
         let load = loads[artwork.key] ?? start(artwork)
         load.waiters += 1
@@ -183,8 +203,8 @@ enum CardArtworkLoader {
             guard !Task.isCancelled else { return result }
             loads[artwork.key] = nil
             if !result.isMissing {
-                cache.setObject(CacheEntry(result.images), forKey: CacheKey(artwork.key), cost: result.images.cost)
-                if let address = artwork.key.address {
+                cache(for: artwork.key).setObject(result.image, forKey: CacheKey(artwork.key), cost: result.image.cost)
+                if !artwork.key.isFocused, let address = artwork.key.address {
                     lastKeys[address] = artwork.key
                 }
             }
@@ -218,19 +238,9 @@ private final nonisolated class CacheKey: NSObject {
     }
 }
 
-private final nonisolated class CacheEntry {
-    let images: CardArtworkRenderer.Images
-
-    init(_ images: CardArtworkRenderer.Images) {
-        self.images = images
-    }
-}
-
-private nonisolated extension CardArtworkRenderer.Images {
+private extension UIImage {
     var cost: Int {
-        [resting, focused === resting ? nil : focused]
-            .compactMap { $0?.cgImage }
-            .reduce(0) { $0 + $1.bytesPerRow * $1.height }
+        cgImage.map { $0.bytesPerRow * $0.height } ?? 0
     }
 }
 

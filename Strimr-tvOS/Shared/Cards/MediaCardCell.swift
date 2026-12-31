@@ -97,17 +97,19 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         let settings: SettingsManager?
         let scale: CGFloat
         var liftsOnFocus = true
+
+        /// Round photos keep one image for both sizes.
+        var hasFocusedArtwork: Bool {
+            liftsOnFocus && style.shape != .round
+        }
     }
 
     private static var placeholders: [String: UIImage] = [:]
 
-    private let imageView = UIImageView()
+    private let imageView = CardArtworkView()
     private let overlay = MediaCardOverlayView()
     private let caption = MediaCardCaptionView()
     private var shape = Shape.portrait
-    private var loadTask: Task<Void, Never>?
-    private var loadedKey: CardArtwork.Key?
-    private var artworkImages: CardArtworkRenderer.Images?
     private(set) var media: MediaDisplayItem?
     private var context: Context?
     var menu: (() -> UIMenu?)?
@@ -118,8 +120,6 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         contentView.clipsToBounds = false
         isAccessibilityElement = true
         accessibilityTraits = .button
-        imageView.adjustsImageWhenAncestorFocused = true
-        imageView.contentMode = .scaleAspectFill
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         overlay.frame = imageView.overlayContentView.bounds
         imageView.overlayContentView.addSubview(overlay)
@@ -135,10 +135,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        loadTask?.cancel()
-        loadTask = nil
-        loadedKey = nil
-        artworkImages = nil
+        imageView.reset()
         media = nil
         menu = nil
     }
@@ -168,9 +165,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         super.didUpdateFocus(in: context, with: coordinator)
         let isFocused = isFocused
         layer.zPosition = isFocused ? 1 : 0
-        if let artworkImages {
-            imageView.image = isFocused ? artworkImages.focused : artworkImages.resting
-        }
+        imageView.cardFocusChanged(with: coordinator)
         coordinator.addCoordinatedAnimations { [self] in
             caption.setFocused(isFocused, lift: focusedLift)
         }
@@ -195,10 +190,7 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     func configure(tile: Tile, context: Context) {
         media = nil
         setShape(context.style.shape)
-        loadTask?.cancel()
-        loadedKey = nil
-        artworkImages = nil
-        imageView.image = Self.placeholder(size: context.style.artSize)
+        imageView.show(placeholder: Self.placeholder(size: context.style.artSize))
         overlay.isHidden = false
         overlay.configure(symbol: tile.symbol, title: tile.showsTitleInside ? tile.title : nil)
         caption.isHidden = !context.style.showsLabels || tile.showsTitleInside
@@ -218,12 +210,11 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         caption.isHidden = !style.showsLabels || media == nil
         overlay.isHidden = media == nil
         guard let media else {
-            loadTask?.cancel()
-            loadedKey = nil
-            artworkImages = nil
-            imageView.image = style.shape == .round
-                ? Self.personPlaceholder(side: style.artSize.width)
-                : Self.placeholder(size: style.artSize)
+            imageView.show(
+                placeholder: style.shape == .round
+                    ? Self.personPlaceholder(side: style.artSize.width)
+                    : Self.placeholder(size: style.artSize),
+            )
             accessibilityLabel = String(localized: "common.loading")
             accessibilityValue = nil
             return
@@ -345,10 +336,10 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
         load(CardArtwork(url: artwork.imageURL, context: context), missingArtwork: missingArtwork)
     }
 
-    static func image(url: URL?, context: Context) async -> UIImage? {
-        guard let url, let pixelSize = pixelSize(for: context)
+    static func image(url: URL?, context: Context, isFocused: Bool = false) async -> UIImage? {
+        guard let url, let pixelSize = pixelSize(for: context, isFocused: isFocused)
         else { return nil }
-        return await ArtworkResourceView.uiImage(for: .url(url), pixelSize: pixelSize)
+        return await ArtworkResourceView.uiImage(for: .url(url), pixelSize: pixelSize, isKept: !isFocused)
     }
 
     static func artworkURL(of item: ExploreItem, shape: Shape) -> URL? {
@@ -368,50 +359,33 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     }
 
     private func load(_ artwork: CardArtwork, missingArtwork: MediaKind?) {
-        let key = artwork.key
-        guard loadedKey != key else { return }
-        let keepsPicture = key.hasSamePicture(as: loadedKey)
-        loadedKey = key
-        loadTask?.cancel()
-        overlay.showsMissingArtwork(nil)
-        if let images = CardArtworkLoader.cached(key) {
-            show(images)
-            return
-        }
-        if !keepsPicture {
-            artworkImages = nil
-            imageView.image = artwork.placeholder
-        }
-        loadTask = Task { [weak self] in
-            guard let loaded = await CardArtworkLoader.load(artwork), let self, loadedKey == key else { return }
-            if loaded.isMissing {
-                overlay.showsMissingArtwork(missingArtwork)
-            }
-            show(loaded.images)
+        imageView.show(artwork) { [weak self] isMissing in
+            self?.overlay.showsMissingArtwork(isMissing ? missingArtwork : nil)
         }
     }
 
-    private func show(_ images: CardArtworkRenderer.Images) {
-        artworkImages = images
-        imageView.image = isFocused ? images.focused : images.resting
+    static func pixelSize(for context: Context, isFocused: Bool = false) -> ArtworkPixelSize? {
+        let size = context.style.artSize
+        return switch (context.hasFocusedArtwork, isFocused) {
+        case (true, true):
+            ArtworkPixelSize(displaySize: size, scale: context.scale * ArtworkPixelSize.exactFocusScale(for: size))
+        case (false, _) where context.liftsOnFocus:
+            ArtworkPixelSize(liftedSize: size, scale: context.scale)
+        default:
+            ArtworkPixelSize(displaySize: size, scale: context.scale)
+        }
     }
 
-    static func pixelSize(for context: Context) -> ArtworkPixelSize? {
-        context.liftsOnFocus
-            ? ArtworkPixelSize(liftedSize: context.style.artSize, scale: context.scale)
-            : ArtworkPixelSize(displaySize: context.style.artSize, scale: context.scale)
-    }
-
-    static func image(path: String?, context: Context) async -> UIImage? {
+    static func image(path: String?, context: Context, isFocused: Bool = false) async -> UIImage? {
         guard let path, let services = context.services,
-              let pixelSize = pixelSize(for: context),
-              let resource = try? await services.artwork.artwork(
-                  path: path,
-                  width: pixelSize.width,
-                  height: pixelSize.height,
-              )
+              let pixelSize = pixelSize(for: context, isFocused: isFocused)
         else { return nil }
-        return await ArtworkResourceView.uiImage(for: resource, pixelSize: pixelSize)
+        // Both sizes come from one larger download, as artwork the server already scaled down to fit gets softer.
+        let requested = context.hasFocusedArtwork ? nil : pixelSize
+        guard let resource = try? await services.artwork.artwork(
+            path: path, width: requested?.width, height: requested?.height,
+        ) else { return nil }
+        return await ArtworkResourceView.uiImage(for: resource, pixelSize: pixelSize, isKept: !isFocused)
     }
 
     static func personPlaceholder(side: CGFloat) -> UIImage {
@@ -436,13 +410,13 @@ final class MediaCardCell: UICollectionViewCell, UIContextMenuInteractionDelegat
     }
 
     /// The artwork decoded at the card's pixel size. Also used to load artwork ahead of the scroll.
-    static func image(for media: MediaDisplayItem, context: Context) async -> UIImage? {
+    static func image(for media: MediaDisplayItem, context: Context, isFocused: Bool = false) async -> UIImage? {
         guard let model = imageModel(for: media, context: context),
-              let pixelSize = pixelSize(for: context)
+              let pixelSize = pixelSize(for: context, isFocused: isFocused)
         else { return nil }
         await model.load()
         guard let resource = model.resource else { return nil }
-        return await ArtworkResourceView.uiImage(for: resource, pixelSize: pixelSize)
+        return await ArtworkResourceView.uiImage(for: resource, pixelSize: pixelSize, isKept: !isFocused)
     }
 
     static func imageModel(for media: MediaDisplayItem, context: Context) -> MediaImageViewModel? {
