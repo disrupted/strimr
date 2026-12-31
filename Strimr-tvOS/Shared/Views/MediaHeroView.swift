@@ -68,6 +68,25 @@ struct HeroArtwork: Equatable {
         }
     }
 
+    func picture(services: MediaServices?) async -> UIImage? {
+        guard path != nil, let services, let resource = await resource(services: services) else { return nil }
+        return await ArtworkResourceView.uiImage(for: resource)
+    }
+
+    /// With the picture of one episode, by the same rule as the page of its show.
+    func colors(withEpisode stillPath: String?, services: MediaServices?) async -> [Color] {
+        guard let path, let services, let background = await background(path: path, services: services)
+        else { return MediaBackdropGradient.colors(for: owner) }
+        var episode: ArtworkFingerprint?
+        if let stillPath {
+            episode = await FingerprintStore.shared.fingerprint(
+                FingerprintStore.key(server: services.identity, path: stillPath),
+                of: { await cardPicture(path: stillPath, services: services) },
+            )
+        }
+        return BackdropPalette(background: background, episodes: episode).colors
+    }
+
     /// Read from the pictures themselves: Plex sends an episode the colours of its still, or of an older background.
     func colors(services: MediaServices?) async -> [Color] {
         if let cached = cachedColors(services: services) {

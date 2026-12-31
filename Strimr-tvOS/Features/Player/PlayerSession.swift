@@ -727,6 +727,11 @@ final class PlayerSession: ChangeObserving {
         }
     }
 
+    func playNextEpisode() {
+        guard let next = nextEpisodePresentation.playNow() else { return }
+        Task { await startPlayback(using: next) }
+    }
+
     private func handleMovieCompletion(stopsForSleepTimer: Bool) async {
         await viewModel.markPlaybackFinished()
         guard !stopsForSleepTimer else { return }

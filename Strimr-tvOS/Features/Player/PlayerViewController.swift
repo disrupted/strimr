@@ -26,7 +26,8 @@ final class PlayerViewController: UIViewController, DismissReporting {
     private var subtitleSearch: UIViewController?
     private var appearancePanel: PanelController?
     private var adjustmentBar: PlayerAdjustmentBarController?
-    private var promptController: PlayerPromptController?
+    private var promptController: (any PlayerPromptScreen)?
+    private static let nextEpisodeFade: TimeInterval = 0.6
     private var channelPanel: PanelController?
     private let pauseScreenView = PlayerPauseScreenView()
     private var adjustmentBarTop: NSLayoutConstraint?
@@ -596,7 +597,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
             return .sleepTimer
         }
         if session.nextEpisodePresentation.isPresented, chrome.viewModel.artworkServices != nil {
-            return .nextEpisode
+            return .nextEpisode(generation: session.nextEpisodePresentation.generation)
         }
         return nil
     }
@@ -615,7 +616,12 @@ final class PlayerViewController: UIViewController, DismissReporting {
             }
         }
         guard let wanted, promptController == nil else { return }
-        let prompt = PlayerPromptController(chrome: chrome, prompt: wanted, settings: environment[SettingsManager.self])
+        let (prompt, fade): (any PlayerPromptScreen, TimeInterval) = switch wanted {
+        case .nextEpisode:
+            (NextEpisodeController(chrome: chrome, prompt: wanted, environment: environment), Self.nextEpisodeFade)
+        case .sleepTimer:
+            (SleepTimerPromptController(chrome: chrome), 0.25)
+        }
         addChild(prompt)
         prompt.view.frame = view.bounds
         prompt.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -623,7 +629,7 @@ final class PlayerViewController: UIViewController, DismissReporting {
         view.addSubview(prompt.view)
         prompt.didMove(toParent: self)
         promptController = prompt
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) {
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : fade) {
             prompt.view.alpha = 1
         }
     }

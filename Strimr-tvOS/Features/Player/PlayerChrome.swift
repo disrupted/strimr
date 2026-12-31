@@ -299,6 +299,10 @@ final class PlayerChrome: ChangeObserving {
             session.sleepTimer.pauseNow()
             return
         }
+        if session.nextEpisodePresentation.isPresented {
+            session.playNextEpisode()
+            return
+        }
         if scrub.isActive {
             commitScrub(resuming: true)
             return
