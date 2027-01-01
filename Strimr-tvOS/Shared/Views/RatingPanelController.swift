@@ -47,11 +47,8 @@ final class RatingPanelController: UIViewController {
 
         stars.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .primaryActionTriggered)
         stars.onStep = { [weak self] step in
-            if step > 0 {
-                self?.editor.increment()
-            } else {
-                self?.editor.decrement()
-            }
+            guard let editor = self?.editor else { return }
+            editor.set(editor.value + step)
         }
 
         clearButton.configuration?.title = String(localized: "media.rating.clear")
@@ -154,11 +151,7 @@ private final class RatingStarsControl: UIControl {
             row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.padding),
         ])
 
-        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
-            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
-            swipe.direction = direction
-            addGestureRecognizer(swipe)
-        }
+        addGestureRecognizer(StepPanGestureRecognizer { [weak self] in self?.onStep?($0) })
 
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "media.rating.title")
@@ -214,10 +207,6 @@ private final class RatingStarsControl: UIControl {
         if Self.step(of: presses) == nil, presses.first?.type != .select {
             super.pressesEnded(presses, with: event)
         }
-    }
-
-    @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
-        onStep?(gesture.direction == .left ? -1 : 1)
     }
 
     private func updateStars() {
