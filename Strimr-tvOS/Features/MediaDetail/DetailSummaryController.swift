@@ -19,6 +19,8 @@ final class DetailSummaryController: UIViewController, DismissReporting {
         media: MediaItem,
         logoPath: String?,
         pageColors: ShowPageColors? = nil,
+        badges: [String] = [],
+        userRating: UserRating? = nil,
         environment: EnvironmentValues,
         overVideo: Bool = false,
     ) {
@@ -33,10 +35,11 @@ final class DetailSummaryController: UIViewController, DismissReporting {
                 MediaHeroTextContent(
                     media: media,
                     logoPath: logoPath,
-                    badges: [],
+                    badges: badges,
                     reservesLines: false,
                     namesStandardEdition: false,
-                    userRating: nil,
+                    userRating: userRating,
+                    detail: .full,
                     spoilerProtection: overVideo ? .off : interface?.spoilerProtection ?? .off,
                     showsTitleLogo: interface?.showsTitleLogo ?? true,
                 ),

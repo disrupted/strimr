@@ -19,7 +19,6 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
     private static let autoAdvanceInterval: TimeInterval = 8
     private static let showcaseRowsTop: CGFloat = 0.85
     private static let actionsHeight: CGFloat = 150
-    private static let textWidth: CGFloat = 0.6
     private static let showcaseTextGap: CGFloat = 130
     private static let modeDuration: TimeInterval = 0.45
     private static let pagingPause: TimeInterval = 0.3
@@ -88,6 +87,7 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
         let safeArea = view.safeAreaLayoutGuide
 
         for text in [showcaseText, browsingText] {
+            text.textShare = MediaHeroTextView.pageTextShare
             text.isUserInteractionEnabled = false
             text.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(text)
@@ -140,11 +140,11 @@ final class HomeController: UIViewController, UIPageControlTimerProgressDelegate
             pageControl.topAnchor.constraint(equalTo: actions.bottomAnchor, constant: 24),
 
             showcaseText.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
-            showcaseText.widthAnchor.constraint(equalTo: safeArea.widthAnchor, multiplier: Self.textWidth),
+            showcaseText.widthAnchor.constraint(equalTo: safeArea.widthAnchor),
             showcaseText.topAnchor.constraint(greaterThanOrEqualTo: safeArea.topAnchor),
             textGap,
             browsingText.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
-            browsingText.widthAnchor.constraint(equalTo: safeArea.widthAnchor, multiplier: Self.textWidth),
+            browsingText.widthAnchor.constraint(equalTo: safeArea.widthAnchor),
             browsingText.topAnchor.constraint(equalTo: safeArea.topAnchor),
 
             messageLabel.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),

@@ -9,8 +9,6 @@ struct SeerrMediaDetailHeaderModel {
 }
 
 final class SeerrMediaDetailHeaderController: UIViewController, FocusRowsProviding {
-    private static let heroWidth: CGFloat = 0.6
-
     var model: SeerrMediaDetailHeaderModel? {
         didSet { setNeedsUpdateProperties() }
     }
@@ -63,6 +61,7 @@ final class SeerrMediaDetailHeaderController: UIViewController, FocusRowsProvidi
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hero.textShare = MediaHeroTextView.pageTextShare
         view.backgroundColor = .clear
         for row in [actionRow, seasonRow] {
             row.spacing = 16
@@ -88,7 +87,7 @@ final class SeerrMediaDetailHeaderController: UIViewController, FocusRowsProvidi
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
             stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -DetailHeaderLayout.bottomSpacing),
-            hero.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
+            hero.widthAnchor.constraint(equalTo: stack.widthAnchor),
             requestButton.heightAnchor.constraint(equalToConstant: HeroButtonStyle.height),
             manageButton.heightAnchor.constraint(equalToConstant: HeroButtonStyle.height),
             seasonScroll.widthAnchor.constraint(equalTo: stack.widthAnchor),

@@ -29,11 +29,57 @@ struct MediaTrackMetadataTests {
         #expect(Self.track(title: "Commentary", displayTitle: "").summaryTitle == "Commentary")
     }
 
-    private static func track(title: String?, displayTitle: String) -> MediaTrackMetadata {
+    @Test(arguments: [
+        ("eac3", "English (EAC3 7.1)", "English", "EAC3 7.1"),
+        ("dca", "English (DTS-HD MA 5.1)", "English", "DTS-HD MA 5.1"),
+        ("srt", "English SDH (SRT External)", "English SDH", "SRT External"),
+    ])
+    func `splits the format off a plex title`(codec: String, displayTitle: String, title: String, detail: String) {
+        let labels = Self.track(title: nil, displayTitle: displayTitle, codec: codec).menuLabels
+
+        #expect(labels.title == title)
+        #expect(labels.detail == detail)
+    }
+
+    @Test func `keeps parentheses that hold no format`() {
+        let brazilian = Self.track(title: nil, displayTitle: "Portuguese (Brazil)", codec: "srt")
+        let simplified = Self.track(title: nil, displayTitle: "Chinese (Simplified) (SRT)", codec: "srt")
+
+        #expect(brazilian.menuLabels.title == "Portuguese (Brazil)")
+        #expect(brazilian.menuLabels.detail == nil)
+        #expect(simplified.menuLabels.title == "Chinese (Simplified)")
+    }
+
+    @Test func `shows the format and the stream name on the second line`() {
+        let track = Self.track(title: "Commentary", displayTitle: "English (EAC3 2.0)")
+
+        #expect(track.menuLabels.detail == "EAC3 2.0 · Commentary")
+    }
+
+    @Test func `names a button after the language, adding only what tells tracks apart`() {
+        let main = Self.track(id: 1, title: nil, displayTitle: "English (EAC3 7.1)")
+        let commentary = Self.track(id: 2, title: "Commentary", displayTitle: "English (EAC3 2.0)")
+        let other = Self.track(id: 3, title: nil, displayTitle: "English (EAC3 5.1)")
+
+        #expect(main.shortTitle(among: [main, commentary]) == "English")
+        #expect(commentary.shortTitle(among: [main, commentary]) == "English · Commentary")
+        #expect(main.shortTitle(among: [main, commentary, other]) == "English · EAC3 7.1")
+    }
+
+    @Test func `names a track without a display title once`() {
+        let track = Self.track(title: "Commentary", displayTitle: "")
+
+        #expect(track.shortTitle(among: [track]) == "Commentary")
+        #expect(track.menuLabels.detail == nil)
+    }
+
+    private static func track(
+        id: Int = 1, title: String?, displayTitle: String, codec: String = "eac3",
+    ) -> MediaTrackMetadata {
         MediaTrackMetadata(
-            id: 1,
+            id: id,
             sourceIndex: 1,
-            codec: "eac3",
+            codec: codec,
             title: title,
             displayTitle: displayTitle,
             language: "fra",

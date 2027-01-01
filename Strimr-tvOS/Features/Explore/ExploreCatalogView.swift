@@ -49,8 +49,6 @@ private struct ExpandedSummary: Identifiable {
 }
 
 final class ExploreCatalogHeaderController: UIViewController, FocusRowsProviding {
-    private static let heroWidth: CGFloat = 0.6
-
     var onSelectCopy: ((MediaItem) -> Void)?
     var onExpandSummary: ((CatalogHeroTextContent) -> Void)?
 
@@ -83,6 +81,7 @@ final class ExploreCatalogHeaderController: UIViewController, FocusRowsProviding
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hero.textShare = MediaHeroTextView.pageTextShare
         view.backgroundColor = .clear
         let stack = UIStackView(arrangedSubviews: [hero, watchlistButton, libraryView])
         stack.axis = .vertical
@@ -96,7 +95,7 @@ final class ExploreCatalogHeaderController: UIViewController, FocusRowsProviding
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
             stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -DetailHeaderLayout.bottomSpacing),
-            hero.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
+            hero.widthAnchor.constraint(equalTo: stack.widthAnchor),
             libraryView.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         hero.onExpandCatalogSummary = { [weak self] in

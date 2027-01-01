@@ -15,6 +15,7 @@ extension MediaFileVersion {
         hasVideoStream: Bool = true,
         audioCodec: String? = nil,
         audioChannels: Int? = nil,
+        audioStreams: [MediaFileStream] = [],
         sizeBytes: Int64? = nil,
         path: String? = nil,
         isAvailable: Bool = true,
@@ -46,7 +47,7 @@ extension MediaFileVersion {
                 duration: nil,
                 exists: nil,
                 accessible: nil,
-                streams: streams,
+                streams: streams + audioStreams,
             )],
             attachments: [],
             isAvailable: isAvailable,
@@ -55,10 +56,26 @@ extension MediaFileVersion {
         )
     }
 
+    static func audioStream(id: String, channels: Int, spatialFormat: String? = nil) -> MediaFileStream {
+        stream(kind: .audio, id: id, channels: channels, spatialFormat: spatialFormat)
+    }
+
     private static func videoStream(height: Int?, codec: String?, dynamicRange: String?) -> MediaFileStream {
+        stream(kind: .video, height: height, codec: codec, dynamicRange: dynamicRange)
+    }
+
+    private static func stream(
+        kind: MediaFileStreamKind,
+        id: String? = nil,
+        height: Int? = nil,
+        codec: String? = nil,
+        dynamicRange: String? = nil,
+        channels: Int? = nil,
+        spatialFormat: String? = nil,
+    ) -> MediaFileStream {
         MediaFileStream(
-            kind: .video,
-            id: nil,
+            kind: kind,
+            id: id,
             index: 0,
             title: nil,
             displayTitle: nil,
@@ -82,10 +99,10 @@ extension MediaFileVersion {
             colorSpace: nil,
             colorTransfer: nil,
             aspectRatio: nil,
-            channels: nil,
+            channels: channels,
             channelLayout: nil,
             sampleRate: nil,
-            spatialFormat: nil,
+            spatialFormat: spatialFormat,
             subtitleFormat: nil,
             path: nil,
         )

@@ -114,9 +114,11 @@ struct MediaDetailView: View {
                 await viewModel.refreshTrackSelectionAfterSubtitleAttachment()
             }
         }
-        .uiKitPresentation(item: $expandedSummaryMedia) { [seriesLogoPath, pageColors] media, environment in
+        .uiKitPresentation(item: $expandedSummaryMedia) { [seriesLogoPath, pageColors, viewModel] media, environment in
             DetailSummaryController(
                 media: media, logoPath: media.preferredLogoPath ?? seriesLogoPath, pageColors: pageColors,
+                badges: viewModel.activeVersionID(for: media) == nil ? [] : viewModel.selectedVersionBadges,
+                userRating: viewModel.userRating(for: media),
                 environment: environment,
             )
         }
@@ -286,7 +288,7 @@ struct MediaDetailView: View {
     /// Badges of the version that would play, once its tracks are loaded for the item the hero shows.
     private var heroBadges: [String]? {
         guard viewModel.activeVersionID(for: heroMedia) != nil else { return nil }
-        return viewModel.selectedVersion?.badgeLabels
+        return viewModel.selectedVersionBadges
     }
 
     private func headerModel(_ context: CardRailsHeaderContext) -> MediaDetailHeaderModel {

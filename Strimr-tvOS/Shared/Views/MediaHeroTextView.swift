@@ -1,6 +1,14 @@
 import UIKit
 
 struct MediaHeroTextContent: Equatable {
+    enum Detail {
+        /// While browsing: no ratings.
+        case brief
+        /// On the item's page: the main rating and the user's own.
+        case page
+        case full
+    }
+
     var media: MediaItem
     var logoPath: String?
     var badges: [String]
@@ -8,6 +16,7 @@ struct MediaHeroTextContent: Equatable {
     var reservesLines: Bool
     var namesStandardEdition: Bool
     var userRating: UserRating?
+    var detail = Detail.brief
     var spoilerProtection: SpoilerProtectionLevel
     var showsTitleLogo: Bool
     /// Small label right above the title, such as why the home features the item.
@@ -58,6 +67,13 @@ final class MediaHeroTextView: UIView {
         }
     }
 
+    /// The share of a page's width its text takes. Only the line of facts and ratings may run further.
+    static let pageTextShare: CGFloat = 0.6
+
+    var textShare: CGFloat = 1 {
+        didSet { updateTextWidths() }
+    }
+
     var hidesSummary = false {
         didSet { fitSummary() }
     }
@@ -101,6 +117,8 @@ final class MediaHeroTextView: UIView {
     private lazy var metaMinHeight = metaRow.heightAnchor.constraint(
         greaterThanOrEqualToConstant: max(Self.factsFont.lineHeight, HeroBadgeView.height),
     )
+
+    private var textWidths: [NSLayoutConstraint] = []
 
     private var content: MediaHeroTextContent?
     private var shownCatalog: CatalogHeroTextContent?
@@ -175,7 +193,6 @@ final class MediaHeroTextView: UIView {
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             // Fixed height so a tall logo or a two-line title never moves what follows.
             titleBoxHeight,
-            titleBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             titleLabel.leadingAnchor.constraint(equalTo: titleBox.leadingAnchor),
             titleLabel.trailingAnchor.constraint(equalTo: titleBox.trailingAnchor),
             titleLabel.bottomAnchor.constraint(equalTo: titleBox.bottomAnchor),
@@ -187,8 +204,18 @@ final class MediaHeroTextView: UIView {
             logoWidth,
             logoHeight,
             metaRow.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
-            summary.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
+        updateTextWidths()
+    }
+
+    private func updateTextWidths() {
+        NSLayoutConstraint.deactivate(textWidths)
+        textWidths = [
+            titleBox.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: textShare),
+            secondaryLabel.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, multiplier: textShare),
+            summary.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: textShare),
+        ]
+        NSLayoutConstraint.activate(textWidths)
     }
 
     @available(*, unavailable)
@@ -477,7 +504,13 @@ final class MediaHeroTextView: UIView {
         factsRow.isHidden = factsRow.arrangedSubviews.isEmpty
 
         ratingsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for rating in media.ratings {
+        let ratings = switch content.detail {
+        case .brief: [MediaRating]()
+        case .page: [media.mainRating].compactMap(\.self)
+        case .full: media.ratings
+        }
+        summary.hasHiddenFacts = ratings.count < media.ratings.count
+        for rating in ratings {
             ratingsRow.addArrangedSubview(HeroRatingView(rating))
         }
         if let userRating = content.userRating {
@@ -644,6 +677,10 @@ final class HeroSummaryControl: UIControl {
     private let moreLabel = UILabel()
     private let platter = UIView()
     private var isExpandable = false
+    var hasHiddenFacts = false {
+        didSet { setNeedsLayout() }
+    }
+
     private var isTruncated = false
 
     override init(frame: CGRect) {
@@ -730,8 +767,8 @@ final class HeroSummaryControl: UIControl {
                 context: nil,
             ).height
         } ?? 0
-        let truncated = allowsExpansion && isExpandable && label.bounds.width > 0 && fullHeight > label.bounds
-            .height + 1
+        let truncated = allowsExpansion && isExpandable && label.bounds.width > 0
+            && (hasHiddenFacts || fullHeight > label.bounds.height + 1)
         guard truncated != isTruncated else { return }
         isTruncated = truncated
         moreLabel.alpha = truncated ? 1 : 0

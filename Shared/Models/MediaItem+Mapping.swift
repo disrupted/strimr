@@ -90,6 +90,8 @@ extension MediaItem {
             logoPath: isSeriesChild ? nil : clearLogoPath,
             grandparentLogoPath: isSeriesChild ? clearLogoPath : nil,
         )
+        mainRatingSource = [plexItem.ratingImage, plexItem.audienceRatingImage].lazy
+            .compactMap { $0.flatMap(MediaRatingSource.init(imageIdentifier:)) }.first
     }
 }
 

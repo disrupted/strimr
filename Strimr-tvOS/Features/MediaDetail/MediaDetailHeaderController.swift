@@ -65,7 +65,6 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
         case version, audio, subtitles, editions
     }
 
-    private static let heroWidth: CGFloat = 0.6
     private static let roundSize = HeroButtonStyle.height
     private static let mutedFill = HeroButtonStyle.mutedFill
     private static let mutedLabel = HeroButtonStyle.mutedLabel
@@ -132,6 +131,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hero.textShare = MediaHeroTextView.pageTextShare
         view.backgroundColor = .clear
         for row in [actionRow, pillRow, seasonRow] as [UIStackView] {
             row.spacing = 16
@@ -160,7 +160,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
             stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -DetailHeaderLayout.bottomSpacing),
-            hero.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
+            hero.widthAnchor.constraint(equalTo: stack.widthAnchor),
             playButton.heightAnchor.constraint(equalToConstant: Self.roundSize),
             seasonScroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
             pillRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -310,6 +310,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
                 reservesLines: model.showsEpisodes,
                 namesStandardEdition: !viewModel.otherEditions.isEmpty && media.id == viewModel.media.id,
                 userRating: viewModel.userRating(for: media),
+                detail: .page,
                 spoilerProtection: interface?.spoilerProtection ?? .off,
                 showsTitleLogo: interface?.showsTitleLogo ?? true,
             ),
@@ -391,13 +392,13 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
                 $0.viewModel.versionMenuElements(libraryStore: $0.libraryStore)
             })
         } update: { pill in
-            let badges = viewModel.selectedVersion?.badgeLabels ?? []
+            let badges = viewModel.selectedVersionBadges
             pill.configuration?.title = badges.isEmpty
                 ? viewModel.selectedVersionShortLabel
                 : badges.joined(separator: " · ")
             pill.isEnabled = isEnabled
         }
-        let audioTitle = viewModel.selectedAudioTrackTitle
+        let audioTitle = viewModel.selectedAudioTrackShortTitle
         pillRow.show(.audio, if: viewModel.audioTracks.count > 1 && audioTitle != nil) {
             pill(symbol: "speaker.wave.2.fill", label: "player.settings.audio", menu: deferredMenu {
                 $0.viewModel.audioMenuElements()
@@ -411,7 +412,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
                 $0.viewModel.subtitleMenuElements(onSearch: $0.model?.onSearchSubtitles)
             })
         } update: { pill in
-            pill.configuration?.title = viewModel.selectedSubtitleTrackTitle
+            pill.configuration?.title = viewModel.selectedSubtitleTrackShortTitle
             pill.isEnabled = isEnabled
         }
         pillRow.show(.editions, if: !viewModel.otherEditions.isEmpty, make: editionsPill) { pill in

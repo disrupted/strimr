@@ -150,6 +150,38 @@ struct MediaTrackMetadata: Sendable, Hashable, Identifiable {
         guard let secondaryTitle else { return displayTitle }
         return "\(secondaryTitle) · \(displayTitle)"
     }
+
+    /// Plex names tracks `English (EAC3 7.1)`. The format is nil where the display title has another form.
+    private var displayParts: (name: String, format: String?) {
+        guard displayTitle.hasSuffix(")"),
+              let open = displayTitle.lastIndex(of: "(") else { return (displayTitle, nil) }
+        let format = displayTitle[displayTitle.index(after: open)...].dropLast().trimmingCharacters(in: .whitespaces)
+        let name = displayTitle[..<open].trimmingCharacters(in: .whitespaces)
+        let isFormat = [codec, CodecLabel.audio(codec)].contains {
+            !$0.isEmpty && format.range(of: $0, options: [.caseInsensitive, .anchored]) != nil
+        }
+        return isFormat && !name.isEmpty ? (name, format) : (displayTitle, nil)
+    }
+
+    /// Title and second line of the track in a menu, e.g. `English` and `EAC3 7.1`.
+    var menuLabels: (title: String, detail: String?) {
+        guard !displayTitle.isEmpty else { return (title ?? language ?? codec.uppercased(), nil) }
+        let parts = displayParts
+        let detail = [parts.format, secondaryTitle].compactMap(\.self).joined(separator: " · ")
+        return (parts.name, detail.isEmpty ? nil : detail)
+    }
+
+    /// Short name for a button: the format only tells unnamed tracks of the same language apart.
+    func shortTitle(among tracks: [MediaTrackMetadata]) -> String {
+        let name = menuLabels.title
+        if !displayTitle.isEmpty, let secondaryTitle {
+            return "\(name) · \(secondaryTitle)"
+        }
+        let isAmbiguous = tracks.contains {
+            $0.id != id && $0.secondaryTitle == nil && $0.menuLabels.title == name
+        }
+        return [name, isAmbiguous ? displayParts.format : nil].compactMap(\.self).joined(separator: " · ")
+    }
 }
 
 struct MediaChapter: Sendable, Hashable, Identifiable {

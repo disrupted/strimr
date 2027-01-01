@@ -19,6 +19,8 @@ struct MediaItem: Identifiable, Hashable, Codable {
     let videoResolution: String?
     let rating: Double?
     let ratings: [MediaRating]
+    /// The one the server shows first. On Plex that is the ratings source chosen for the library.
+    var mainRatingSource: MediaRatingSource?
     let contentRating: String?
     let studio: String?
     let tagline: String?
@@ -53,6 +55,10 @@ struct MediaItem: Identifiable, Hashable, Codable {
 
     var externalIDs: ExternalIDs {
         storedExternalIDs ?? ExternalIDs()
+    }
+
+    var mainRating: MediaRating? {
+        ratings.first { $0.source == mainRatingSource } ?? ratings.first
     }
 
     var provider: MediaProvider {

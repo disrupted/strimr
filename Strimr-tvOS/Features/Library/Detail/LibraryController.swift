@@ -34,7 +34,6 @@ final class LibraryScreenState {
 }
 
 final class LibraryController: UIViewController {
-    private static let textWidth: CGFloat = 0.6
     private static let modeDuration: TimeInterval = 0.45
     private static let textFadeOut: TimeInterval = 0.15
     private static let textFadeIn: TimeInterval = 0.25
@@ -102,6 +101,7 @@ final class LibraryController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        heroText.textShare = MediaHeroTextView.pageTextShare
         view.backgroundColor = .clear
         let safeArea = view.safeAreaLayoutGuide
 
@@ -130,7 +130,7 @@ final class LibraryController: UIViewController {
             railsBottom,
 
             heroText.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
-            heroText.widthAnchor.constraint(equalTo: safeArea.widthAnchor, multiplier: Self.textWidth),
+            heroText.widthAnchor.constraint(equalTo: safeArea.widthAnchor),
             heroText.topAnchor.constraint(equalTo: safeArea.topAnchor),
         ])
     }

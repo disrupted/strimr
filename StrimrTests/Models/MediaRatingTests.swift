@@ -1,3 +1,4 @@
+import Foundation
 @testable import Strimr
 import Testing
 
@@ -21,5 +22,30 @@ struct MediaRatingTests {
     @Test func `reads jellyfin critic scores as percentages`() {
         #expect(MediaRating(source: .jellyfinCritics, value: 88).formattedValue == "88%")
         #expect(MediaRating(source: .jellyfinCritics, value: 35).icon == .asset("rotten_tomatoes_critic_rotten"))
+    }
+
+    @Test(arguments: [
+        (#""audienceRatingImage": "themoviedb://image.rating""#, MediaRatingSource.tmdb),
+        (
+            #""ratingImage": "rottentomatoes://image.rating.ripe", "audienceRatingImage": "rottentomatoes://image.rating.upright""#,
+            .rottenTomatoesCritic,
+        ),
+        (#""studio": "None""#, .imdb),
+    ])
+    func `picks the ratings source of the plex library`(fields: String, source: MediaRatingSource) throws {
+        let json = #"""
+        {
+            "ratingKey": "1", "key": "/library/metadata/1", "type": "movie", "title": "Movie", \#(fields),
+            "Rating": [
+                { "image": "imdb://image.rating", "value": 9.1, "type": "audience" },
+                { "image": "rottentomatoes://image.rating.ripe", "value": 9.4, "type": "critic" },
+                { "image": "themoviedb://image.rating", "value": 8.5, "type": "audience" }
+            ]
+        }
+        """#
+        let item = try MediaItem(plexItem: JSONDecoder().decode(PlexItem.self, from: Data(json.utf8)))
+
+        #expect(item.mainRating?.source == source)
+        #expect(item.ratings.count == 3)
     }
 }

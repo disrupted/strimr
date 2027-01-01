@@ -8,16 +8,22 @@ final class HeroRatingView: UIStackView {
     private static let font = UIFont.systemFont(ofSize: 20, weight: .semibold)
     private static let percentFont = UIFont.systemFont(ofSize: 17, weight: .semibold)
     private static let logoHeight: CGFloat = 15
+    /// As wide as the IMDb logo.
+    private static let tmdbLogoHeight: CGFloat = 12.75
     /// The tomato and the popcorn look smaller than the wide logos at the same height.
     private static let symbolHeight: CGFloat = 19
 
     init(_ rating: MediaRating) {
         super.init(frame: .zero)
-        let isLogo = rating.source == .imdb || rating.source == .tmdb
+        let height = switch rating.source {
+        case .imdb: Self.logoHeight
+        case .tmdb: Self.tmdbLogoHeight
+        default: Self.symbolHeight
+        }
         let label = UILabel()
         label.textColor = UIColor(white: 1, alpha: 0.65)
         label.attributedText = Self.text(rating.formattedValue)
-        addArrangedSubview(Self.icon(rating.icon, height: isLogo ? Self.logoHeight : Self.symbolHeight))
+        addArrangedSubview(Self.icon(rating.icon, height: height))
         addArrangedSubview(label)
         spacing = 6
         alignment = .center

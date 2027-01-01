@@ -802,6 +802,20 @@ final class MediaDetailViewModel {
             ?? String(localized: "player.settings.subtitles.off")
     }
 
+    var selectedAudioTrackShortTitle: String? {
+        audioTracks.first { $0.id == selectedAudioStreamID }?.shortTitle(among: audioTracks)
+    }
+
+    var selectedSubtitleTrackShortTitle: String {
+        subtitleTracks.first { $0.id != nil && $0.id == selectedSubtitleStreamID }?.shortTitle(among: subtitleTracks)
+            ?? String(localized: "player.settings.subtitles.off")
+    }
+
+    /// Badges of the file that would play, with the sound of the selected audio track.
+    var selectedVersionBadges: [String] {
+        selectedVersion?.badgeLabels(audioStreamID: selectedAudioStreamID) ?? []
+    }
+
     private var rememberedTrackSelectionScope: TrackSelectionScope? {
         switch media.type {
         case .movie:

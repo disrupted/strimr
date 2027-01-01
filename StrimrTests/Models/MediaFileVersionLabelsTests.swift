@@ -73,4 +73,15 @@ struct MediaFileVersionLabelsTests {
         #expect(surround.badgeLabels == ["4K", "DV", "5.1"])
         #expect(stereo.badgeLabels == ["1080p"])
     }
+
+    @Test func `badges follow the chosen audio track`() {
+        let version = MediaFileVersion.make(id: "1", height: 2160, audioChannels: 8, audioStreams: [
+            MediaFileVersion.audioStream(id: "10", channels: 8, spatialFormat: "Atmos"),
+            MediaFileVersion.audioStream(id: "11", channels: 2),
+        ])
+
+        #expect(version.badgeLabels(audioStreamID: 10) == ["4K", "Atmos", "7.1"])
+        #expect(version.badgeLabels(audioStreamID: 11) == ["4K"])
+        #expect(version.badgeLabels(audioStreamID: nil) == ["4K", "7.1"])
+    }
 }

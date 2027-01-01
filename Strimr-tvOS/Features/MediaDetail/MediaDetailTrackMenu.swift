@@ -32,8 +32,8 @@ extension MediaDetailViewModel {
         audioTracks.compactMap { track -> UIAction? in
             guard let id = track.id else { return nil }
             return UIAction(
-                title: track.displayTitle,
-                subtitle: track.secondaryTitle,
+                title: track.menuLabels.title,
+                subtitle: track.menuLabels.detail,
                 state: selectedAudioStreamID == id ? .on : .off,
             ) { [weak self] _ in
                 Task { await self?.selectAudioStream(id: id) }
@@ -51,8 +51,8 @@ extension MediaDetailViewModel {
         let tracks = subtitleTracks.compactMap { track -> UIAction? in
             guard let id = track.id else { return nil }
             return UIAction(
-                title: track.displayTitle,
-                subtitle: track.secondaryTitle,
+                title: track.menuLabels.title,
+                subtitle: track.menuLabels.detail,
                 state: selectedSubtitleStreamID == id ? .on : .off,
             ) { [weak self] _ in
                 Task { await self?.selectSubtitleStream(id: id) }

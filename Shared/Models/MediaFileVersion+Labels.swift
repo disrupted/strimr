@@ -40,6 +40,16 @@ extension MediaFileVersion {
         return [resolutionLabel, shortDynamicRangeLabel, channels].compactMap(\.self)
     }
 
+    /// Hero badges with the sound of one audio track, e.g. `4K`, `DV`, `Atmos`, `7.1`.
+    func badgeLabels(audioStreamID: Int?) -> [String] {
+        guard let audioStreamID,
+              let audio = parts.lazy.flatMap(\.streams)
+                  .first(where: { $0.kind == .audio && $0.id == String(audioStreamID) })
+        else { return badgeLabels }
+        let channels = audio.channels.flatMap { $0 >= 6 ? Self.channelLabel($0) : nil }
+        return [resolutionLabel, shortDynamicRangeLabel, audio.spatialFormat, channels].compactMap(\.self)
+    }
+
     var technicalLabel: String {
         let components = [resolutionLabel, dynamicRangeLabel, videoCodecLabel].compactMap(\.self)
         if components.isEmpty {

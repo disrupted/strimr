@@ -17,7 +17,6 @@ struct MediaSetHeaderModel {
 
 final class MediaSetHeaderController: UIViewController, FocusRowsProviding {
     static let bottomPadding: CGFloat = 28
-    private static let heroWidth: CGFloat = 0.6
 
     var model: MediaSetHeaderModel? {
         didSet { setNeedsUpdateProperties() }
@@ -40,6 +39,7 @@ final class MediaSetHeaderController: UIViewController, FocusRowsProviding {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hero.textShare = MediaHeroTextView.pageTextShare
         view.backgroundColor = .clear
         playButton.configuration?.title = String(localized: "common.actions.play")
         shuffleButton.configuration?.image = UIImage(systemName: "shuffle")
@@ -65,7 +65,7 @@ final class MediaSetHeaderController: UIViewController, FocusRowsProviding {
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
             stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -Self.bottomPadding),
-            hero.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: Self.heroWidth),
+            hero.widthAnchor.constraint(equalTo: stack.widthAnchor),
             playButton.heightAnchor.constraint(equalToConstant: HeroButtonStyle.height),
         ])
     }
