@@ -303,7 +303,6 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             MediaHeroTextContent(
                 media: media,
                 logoPath: media.preferredLogoPath ?? model.seriesLogoPath,
-                badges: [],
                 reservesLines: model.showsEpisodes,
                 namesStandardEdition: false,
                 hidesEdition: !viewModel.otherEditions.isEmpty,

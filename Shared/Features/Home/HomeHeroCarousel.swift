@@ -240,7 +240,6 @@
 
                 MediaFactsLine(
                     facts: MediaFactsFormatter.facts(for: slide.media, namesStandardEdition: false),
-                    badges: [],
                 )
                 .lineLimit(1)
 

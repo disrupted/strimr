@@ -11,7 +11,6 @@ struct MediaHeroTextContent: Equatable {
 
     var media: MediaItem
     var logoPath: String?
-    var badges: [String]
     /// Keeps the room of lines the item has nothing for, so the page below stays still between items.
     var reservesLines: Bool
     var namesStandardEdition: Bool
@@ -509,9 +508,6 @@ final class MediaHeroTextView: UIView {
             let badge = HeroBadgeView(text: contentRating)
             badge.accessibilityLabel = String(localized: "media.detail.contentRating \(contentRating)")
             factsRow.addArrangedSubview(badge)
-        }
-        for badge in content.badges {
-            factsRow.addArrangedSubview(HeroBadgeView(text: badge))
         }
         factsRow.isHidden = factsRow.arrangedSubviews.isEmpty
 

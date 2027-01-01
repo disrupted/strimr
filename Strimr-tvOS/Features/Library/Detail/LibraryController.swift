@@ -200,7 +200,6 @@ final class LibraryController: UIViewController {
             MediaHeroTextContent(
                 media: media,
                 logoPath: media.preferredLogoPath,
-                badges: media.playbackResolutionLabel.map { [$0] } ?? [],
                 reservesLines: false,
                 namesStandardEdition: false,
                 userRating: nil,

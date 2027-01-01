@@ -18,7 +18,6 @@ final class DetailSummaryController: HeroOverlayController {
                 MediaHeroTextContent(
                     media: media,
                     logoPath: media.preferredLogoPath,
-                    badges: [],
                     reservesLines: false,
                     namesStandardEdition: false,
                     detail: .full,

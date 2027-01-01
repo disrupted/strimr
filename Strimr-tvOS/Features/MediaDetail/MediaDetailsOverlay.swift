@@ -83,7 +83,7 @@ final class MediaDetailsOverlay: HeroOverlayController {
         hero.hidesSummary = true
         hero.show(
             MediaHeroTextContent(
-                media: media, logoPath: logoPath, badges: [], reservesLines: false, namesStandardEdition: false,
+                media: media, logoPath: logoPath, reservesLines: false, namesStandardEdition: false,
                 spoilerProtection: spoilerProtection,
                 showsTitleLogo: environment[SettingsManager.self]?.interface.showsTitleLogo ?? true,
             ),
