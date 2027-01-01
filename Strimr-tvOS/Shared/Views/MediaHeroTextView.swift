@@ -32,8 +32,10 @@ final class MediaHeroTextView: UIView {
     static let spacing: CGFloat = 12
     private static let progressSpacing: CGFloat = 20
     static let titleSpacing: CGFloat = 20
-    /// The platter of a focused summary reaches past its text and would cover the line above.
-    static let summarySpacing = spacing + HeroSummaryControl.platterInsets.height
+    /// Keeps the platter of a focused summary off the line above, and stays smaller than the gap to the rows below.
+    static let summarySpacing: CGFloat = 16
+    /// Where less than this is left, the gap above the summary would look as large as the one below it.
+    private static let summaryMargin: CGFloat = 4
     private static let fadeOut: TimeInterval = 0.15
     private static let fadeIn: TimeInterval = 0.25
     private static let logoCacheLimit = 64
@@ -355,7 +357,7 @@ final class MediaHeroTextView: UIView {
                 )
             }
             lines = fitting(Self.spacing)
-            if fitting(summaryGap) < lines {
+            if fitting(summaryGap + Self.summaryMargin) < lines {
                 summaryGap = Self.spacing
             }
         }
@@ -587,7 +589,7 @@ final class HeroSummaryControl: UIControl {
     static let maxLines = 3
     private static let font = UIFont.systemFont(ofSize: 26)
     private static let textColor = UIColor(white: 1, alpha: 0.65)
-    static let platterInsets = CGSize(width: 16, height: 12)
+    static let platterInsets = CGSize(width: 16, height: 10)
 
     private static let hintSpacing: CGFloat = 16
     private static let hint = NSAttributedString(
