@@ -10,7 +10,7 @@ struct MediaDisplayItemListMetadataTests {
             "2019",
             TimeInterval(7920).mediaDurationText(),
             "PG-13",
-            "★ " + 7.8.formatted(.number.precision(.fractionLength(1))),
+            "★ 7.8",
         ].joined(separator: " • "))
     }
 

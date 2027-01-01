@@ -550,7 +550,8 @@ private struct StatisticsFormatter {
     }
 
     func kilobits(_ value: Double) -> String {
-        String(localized: "player.statistics.unit.kilobits \(decimal(value, fractionLength: 0))")
+        let number = value.formatted(.number.precision(.fractionLength(0)).grouping(.never).locale(locale))
+        return String(localized: "player.statistics.unit.kilobits \(number)")
     }
 
     func kilohertz(_ value: Double) -> String {

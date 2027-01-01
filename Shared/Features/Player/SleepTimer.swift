@@ -25,7 +25,7 @@ enum SleepTimerMode: Codable, Hashable {
     func title(for mediaKind: MediaKind?) -> String {
         switch self {
         case let .duration(minutes):
-            Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+            TimeInterval(minutes * 60).mediaDurationText()
         case .endOfItem:
             switch mediaKind {
             case .episode:

@@ -85,7 +85,7 @@ struct MediaFileVersion: Hashable, Sendable {
 
     private nonisolated static func formatBitrate(_ value: Int) -> String {
         if value >= 1000 {
-            return String(format: "%.1f Mbps", Double(value) / 1000)
+            return "\((Double(value) / 1000).formatted(.number.precision(.fractionLength(1)))) Mbps"
         }
         return "\(value) kbps"
     }
@@ -168,7 +168,7 @@ struct MediaFileStream: Hashable, Sendable {
     var bitrateText: String? {
         guard let bitrateKbps else { return nil }
         if bitrateKbps >= 1000 {
-            return String(format: "%.1f Mbps", Double(bitrateKbps) / 1000)
+            return "\((Double(bitrateKbps) / 1000).formatted(.number.precision(.fractionLength(1)))) Mbps"
         }
         return "\(bitrateKbps) kbps"
     }

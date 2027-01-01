@@ -22,7 +22,7 @@ extension MediaDisplayItem {
             item.year.map(String.init),
             item.duration.flatMap { $0 >= 60 ? $0.mediaDurationText() : nil },
             item.contentRating.flatMap { $0.isEmpty ? nil : $0 },
-            item.rating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) },
+            item.rating.map { "★ " + String(format: "%.1f", $0) },
         ].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " • ")
     }

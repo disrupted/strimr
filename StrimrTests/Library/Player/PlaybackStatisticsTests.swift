@@ -177,6 +177,17 @@ struct PlaybackStatisticsTests {
         #expect(PlaybackStatistics(source, locale: locale).value(for: .channels) == expected)
     }
 
+    @Test(arguments: ["en_US", "en_DE"])
+    func `writes the audio bitrate without a thousands separator`(region: String) {
+        var source = PlaybackStatisticsSource()
+        source.audioTrack = TrackInfo(
+            id: 1, name: "English", codec: "dts", language: "eng", bitrate: 1_536_000, isDefault: true,
+        )
+
+        #expect(PlaybackStatistics(source, locale: Locale(identifier: region)).value(for: .bitrate)
+            == String(localized: "player.statistics.unit.kilobits \("1536")"))
+    }
+
     @Test func `counts overhead objects and height channels`() {
         var source = hevcSource()
         source.audioTrack = TrackInfo(id: 1, name: "English", codec: "truehd", language: "eng", isDefault: true)

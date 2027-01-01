@@ -1102,7 +1102,7 @@ final class JellyfinMediaServiceAdapter: MediaHomeService, MediaLibraryService, 
     }
 
     private static func formatFrameRate(_ frameRate: Double) -> String {
-        String(format: "%.3g fps", frameRate)
+        "\(frameRate.formatted(.number.precision(.fractionLength(0 ... 3)))) fps"
     }
 
     private static func dynamicRange(for stream: JellyfinMediaStream) -> String? {

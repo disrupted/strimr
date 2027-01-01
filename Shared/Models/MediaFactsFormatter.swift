@@ -65,8 +65,7 @@ enum RemainingTimeFormatter {
     static func shortText(duration: TimeInterval?, viewOffset: TimeInterval?) -> String? {
         guard let duration, let viewOffset, viewOffset > 0, duration > viewOffset else { return nil }
         let minutes = max(1, Int(((duration - viewOffset) / 60).rounded()))
-        return Duration.seconds(minutes * 60)
-            .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        return TimeInterval(minutes * 60).mediaDurationText()
     }
 }
 

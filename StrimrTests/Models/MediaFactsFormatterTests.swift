@@ -138,10 +138,7 @@ struct MediaFactsFormatterTests {
 
 struct RemainingTimeFormatterTests {
     private func expected(minutes: Int) -> String {
-        let remaining = Duration.seconds(minutes * 60).formatted(.units(
-            allowed: [.hours, .minutes],
-            width: .abbreviated,
-        ))
+        let remaining = TimeInterval(minutes * 60).mediaDurationText()
         return String(localized: "media.labels.remaining \(remaining)")
     }
 
@@ -170,7 +167,7 @@ struct RemainingTimeFormatterTests {
     }
 
     @Test func `short text keeps only the time left`() {
-        let remaining = Duration.seconds(23 * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        let remaining = TimeInterval(23 * 60).mediaDurationText()
         #expect(RemainingTimeFormatter.shortText(duration: 2400, viewOffset: 1020) == remaining)
         #expect(RemainingTimeFormatter.shortText(duration: 2400, viewOffset: 0) == nil)
     }
