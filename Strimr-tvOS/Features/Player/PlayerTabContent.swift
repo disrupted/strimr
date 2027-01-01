@@ -323,12 +323,7 @@ final class PlayerInfoTabController: UIViewController {
 
     private func showFullSummary() {
         guard let media = shownMedia else { return }
-        let controller = DetailSummaryController(
-            media: media,
-            logoPath: media.preferredLogoPath,
-            environment: environment,
-            overVideo: true,
-        )
+        let controller = DetailSummaryController(media: media, environment: environment)
         presentFromFront(controller) { true }
     }
 

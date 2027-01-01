@@ -73,6 +73,16 @@ struct MediaTrackMetadataTests {
         #expect(track.menuLabels.detail == nil)
     }
 
+    @Test func `puts a name of its own first`() {
+        let commentary = Self.track(title: "Commentary with the director", displayTitle: "English (EAC3 2.0)")
+        let plain = Self.track(title: "English Dolby Digital Plus 5.1", displayTitle: "English (EAC3 5.1)")
+
+        #expect(commentary.nameFirstMenuLabels.title == "Commentary with the director")
+        #expect(commentary.nameFirstMenuLabels.detail == "English · EAC3 2.0")
+        #expect(plain.ownName == nil)
+        #expect(plain.nameFirstMenuLabels.title == "English")
+    }
+
     private static func track(
         id: Int = 1, title: String?, displayTitle: String, codec: String = "eac3",
     ) -> MediaTrackMetadata {

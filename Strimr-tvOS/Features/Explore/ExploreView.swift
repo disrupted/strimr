@@ -290,7 +290,6 @@ struct ExploreHeroContentView: View {
                             )
                     }
                     .padding(.top, MediaHeroTextView.summarySpacing - MediaHeroTextView.spacing)
-                    .padding(.trailing, HeroSummaryControl.hintRoom)
                 }
             }
         }

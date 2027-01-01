@@ -19,8 +19,8 @@ nonisolated enum CodecLabel {
     static func audio(_ codec: String) -> String {
         switch codec.lowercased() {
         case "truehd": "TrueHD"
-        case "eac3": "E-AC-3"
-        case "ac3": "AC-3"
+        case "eac3": "EAC3"
+        case "ac3": "AC3"
         case "dts", "dca": "DTS"
         case "aac": "AAC"
         case "flac": "FLAC"

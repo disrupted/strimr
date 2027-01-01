@@ -1,7 +1,8 @@
 import UIKit
 
 /// Text has nothing to move the focus to, so the scroll view holds it: a swipe pans, a click on up or down moves on.
-final class ReadingScrollView: UIScrollView {
+/// Base class for text that shares the screen with controls.
+class ReadingScrollView: UIScrollView {
     private let step: CGFloat?
 
     /// - Parameter step: how far a click moves; most of the visible height when nil.

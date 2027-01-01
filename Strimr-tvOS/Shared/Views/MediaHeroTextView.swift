@@ -15,6 +15,7 @@ struct MediaHeroTextContent: Equatable {
     /// Keeps the room of lines the item has nothing for, so the page below stays still between items.
     var reservesLines: Bool
     var namesStandardEdition: Bool
+    var hidesEdition = false
     var userRating: UserRating?
     var detail = Detail.brief
     var spoilerProtection: SpoilerProtectionLevel
@@ -50,7 +51,7 @@ final class MediaHeroTextView: UIView {
     private static let logoCacheLimit = 64
     private static var logoCache: [String: UIImage] = [:]
 
-    /// A cut-off summary takes focus and opens in full only where this is set.
+    /// Opens the details of the title. The summary takes focus for it even where nothing is cut off.
     var onExpandSummary: ((MediaItem) -> Void)? {
         didSet { updateExpansion() }
     }
@@ -62,7 +63,6 @@ final class MediaHeroTextView: UIView {
     /// Also where the summary can't take focus, so that the text stays in place when a detail page opens.
     var keepsFocusRoom = true {
         didSet {
-            summary.keepsHintRoom = keepsFocusRoom
             fitSummary()
         }
     }
@@ -176,6 +176,7 @@ final class MediaHeroTextView: UIView {
             }
         }, for: .primaryActionTriggered)
 
+        summary.infoLine = metaRow
         stack.axis = .vertical
         stack.alignment = .leading
         stack.spacing = Self.spacing
@@ -327,6 +328,7 @@ final class MediaHeroTextView: UIView {
     }
 
     private func updateExpansion() {
+        summary.opensDetails = onExpandSummary != nil
         summary.allowsExpansion = onExpandSummary != nil || onExpandCatalogSummary != nil
         fitSummary()
     }
@@ -358,6 +360,8 @@ final class MediaHeroTextView: UIView {
             hasSummary = true
         } else {
             summary.setText(nil)
+            summary.accessibilityLabel = [media.primaryLabel, factsLabel.text].compactMap(\.self)
+                .joined(separator: ", ")
             hasSummary = content.reservesLines
         }
 
@@ -388,8 +392,13 @@ final class MediaHeroTextView: UIView {
                 summaryGap = Self.spacing
             }
         }
-        summary.lineLimit = max(lines, 1)
-        summary.isHidden = !hasSummary || lines == 0
+        // Without a summary its control still opens the details, with just the line above as its selection.
+        let opensFromInfo = !hasSummary && !hidesSummary && onExpandSummary != nil && !metaRow.isHidden
+        if opensFromInfo {
+            summaryGap = 0
+        }
+        summary.lineLimit = opensFromInfo ? 0 : max(lines, 1)
+        summary.isHidden = !opensFromInfo && (!hasSummary || lines == 0)
         let last = [summary, metaRow, secondaryLabel, titleBox].first { !$0.isHidden }
         for view in [titleBox, secondaryLabel, metaRow, summary] {
             let isLast = view === last && !progressBar.isHidden
@@ -486,7 +495,10 @@ final class MediaHeroTextView: UIView {
 
     private func applyFacts(_ content: MediaHeroTextContent) {
         let media = content.media
-        let facts = MediaFactsFormatter.facts(for: media, namesStandardEdition: content.namesStandardEdition)
+        var facts = MediaFactsFormatter.facts(for: media, namesStandardEdition: content.namesStandardEdition)
+        if content.hidesEdition {
+            facts.tokens.removeAll { $0 == media.editionTitle }
+        }
 
         factsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if !facts.tokens.isEmpty {
@@ -509,7 +521,6 @@ final class MediaHeroTextView: UIView {
         case .page: [media.mainRating].compactMap(\.self)
         case .full: media.ratings
         }
-        summary.hasHiddenFacts = ratings.count < media.ratings.count
         for rating in ratings {
             ratingsRow.addArrangedSubview(HeroRatingView(rating))
         }
@@ -617,71 +628,44 @@ private final class HeroProgressBar: UIView {
     }
 }
 
-/// A summary that takes focus once it no longer fits its lines, with a "More" hint that opens it in full.
+/// The summary of a title. It takes focus where it opens more, together with the line of facts above it.
 final class HeroSummaryControl: UIControl {
     static let maxLines = 3
+    static let platterInsets = CGSize(width: 16, height: 10)
     private static let font = UIFont.systemFont(ofSize: 26)
     private static let textColor = UIColor(white: 1, alpha: 0.65)
-    static let platterInsets = CGSize(width: 16, height: 10)
-
-    private static let hintSpacing: CGFloat = 16
-    private static let hint = NSAttributedString(
-        string: String(localized: "media.detail.summary.more").uppercased(),
-        attributes: [
-            .font: UIFont.systemFont(ofSize: 18, weight: .semibold),
-            .kern: 1.2,
-            .foregroundColor: UIColor.white,
-        ],
-    )
-
-    static let hintRoom = ceil(hint.size().width) + hintSpacing
+    private static let pressedScale: CGFloat = 0.98
 
     static var lineHeight: CGFloat {
         font.lineHeight
     }
 
-    var keepsHintRoom = true {
-        didSet {
-            guard keepsHintRoom != oldValue else { return }
-            updateHintRoom()
-        }
+    var allowsExpansion = false {
+        didSet { setNeedsLayout() }
     }
 
-    var allowsExpansion = false {
-        didSet {
-            guard allowsExpansion != oldValue else { return }
-            updateHintRoom()
-        }
+    /// Set where it opens more than the summary. Otherwise it takes focus only when it is cut off.
+    var opensDetails = false {
+        didSet { setNeedsLayout() }
     }
 
     var lineLimit = HeroSummaryControl.maxLines {
         didSet {
             guard lineLimit != oldValue else { return }
-            label.numberOfLines = lineLimit
-            minHeight.constant = ceil(Self.font.lineHeight * CGFloat(lineLimit))
+            label.numberOfLines = max(lineLimit, 1)
+            minHeight.constant = Self.height(lines: lineLimit)
             setNeedsLayout()
         }
     }
 
-    private lazy var minHeight = heightAnchor.constraint(
-        greaterThanOrEqualToConstant: ceil(Self.font.lineHeight * CGFloat(Self.maxLines)),
-    )
-    /// The hint keeps its room when hidden, so the text wraps the same whether or not it is cut off.
-    private lazy var hintRoom = moreLabel.leadingAnchor.constraint(
-        equalTo: label.trailingAnchor,
-        constant: Self.hintSpacing,
-    )
-    private lazy var fullWidth = label.trailingAnchor.constraint(equalTo: trailingAnchor)
+    weak var infoLine: UIView?
 
     private let label = UILabel()
-    private let moreLabel = UILabel()
     private let platter = UIView()
-    private var isExpandable = false
-    var hasHiddenFacts = false {
-        didSet { setNeedsLayout() }
-    }
-
-    private var isTruncated = false
+    private var isCutOff = false
+    private lazy var minHeight = heightAnchor.constraint(
+        greaterThanOrEqualToConstant: Self.height(lines: Self.maxLines),
+    )
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -696,15 +680,8 @@ final class HeroSummaryControl: UIControl {
         label.textColor = Self.textColor
         label.numberOfLines = lineLimit
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        moreLabel.attributedText = Self.hint
-        moreLabel.alpha = 0
-        moreLabel.setContentHuggingPriority(.required, for: .horizontal)
-        moreLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        for view in [label, moreLabel] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            view.isUserInteractionEnabled = false
-            addSubview(view)
-        }
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
         isAccessibilityElement = true
 
         let hugsLabel = label.bottomAnchor.constraint(equalTo: bottomAnchor)
@@ -713,20 +690,10 @@ final class HeroSummaryControl: UIControl {
             hugsLabel,
             minHeight,
             label.leadingAnchor.constraint(equalTo: leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor),
             label.topAnchor.constraint(equalTo: topAnchor),
             label.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
-            moreLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            moreLabel.lastBaselineAnchor.constraint(equalTo: label.lastBaselineAnchor),
         ])
-        updateHintRoom()
-    }
-
-    private func updateHintRoom() {
-        moreLabel.isHidden = !allowsExpansion
-        hintRoom.isActive = false
-        fullWidth.isActive = false
-        (allowsExpansion || keepsHintRoom ? hintRoom : fullWidth).isActive = true
-        setNeedsLayout()
     }
 
     @available(*, unavailable)
@@ -735,44 +702,47 @@ final class HeroSummaryControl: UIControl {
     }
 
     override var canBecomeFocused: Bool {
-        allowsExpansion && isExpandable && isTruncated
+        allowsExpansion && (opensDetails || isCutOff)
+    }
+
+    /// Only a view with a size takes focus.
+    private static func height(lines: Int) -> CGFloat {
+        max(1, ceil(font.lineHeight * CGFloat(lines)))
     }
 
     func setText(_ text: String?) {
         label.attributedText = nil
         label.text = text
-        isExpandable = text != nil
         accessibilityLabel = text
         setNeedsLayout()
     }
 
     func setNotice(_ text: String, symbol: String) {
-        let attachment = NSTextAttachment(image: UIImage(systemName: symbol) ?? UIImage())
-        let notice = NSMutableAttributedString(attachment: attachment)
-        notice.append(NSAttributedString(string: "  \(text)"))
-        label.attributedText = notice
-        isExpandable = false
+        label.attributedText = .notice(text, symbol: symbol)
         accessibilityLabel = text
         setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        platter.frame = bounds.insetBy(dx: -Self.platterInsets.width, dy: -Self.platterInsets.height)
-        let fullHeight = label.text.map {
-            ($0 as NSString).boundingRect(
-                with: CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: Self.font],
-                context: nil,
-            ).height
-        } ?? 0
-        let truncated = allowsExpansion && isExpandable && label.bounds.width > 0
-            && (hasHiddenFacts || fullHeight > label.bounds.height + 1)
-        guard truncated != isTruncated else { return }
-        isTruncated = truncated
-        moreLabel.alpha = truncated ? 1 : 0
-        accessibilityTraits = truncated ? .button : .staticText
+        label.layoutIfNeeded()
+        let room = CGRect(x: 0, y: 0, width: label.bounds.width, height: bounds.height)
+        let shown = label.textRect(forBounds: room, limitedToNumberOfLines: label.numberOfLines)
+        let full = label.textRect(
+            forBounds: CGRect(x: 0, y: 0, width: room.width, height: .greatestFiniteMagnitude),
+            limitedToNumberOfLines: 0,
+        )
+        isCutOff = room.width > 0 && full.height > shown.height + 1
+        accessibilityTraits = canBecomeFocused ? .button : .staticText
+        platter.frame = selectedArea(textHeight: ceil(shown.height))
+            .insetBy(dx: -Self.platterInsets.width, dy: -Self.platterInsets.height)
+    }
+
+    private func selectedArea(textHeight: CGFloat) -> CGRect {
+        let text = CGRect(x: 0, y: 0, width: bounds.width, height: textHeight)
+        guard let infoLine, !infoLine.isHidden else { return text }
+        let info = infoLine.convert(infoLine.bounds, to: self)
+        return textHeight > 0 ? text.union(info) : info
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
@@ -806,8 +776,32 @@ final class HeroSummaryControl: UIControl {
 
     private func setPressed(_ pressed: Bool) {
         UIView.animate(withDuration: 0.12, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-            self.transform = pressed ? CGAffineTransform(scaleX: 0.98, y: 0.98) : .identity
+            self.transform = pressed ? CGAffineTransform(scaleX: Self.pressedScale, y: Self.pressedScale) : .identity
+            self.pressInfoLine(pressed)
         }
+    }
+
+    /// Shrinks the line around the center of the summary, so both move as one.
+    private func pressInfoLine(_ pressed: Bool) {
+        guard let infoLine, let container = infoLine.superview else { return }
+        guard pressed else {
+            infoLine.transform = .identity
+            return
+        }
+        let center = superview?.convert(center, to: container) ?? infoLine.center
+        let shift = 1 - Self.pressedScale
+        infoLine.transform = CGAffineTransform(
+            translationX: (center.x - infoLine.center.x) * shift, y: (center.y - infoLine.center.y) * shift,
+        ).scaledBy(x: Self.pressedScale, y: Self.pressedScale)
+    }
+}
+
+extension NSAttributedString {
+    static func notice(_ text: String, symbol: String) -> NSAttributedString {
+        let attachment = NSTextAttachment(image: UIImage(systemName: symbol) ?? UIImage())
+        let notice = NSMutableAttributedString(attachment: attachment)
+        notice.append(NSAttributedString(string: "  \(text)"))
+        return notice
     }
 }
 

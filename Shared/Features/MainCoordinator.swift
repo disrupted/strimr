@@ -305,6 +305,17 @@ final class MainCoordinator: PlaybackPresenting {
         )
     }
 
+    /// Switches the page on top to another edition of its title, so that going back leaves the title.
+    func replaceMediaDetail(with media: MediaItem, resolutionMode: MediaDetailResolutionMode) {
+        let binding = pathBinding(for: tab)
+        var path = binding.wrappedValue
+        guard let playable = PlayableMediaItem(mediaItem: media), !path.isEmpty else { return }
+        path.removeLast()
+        path.append(Route.mediaDetail(playable, resolutionMode))
+        binding.wrappedValue = path
+        recordMediaRoute(playable, depth: path.count, tab: tab)
+    }
+
     private func pruneMediaRouteEntries(for tab: Tab, maximumDepth: Int) {
         mediaRouteEntries[tab]?.removeAll { $0.depth > maximumDepth }
     }

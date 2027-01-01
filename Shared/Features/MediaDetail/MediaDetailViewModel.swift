@@ -22,6 +22,7 @@ final class MediaDetailViewModel {
     @ObservationIgnored private let watchlists: ExploreSourceRegistry?
     @ObservationIgnored private var watchlistTask: Task<Void, Never>?
     @ObservationIgnored private let onSelectCopy: ((MediaItem) -> Void)?
+    @ObservationIgnored private let onSelectEdition: ((MediaItem) -> Void)?
     @ObservationIgnored private let takePreparedDetails: (() async -> PreparedDetails?)?
     @ObservationIgnored private var copiesTask: Task<Void, Never>?
     /// Copies of the title on the profile's servers, shown in the Version menu.
@@ -126,6 +127,7 @@ final class MediaDetailViewModel {
         copyFinder: MediaCopyFinder? = nil,
         watchlists: ExploreSourceRegistry? = nil,
         onSelectCopy: ((MediaItem) -> Void)? = nil,
+        onSelectEdition: ((MediaItem) -> Void)? = nil,
         preparedDetails: PreparedDetails? = nil,
         takePreparedDetails: (() async -> PreparedDetails?)? = nil,
     ) {
@@ -135,6 +137,7 @@ final class MediaDetailViewModel {
         self.copyFinder = copyFinder
         self.watchlists = watchlists
         self.onSelectCopy = onSelectCopy
+        self.onSelectEdition = onSelectEdition
         self.takePreparedDetails = takePreparedDetails
         requestedEpisodeID = resolutionMode == .seriesRoot && media.type == .episode
             && media.metadataRatingKey != media.id ? media.id : nil
@@ -521,12 +524,16 @@ final class MediaDetailViewModel {
     }
 
     func beginRating(for target: MediaItem? = nil) {
+        ratingEditor = makeRatingEditor(for: target)
+    }
+
+    func makeRatingEditor(for target: MediaItem? = nil) -> RatingEditor? {
         let item = target ?? media.mediaItem
-        guard canRate(item) else { return }
+        guard canRate(item) else { return nil }
         let writes = ratingWritesByID[item.id].flatMap { $0.isBusy ? $0 : nil }
             ?? RatingWrites(confirmed: userRating(for: item))
         ratingWritesByID[item.id] = writes
-        ratingEditor = RatingEditor(
+        return RatingEditor(
             item: item,
             rating: userRating(for: item),
             writes: writes,
@@ -802,18 +809,29 @@ final class MediaDetailViewModel {
             ?? String(localized: "player.settings.subtitles.off")
     }
 
-    var selectedAudioTrackShortTitle: String? {
-        audioTracks.first { $0.id == selectedAudioStreamID }?.shortTitle(among: audioTracks)
+    private var selectedAudioTrack: MediaTrackMetadata? {
+        audioTracks.first { $0.id != nil && $0.id == selectedAudioStreamID }
+    }
+
+    /// Language with the track's own name or its sound, e.g. `English · 5.1 Atmos`.
+    var selectedAudioButtonLabel: String? {
+        guard let track = selectedAudioTrack else { return nil }
+        guard let detail = track.ownName ?? track.id.flatMap({ selectedVersion?.soundLabel(audioStreamID: $0) })
+        else { return track.shortTitle(among: audioTracks) }
+        return "\(track.menuLabels.title) · \(detail)"
+    }
+
+    /// Language, sound and codec, e.g. `English · 5.1 Atmos · EAC3`.
+    var selectedAudioFullLabel: String? {
+        guard let track = selectedAudioTrack else { return nil }
+        let sound = track.id.flatMap { selectedVersion?.soundLabel(audioStreamID: $0) }
+        let codec = track.codec.isEmpty ? nil : CodecLabel.audio(track.codec)
+        return [track.menuLabels.title, sound, codec].compactMap(\.self).joined(separator: " · ")
     }
 
     var selectedSubtitleTrackShortTitle: String {
         subtitleTracks.first { $0.id != nil && $0.id == selectedSubtitleStreamID }?.shortTitle(among: subtitleTracks)
             ?? String(localized: "player.settings.subtitles.off")
-    }
-
-    /// Badges of the file that would play, with the sound of the selected audio track.
-    var selectedVersionBadges: [String] {
-        selectedVersion?.badgeLabels(audioStreamID: selectedAudioStreamID) ?? []
     }
 
     private var rememberedTrackSelectionScope: TrackSelectionScope? {
@@ -967,7 +985,7 @@ final class MediaDetailViewModel {
 
     /// Opens the edition's own page.
     func selectEdition(_ edition: MediaItem) {
-        onSelectCopy?(edition)
+        (onSelectEdition ?? onSelectCopy)?(edition)
     }
 
     private func loadOtherEditions(of item: MediaItem) {

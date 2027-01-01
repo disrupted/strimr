@@ -74,14 +74,31 @@ struct MediaFileVersionLabelsTests {
         #expect(stereo.badgeLabels == ["1080p"])
     }
 
-    @Test func `badges follow the chosen audio track`() {
-        let version = MediaFileVersion.make(id: "1", height: 2160, audioChannels: 8, audioStreams: [
+    @Test func `button label adds only what tells versions apart`() {
+        let hdr = MediaFileVersion.make(id: "1", height: 2160, codec: "hevc", dynamicRange: "Dolby Vision")
+        let hevc = MediaFileVersion.make(id: "2", height: 1080, codec: "hevc")
+        let avc = MediaFileVersion.make(id: "3", height: 1080)
+        let small = MediaFileVersion.make(id: "4", height: 1080, sizeBytes: 1_000_000_000)
+
+        #expect(hdr.buttonLabel(among: [hdr, hevc]) == "4K · DV")
+        #expect(hevc.buttonLabel(among: [hdr, hevc, avc]) == "1080p · HEVC")
+        #expect(small.buttonLabel(among: [small, avc]) == "1080p · \(small.totalSizeText ?? "")")
+    }
+
+    @Test func `sound label names channels and spatial format of a track`() {
+        let version = MediaFileVersion.make(id: "1", height: 2160, audioStreams: [
             MediaFileVersion.audioStream(id: "10", channels: 8, spatialFormat: "Atmos"),
             MediaFileVersion.audioStream(id: "11", channels: 2),
         ])
 
-        #expect(version.badgeLabels(audioStreamID: 10) == ["4K", "Atmos", "7.1"])
-        #expect(version.badgeLabels(audioStreamID: 11) == ["4K"])
-        #expect(version.badgeLabels(audioStreamID: nil) == ["4K", "7.1"])
+        #expect(version.soundLabel(audioStreamID: 10) == "7.1 Atmos")
+        #expect(version.soundLabel(audioStreamID: 11) == "Stereo")
+        #expect(version.soundLabel(audioStreamID: 12) == nil)
+    }
+
+    @Test func `dolby vision is named without its fallback`() {
+        let version = MediaFileVersion.make(id: "1", height: 2160, codec: "hevc", dynamicRange: "Dolby Vision (HDR10)")
+
+        #expect(version.technicalLabel == "4K · Dolby Vision · HEVC")
     }
 }

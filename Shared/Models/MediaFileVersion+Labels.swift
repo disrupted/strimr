@@ -25,6 +25,11 @@ extension MediaFileVersion {
             .joined(separator: " · ")
     }
 
+    /// Main audio and size, short enough for one line of a menu.
+    var mediaLabel: String {
+        [audioLabel, totalSizeText].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+    }
+
     /// Compact label for buttons, e.g. `4K DV` or `1080p`.
     var shortLabel: String {
         let components = [resolutionLabel, shortDynamicRangeLabel].compactMap(\.self)
@@ -40,14 +45,30 @@ extension MediaFileVersion {
         return [resolutionLabel, shortDynamicRangeLabel, channels].compactMap(\.self)
     }
 
-    /// Hero badges with the sound of one audio track, e.g. `4K`, `DV`, `Atmos`, `7.1`.
-    func badgeLabels(audioStreamID: Int?) -> [String] {
-        guard let audioStreamID,
-              let audio = parts.lazy.flatMap(\.streams)
-                  .first(where: { $0.kind == .audio && $0.id == String(audioStreamID) })
-        else { return badgeLabels }
-        let channels = audio.channels.flatMap { $0 >= 6 ? Self.channelLabel($0) : nil }
-        return [resolutionLabel, shortDynamicRangeLabel, audio.spatialFormat, channels].compactMap(\.self)
+    /// Resolution and dynamic range, e.g. `4K · DV`, with the codec or size where another version has the same.
+    func buttonLabel(among versions: [MediaFileVersion]) -> String? {
+        let label = pictureLabel
+        let twins = versions.filter { $0.id != id && $0.pictureLabel == label }
+        var extra: String?
+        if !twins.isEmpty {
+            extra = twins.contains { $0.videoCodecLabel == videoCodecLabel } ? totalSizeText : videoCodecLabel
+        }
+        let parts = [label, extra].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Channels and spatial format of an audio track, e.g. `5.1 Atmos`.
+    func soundLabel(audioStreamID: Int) -> String? {
+        guard let audio = parts.lazy.flatMap(\.streams)
+            .first(where: { $0.kind == .audio && $0.id == String(audioStreamID) }) else { return nil }
+        let channels: String? = switch audio.channels {
+        case nil: nil
+        case 1: "Mono"
+        case 2: "Stereo"
+        case let channels?: Self.channelLabel(channels)
+        }
+        let parts = [channels, audio.spatialFormat].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     var technicalLabel: String {
@@ -102,7 +123,8 @@ extension MediaFileVersion {
 
     private var dynamicRangeLabel: String? {
         guard let range = primaryVideoStream?.dynamicRange, !range.isEmpty else { return nil }
-        return range
+        // Without the fallback layer, as in `Dolby Vision (HDR10)`.
+        return range.components(separatedBy: " (")[0]
     }
 
     private var shortDynamicRangeLabel: String? {
@@ -112,6 +134,11 @@ extension MediaFileVersion {
         case "hlg": "HLG"
         default: nil
         }
+    }
+
+    private var pictureLabel: String? {
+        let parts = [resolutionLabel, shortDynamicRangeLabel].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var videoCodecLabel: String? {

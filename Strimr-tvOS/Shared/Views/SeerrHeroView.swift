@@ -79,7 +79,6 @@ private struct SeerrHeroDetailsView: View {
                         .frame(minHeight: summaryLineHeight * CGFloat(lineLimit), alignment: .top)
                 }
                 .padding(.top, MediaHeroTextView.summarySpacing - MediaHeroTextView.spacing)
-                .padding(.trailing, HeroSummaryControl.hintRoom)
             }
         }
     }

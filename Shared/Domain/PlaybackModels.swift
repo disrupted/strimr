@@ -171,6 +171,28 @@ struct MediaTrackMetadata: Sendable, Hashable, Identifiable {
         return (parts.name, detail.isEmpty ? nil : detail)
     }
 
+    private static let formatWords: Set<String> = [
+        "dolby", "digital", "plus", "with", "atmos", "truehd", "dts", "hd", "ma", "x", "master", "audio", "aac", "ac3",
+        "eac3", "ddp", "dd", "flac", "opus", "pcm", "stereo", "mono", "surround", "ch", "channels", "kbps",
+    ]
+
+    /// The stream's name, unless it only repeats the language and the format, as in `English Dolby Digital 5.1`.
+    var ownName: String? {
+        guard let secondaryTitle else { return nil }
+        let language = Set(menuLabels.title.lowercased().split { !$0.isLetter }.map(String.init))
+        let words = secondaryTitle.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let tellsMore = words.contains { word in
+            !Self.formatWords.contains(word) && !language.contains(word) && !word.allSatisfy(\.isNumber)
+        }
+        return tellsMore ? secondaryTitle : nil
+    }
+
+    /// Menu labels with the stream's own name first, so it isn't cut off.
+    var nameFirstMenuLabels: (title: String, detail: String?) {
+        guard let ownName else { return menuLabels }
+        return (ownName, [menuLabels.title, displayParts.format].compactMap(\.self).joined(separator: " · "))
+    }
+
     /// Short name for a button: the format only tells unnamed tracks of the same language apart.
     func shortTitle(among tracks: [MediaTrackMetadata]) -> String {
         let name = menuLabels.title

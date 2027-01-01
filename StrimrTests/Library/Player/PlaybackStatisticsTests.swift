@@ -77,8 +77,8 @@ struct PlaybackStatisticsTests {
 
     @Test(arguments: [
         ("truehd", nil, false, false, "TrueHD"),
-        ("eac3", "Dolby Digital Plus + Dolby Atmos", true, false, "E-AC-3 · Atmos"),
-        ("eac3", nil, true, false, "E-AC-3 · Atmos"),
+        ("eac3", "Dolby Digital Plus + Dolby Atmos", true, false, "EAC3 · Atmos"),
+        ("eac3", nil, true, false, "EAC3 · Atmos"),
         ("dts", "DTS-HD MA + DTS:X", false, true, "DTS-HD MA · DTS:X"),
         ("dts", "DTS-HD MA", false, true, "DTS-HD MA · DTS:X"),
         ("dts", "DTS", false, false, "DTS"),

@@ -346,6 +346,7 @@ struct MainTabView: View {
                     copyFinder: MediaCopyFinder(sessionManager: sessionManager),
                     watchlists: exploreRegistry,
                     onSelectCopy: { coordinator.showMediaDetail($0, resolutionMode: resolutionMode) },
+                    onSelectEdition: { coordinator.replaceMediaDetail(with: $0, resolutionMode: resolutionMode) },
                     preparedDetails: DetailPreparer.shared.ready(mediaID: media.id, services: routeServices),
                     takePreparedDetails: { await DetailPreparer.shared.take(mediaID: media.id, services: routeServices)
                     },
@@ -377,6 +378,8 @@ struct MainTabView: View {
                 onShowItem: { coordinator.showMediaDetail($0, resolutionMode: .selectedMedia) },
                 onSelectPerson: { coordinator.showPersonDetail($0, server: services.identity) },
             )
+            // Another edition takes the same place in the stack and needs a page of its own.
+            .id(media.identity)
         case let .collectionDetail(collection):
             CollectionDetailView(
                 viewModel: CollectionDetailViewModel(

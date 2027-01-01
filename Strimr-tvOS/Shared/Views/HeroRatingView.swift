@@ -5,24 +5,20 @@ import UIKit
 final class HeroRatingView: UIStackView {
     /// Between two ratings.
     static let spacing: CGFloat = 22
-    private static let font = UIFont.systemFont(ofSize: 20, weight: .semibold)
-    private static let percentFont = UIFont.systemFont(ofSize: 17, weight: .semibold)
     private static let logoHeight: CGFloat = 15
-    /// As wide as the IMDb logo.
-    private static let tmdbLogoHeight: CGFloat = 12.75
-    /// The tomato and the popcorn look smaller than the wide logos at the same height.
-    private static let symbolHeight: CGFloat = 19
+    private static let tmdbLogoHeight: CGFloat = 16
+    private static let symbolSide: CGFloat = 17.5
 
     init(_ rating: MediaRating) {
         super.init(frame: .zero)
         let height = switch rating.source {
         case .imdb: Self.logoHeight
         case .tmdb: Self.tmdbLogoHeight
-        default: Self.symbolHeight
+        default: Self.symbolHeight(rating.icon, side: Self.symbolSide)
         }
         let label = UILabel()
         label.textColor = UIColor(white: 1, alpha: 0.65)
-        label.attributedText = Self.text(rating.formattedValue)
+        label.attributedText = Self.text(rating.formattedValue, size: 20)
         addArrangedSubview(Self.icon(rating.icon, height: height))
         addArrangedSubview(label)
         spacing = 6
@@ -36,7 +32,13 @@ final class HeroRatingView: UIStackView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private static func icon(_ icon: MediaRatingIcon, height: CGFloat) -> UIImageView {
+    /// The tomato and the popcorn have different shapes. They look equally large when they cover the same area.
+    static func symbolHeight(_ icon: MediaRatingIcon, side: CGFloat) -> CGFloat {
+        guard case let .asset(name) = icon, let size = UIImage(named: name)?.size, size.width > 0 else { return side }
+        return side * (size.height / size.width).squareRoot()
+    }
+
+    static func icon(_ icon: MediaRatingIcon, height: CGFloat) -> UIImageView {
         let view = UIImageView()
         switch icon {
         case let .asset(name):
@@ -57,15 +59,17 @@ final class HeroRatingView: UIStackView {
     }
 
     /// A smaller percent sign, and some air around it or the decimal point.
-    private static func text(_ value: String) -> NSAttributedString {
+    static func text(_ value: String, size: CGFloat) -> NSAttributedString {
+        let font = UIFont.systemFont(ofSize: size, weight: .semibold)
+        let percentFont = UIFont.systemFont(ofSize: size * 0.85, weight: .semibold)
         let text = NSMutableAttributedString(string: value, attributes: [.font: font])
         let string = value as NSString
         let percent = string.range(of: "%"), point = string.range(of: ".")
         if percent.location != NSNotFound, percent.location > 0 {
             text.addAttribute(.font, value: percentFont, range: percent)
-            text.addAttribute(.kern, value: 1, range: NSRange(location: percent.location - 1, length: 1))
+            text.addAttribute(.kern, value: size * 0.05, range: NSRange(location: percent.location - 1, length: 1))
         } else if point.location != NSNotFound, point.location > 0 {
-            text.addAttribute(.kern, value: 0.8, range: NSRange(location: point.location - 1, length: 2))
+            text.addAttribute(.kern, value: size * 0.04, range: NSRange(location: point.location - 1, length: 2))
         }
         return text
     }

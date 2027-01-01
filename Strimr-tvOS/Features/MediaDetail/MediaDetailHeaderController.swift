@@ -4,7 +4,6 @@ import UIKit
 struct MediaDetailHeaderModel {
     var heroMedia: MediaItem
     var seriesLogoPath: String?
-    var heroBadges: [String]?
     var showsEpisodes: Bool
     var showsSeasons: Bool
     var pageColors: ShowPageColors?
@@ -58,16 +57,14 @@ private final class LazyButtonRow<Key: CaseIterable & Hashable>: UIStackView {
 
 final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
     private enum Action: CaseIterable {
-        case play, playFromStart, playCopy, watched, favorite, rate, more
+        case play, playFromStart, playCopy, watched, favorite, more
     }
 
     private enum Pill: CaseIterable {
-        case version, audio, subtitles, editions
+        case edition, version, audio, subtitles
     }
 
     private static let roundSize = HeroButtonStyle.height
-    private static let mutedFill = HeroButtonStyle.mutedFill
-    private static let mutedLabel = HeroButtonStyle.mutedLabel
 
     var model: MediaDetailHeaderModel? {
         didSet { setNeedsUpdateProperties() }
@@ -155,7 +152,11 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
         stack.setCustomSpacing(DetailHeaderLayout.actionsSpacing, after: hero)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
+        // Otherwise the season buttons take up the height the list estimates for the header.
+        let hugsSeasons = seasonScroll.heightAnchor.constraint(equalToConstant: 0)
+        hugsSeasons.priority = .defaultLow
         NSLayoutConstraint.activate([
+            hugsSeasons,
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: view.topAnchor),
@@ -208,25 +209,21 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
 
     private func pill(symbol: String, label: String.LocalizationValue, menu: UIMenu) -> UIButton {
         let pill = HeroButtonStyle.picker(symbol: symbol)
+        DetailPillStyle.setHeight(of: pill)
         pill.accessibilityLabel = String(localized: label)
         pill.menu = menu
         return pill
     }
 
-    private func editionsPill() -> UIButton {
-        let pill = HeroButtonStyle.picker(symbol: "rectangle.stack")
-        pill.addAction(UIAction { [weak self] _ in
-            guard let viewModel = self?.viewModel, viewModel.otherEditions.count == 1,
-                  let edition = viewModel.otherEditions.first else { return }
-            viewModel.selectEdition(edition)
-        }, for: .primaryActionTriggered)
-        return pill
-    }
-
     private func deferredMenu(_ elements: @escaping (MediaDetailHeaderController) -> [UIMenuElement]) -> UIMenu {
-        UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+        let menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
             completion(self.map(elements) ?? [])
         }])
+        // The system sets the width of a menu, so long track names take more lines instead.
+        let preferences = UIMenuDisplayPreferences()
+        preferences.maximumNumberOfTitleLines = 5
+        menu.displayPreferences = preferences
+        return menu
     }
 
     private var libraryStore: LibraryStore? {
@@ -306,9 +303,10 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             MediaHeroTextContent(
                 media: media,
                 logoPath: media.preferredLogoPath ?? model.seriesLogoPath,
-                badges: model.heroBadges ?? media.playbackResolutionLabel.map { [$0] } ?? [],
+                badges: [],
                 reservesLines: model.showsEpisodes,
-                namesStandardEdition: !viewModel.otherEditions.isEmpty && media.id == viewModel.media.id,
+                namesStandardEdition: false,
+                hidesEdition: !viewModel.otherEditions.isEmpty,
                 userRating: viewModel.userRating(for: media),
                 detail: .page,
                 spoilerProtection: interface?.spoilerProtection ?? .off,
@@ -369,14 +367,6 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             button.accessibilityLabel = viewModel.favoriteActionTitle
         }
 
-        actionRow.show(.rate, if: viewModel.canRate) {
-            roundButton(label: String(localized: "media.detail.action.rate")) { $0.viewModel.beginRating() }
-        } update: { button in
-            button.configuration?.image = UIImage(systemName: viewModel.userRating == nil ? "star" : "star.fill")
-            button.isEnabled = !viewModel.isLoading
-            button.accessibilityValue = UserRating.accessibilityValue(viewModel.userRating?.value ?? 0)
-        }
-
         actionRow.show(.more, make: moreButton) { button in
             button.configuration?.showsActivityIndicator = model.isActivatingSharePlay
                 || viewModel.isUpdatingWatchStatus
@@ -387,65 +377,48 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
 
     private func updatePills() {
         let isEnabled = !viewModel.isUpdatingTracks
-        pillRow.show(.version, if: viewModel.showsVersionSelection) {
-            pill(symbol: "film.stack", label: "media.versions.title", menu: deferredMenu {
+        pillRow.show(.edition, if: !viewModel.otherEditions.isEmpty) {
+            pill(symbol: "rectangle.stack", label: "media.editions.title", menu: deferredMenu {
+                $0.viewModel.editionMenuElements()
+            })
+        } update: { pill in
+            DetailPillStyle.show(viewModel.media.mediaItem.editionLabel, on: pill)
+            pill.isEnabled = isEnabled
+        }
+        let versionTitle = viewModel.selectedVersion?.buttonLabel(among: viewModel.versions)
+        let offersVersions = viewModel.showsVersionSelection
+        pillRow.show(.version, if: versionTitle != nil || offersVersions) {
+            pill(symbol: "film", label: "media.versions.title", menu: deferredMenu {
                 $0.viewModel.versionMenuElements(libraryStore: $0.libraryStore)
             })
         } update: { pill in
-            let badges = viewModel.selectedVersionBadges
-            pill.configuration?.title = badges.isEmpty
-                ? viewModel.selectedVersionShortLabel
-                : badges.joined(separator: " · ")
+            DetailPillStyle.show(
+                versionTitle ?? viewModel.selectedVersionShortLabel, on: pill, isChangeable: offersVersions,
+            )
             pill.isEnabled = isEnabled
         }
-        let audioTitle = viewModel.selectedAudioTrackShortTitle
-        pillRow.show(.audio, if: viewModel.audioTracks.count > 1 && audioTitle != nil) {
+        let audioTitle = viewModel.selectedAudioButtonLabel
+        pillRow.show(.audio, if: audioTitle != nil) {
             pill(symbol: "speaker.wave.2.fill", label: "player.settings.audio", menu: deferredMenu {
                 $0.viewModel.audioMenuElements()
             })
         } update: { pill in
-            pill.configuration?.title = audioTitle
+            DetailPillStyle.show(audioTitle, on: pill, isChangeable: viewModel.audioTracks.count > 1)
             pill.isEnabled = isEnabled
         }
         pillRow.show(.subtitles, if: !viewModel.subtitleTracks.isEmpty || viewModel.canSearchSubtitles) {
-            pill(symbol: "captions.bubble.fill", label: "player.settings.subtitles", menu: deferredMenu {
+            pill(symbol: "captions.bubble", label: "player.settings.subtitles", menu: deferredMenu {
                 $0.viewModel.subtitleMenuElements(onSearch: $0.model?.onSearchSubtitles)
             })
         } update: { pill in
-            pill.configuration?.title = viewModel.selectedSubtitleTrackShortTitle
-            pill.isEnabled = isEnabled
-        }
-        pillRow.show(.editions, if: !viewModel.otherEditions.isEmpty, make: editionsPill) { pill in
-            updateEditions(pill)
+            let isOff = viewModel.selectedSubtitleStreamID == nil
+            pill.configuration?.image = UIImage(systemName: isOff ? "captions.bubble" : "captions.bubble.fill")
+            DetailPillStyle.show(viewModel.selectedSubtitleTrackShortTitle, on: pill, isMuted: isOff)
             pill.isEnabled = isEnabled
         }
         pillRow.isHidden = pillRow.showsNothing
         trackError.text = viewModel.trackSelectionErrorMessage
         trackError.isHidden = viewModel.trackSelectionErrorMessage == nil
-    }
-
-    /// Each edition is a separate item with its own progress, so this opens its page instead of switching what plays.
-    private func updateEditions(_ pill: UIButton) {
-        let editions = viewModel.otherEditions
-        let opensMenu = editions.count > 1
-        pill.showsMenuAsPrimaryAction = opensMenu
-        pill.configuration?.indicator = opensMenu ? .popup : .none
-        if opensMenu {
-            pill.configuration?.title = String(localized: "media.editions.otherCount \(editions.count)")
-            pill.menu = deferredMenu { controller in
-                let viewModel = controller.viewModel
-                return viewModel.otherEditions.map { edition in
-                    UIAction(title: edition.editionLabel, subtitle: edition.remainingTimeText) { _ in
-                        viewModel.selectEdition(edition)
-                    }
-                }
-            }
-        } else {
-            pill.configuration?.title = editions.first.map {
-                String(localized: "media.editions.otherOne \($0.editionLabel)")
-            }
-            pill.menu = nil
-        }
     }
 
     private func seasonMenu(for season: MediaItem) -> UIMenu? {
@@ -478,6 +451,7 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             seasonButtons = seasons.map { season in
                 let button = SeasonButton(configuration: .bordered())
                 button.isContextMenuInteractionEnabled = true
+                DetailPillStyle.setHeight(of: button)
                 button.addAction(UIAction { [weak self] _ in
                     self?.model?.onSelectSeason(season)
                 }, for: .primaryActionTriggered)
@@ -493,16 +467,13 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             let progress = showsProgress ? season.startedSeasonProgress : nil
             var configuration = UIButton.Configuration.bordered()
             configuration.cornerStyle = .capsule
-            configuration.buttonSize = .small
-            configuration.title = season.title
             configuration.image = Self.seasonImage(progress: progress)
-            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
             configuration.imagePadding = 10
             let isSelected = season.id == viewModel.selectedSeasonId
             if !isSelected {
-                configuration.baseBackgroundColor = Self.mutedFill
-                configuration.baseForegroundColor = Self.mutedLabel
+                configuration.baseBackgroundColor = HeroButtonStyle.mutedFill
             }
+            DetailPillStyle.letter(&configuration, title: season.title, isMuted: !isSelected)
             button.configuration = configuration
             button.accessibilityTraits = isSelected ? [.button, .selected] : .button
             button.accessibilityValue = progress.map {
@@ -537,6 +508,11 @@ final class MediaDetailHeaderController: UIViewController, FocusRowsProviding {
             ) { _ in
                 Task { await viewModel.markUnwatched() }
             })
+        }
+        if viewModel.canRate {
+            personal.append(UIAction(
+                title: String(localized: "media.detail.action.rate") + "…", image: UIImage(systemName: "star"),
+            ) { _ in viewModel.beginRating() })
         }
         for option in viewModel.watchlistOptions {
             personal.append(UIAction(

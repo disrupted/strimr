@@ -2,45 +2,27 @@ import SwiftUI
 import UIKit
 
 /// The whole summary of a title, opened from the cut-off one in the hero.
-final class DetailSummaryController: UIViewController, DismissReporting {
+final class DetailSummaryController: HeroOverlayController {
     private static let maxWidth: CGFloat = 1200
-    private static let verticalInset: CGFloat = 80
-
-    var onDismiss: (() -> Void)?
 
     private let summary: String
-    private let backdrop: UIViewController?
     private let showHero: (MediaHeroTextView) -> Void
     private let hero = MediaHeroTextView()
     private let text = ReadingScrollView(step: 240)
 
-    /// - Parameter overVideo: shows the playing video, blurred, behind the text instead of the artwork.
-    convenience init(
-        media: MediaItem,
-        logoPath: String?,
-        pageColors: ShowPageColors? = nil,
-        badges: [String] = [],
-        userRating: UserRating? = nil,
-        environment: EnvironmentValues,
-        overVideo: Bool = false,
-    ) {
+    /// In front of the playing video.
+    convenience init(media: MediaItem, environment: EnvironmentValues) {
         let interface = environment[SettingsManager.self]?.interface
-        self.init(
-            summary: media.summary ?? "",
-            backdrop: overVideo ? nil : UIHostingController(
-                rootView: MediaHeroBackgroundView(media: media, page: pageColors).environment(\.self, environment),
-            ),
-        ) { hero in
+        self.init(summary: media.summary ?? "", backdrop: nil) { hero in
             hero.show(
                 MediaHeroTextContent(
                     media: media,
-                    logoPath: logoPath,
-                    badges: badges,
+                    logoPath: media.preferredLogoPath,
+                    badges: [],
                     reservesLines: false,
                     namesStandardEdition: false,
-                    userRating: userRating,
                     detail: .full,
-                    spoilerProtection: overVideo ? .off : interface?.spoilerProtection ?? .off,
+                    spoilerProtection: .off,
                     showsTitleLogo: interface?.showsTitleLogo ?? true,
                 ),
                 services: environment[ServerRegistry.self]?.services(
@@ -62,70 +44,16 @@ final class DetailSummaryController: UIViewController, DismissReporting {
 
     private init(summary: String, backdrop: UIViewController?, showHero: @escaping (MediaHeroTextView) -> Void) {
         self.summary = summary
-        self.backdrop = backdrop
         self.showHero = showHero
-        super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .overFullScreen
-        modalTransitionStyle = .crossDissolve
-        overrideUserInterfaceStyle = .dark
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+        super.init(backdrop: backdrop)
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
         [text]
     }
 
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        if isBeingDismissed {
-            onDismiss?()
-        }
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        fadeAsOneImage()
-    }
-
-    /// Faded layer by layer, the backdrop shows the edges of its artwork. UIKit resets this for every transition.
-    private func fadeAsOneImage() {
-        guard backdrop != nil else { return }
-        transitionCoordinator?.animate { [view] _ in
-            view?.layer.allowsGroupOpacity = true
-        }
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        fadeAsOneImage()
-    }
-
     override func viewDidLoad() {
         super.viewDidLoad()
-        if let backdrop {
-            view.backgroundColor = UIColor(resource: .background)
-            backdrop.view.backgroundColor = .clear
-            addChild(backdrop)
-            backdrop.view.frame = view.bounds
-            backdrop.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.addSubview(backdrop.view)
-            backdrop.didMove(toParent: self)
-
-            let dim = UIView(frame: view.bounds)
-            dim.backgroundColor = UIColor.black.withAlphaComponent(0.6)
-            dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.addSubview(dim)
-        } else {
-            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
-            blur.frame = view.bounds
-            blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.addSubview(blur)
-        }
-
         hero.hidesSummary = true
         installSummary()
         let column = UIStackView(arrangedSubviews: [hero, text])
