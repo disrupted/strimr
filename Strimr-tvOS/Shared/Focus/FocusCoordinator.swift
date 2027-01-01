@@ -78,11 +78,24 @@ final class FocusCoordinator {
         return lastFocusedInPage
     }
 
-    /// When a player or menu closes and the card it was opened from is gone, SwiftUI takes the first control it finds.
+    /// The control the page prefers, for its first visit.
+    private static func preferredControl(of environment: any UIFocusEnvironment, depth: Int = 0) -> UIView? {
+        if let view = environment as? UIView, isAvailable(view) {
+            return view
+        }
+        guard depth < 6 else { return nil }
+        return environment.preferredFocusEnvironments.lazy.compactMap {
+            preferredControl(of: $0, depth: depth + 1)
+        }.first
+    }
+
+    /// With the top bar, or when the card a player or menu was opened from is gone, SwiftUI doesn't ask the page and
+    /// takes the first control it finds.
     private func returnFocus(_ context: UIFocusUpdateContext) -> Bool {
         guard context.previouslyFocusedItem == nil, let next = context.nextFocusedView,
               let page = controller?.viewIfLoaded as? FocusPageView, !page.isInsidePage, next.isDescendant(of: page),
-              let target = rememberedTarget, target !== next, target.isDescendant(of: page), Self.isAvailable(target)
+              let target = rememberedTarget ?? controller.flatMap({ Self.preferredControl(of: $0) }), target !== next,
+              target.isDescendant(of: page), Self.isAvailable(target)
         else { return false }
         redirect(context, to: target)
         return true
