@@ -197,7 +197,7 @@ enum LayoutMetrics {
 #if os(tvOS)
     extension LayoutMetrics {
         /// Room between a hero and the rows below it.
-        static let heroRowsGap: CGFloat = 24
+        static let heroRowsGap: CGFloat = 16
 
         /// Room for the logo, an episode title and the facts line, with the gap below them.
         static let heroRowsMinTop: CGFloat = 240

@@ -82,6 +82,7 @@ final class NextEpisodeController: UIViewController, PlayerPromptScreen {
         )
         closeButton.addAction(UIAction { [weak self] _ in self?.close() }, for: .primaryActionTriggered)
 
+        textView.keepsFocusRoom = false
         textView.widthAnchor.constraint(equalToConstant: Self.textWidth).isActive = true
         let content = UIStackView(arrangedSubviews: [
             stillView, PlayerPromptStyle.column(text: textView, buttons: [playButton, closeButton]),

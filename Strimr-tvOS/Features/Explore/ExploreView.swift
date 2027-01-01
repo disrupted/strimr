@@ -254,7 +254,7 @@ struct ExploreHeroContentView: View {
 
     var body: some View {
         HeroContentTransitionView(item: item) { item in
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: MediaHeroTextView.spacing) {
                 // Fixed height so a two-line title never moves what follows during hero transitions.
                 Text(item.title)
                     .font(.heroTitle)
@@ -267,6 +267,7 @@ struct ExploreHeroContentView: View {
                         maxHeight: LayoutMetrics.heroLogoMaxSize.height,
                         alignment: .bottomLeading,
                     )
+                    .padding(.bottom, MediaHeroTextView.titleSpacing - MediaHeroTextView.spacing)
                     .accessibilityAddTraits(.isHeader)
 
                 HStack(spacing: 24) {
@@ -288,6 +289,8 @@ struct ExploreHeroContentView: View {
                                 alignment: .top,
                             )
                     }
+                    .padding(.top, MediaHeroTextView.summarySpacing - MediaHeroTextView.spacing)
+                    .padding(.trailing, HeroSummaryControl.hintRoom)
                 }
             }
         }

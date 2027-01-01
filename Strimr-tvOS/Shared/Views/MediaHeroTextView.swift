@@ -29,9 +29,11 @@ final class MediaHeroTextView: UIView {
     private static let textSecondary = UIColor(white: 1, alpha: 0.65)
     private static let factsFont = UIFont.systemFont(ofSize: 24)
     private static let eyebrowFont = UIFont.systemFont(ofSize: 18, weight: .semibold)
-    private static let spacing: CGFloat = 12
+    static let spacing: CGFloat = 12
     private static let progressSpacing: CGFloat = 20
-    private static let titleSpacing: CGFloat = 20
+    static let titleSpacing: CGFloat = 20
+    /// The platter of a focused summary reaches past its text and would cover the line above.
+    static let summarySpacing = spacing + HeroSummaryControl.platterInsets.height
     private static let fadeOut: TimeInterval = 0.15
     private static let fadeIn: TimeInterval = 0.25
     private static let logoCacheLimit = 64
@@ -44,6 +46,14 @@ final class MediaHeroTextView: UIView {
 
     var onExpandCatalogSummary: (() -> Void)? {
         didSet { updateExpansion() }
+    }
+
+    /// Also where the summary can't take focus, so that the text stays in place when a detail page opens.
+    var keepsFocusRoom = true {
+        didSet {
+            summary.keepsHintRoom = keepsFocusRoom
+            fitSummary()
+        }
     }
 
     var hidesSummary = false {
@@ -65,6 +75,8 @@ final class MediaHeroTextView: UIView {
     private let titleLabel = UILabel()
     private let logoView = UIImageView()
     private let secondaryLabel = UILabel()
+    /// Keeps what follows in place while there is no secondary line.
+    private let reservedLine = UILabel()
     private let metaRow = UIStackView()
     private let factsRow = UIStackView()
     private let factsLabel = UILabel()
@@ -72,6 +84,7 @@ final class MediaHeroTextView: UIView {
     private let summary = HeroSummaryControl()
     private let progressBar = HeroProgressBar()
     private var hasSummary = false
+    private var summaryGap = MediaHeroTextView.summarySpacing
     private lazy var titleBoxHeight = titleBox.heightAnchor.constraint(
         equalToConstant: LayoutMetrics.heroLogoMaxSize.height,
     )
@@ -118,6 +131,9 @@ final class MediaHeroTextView: UIView {
 
         secondaryLabel.font = .systemFont(ofSize: 24, weight: .semibold)
         secondaryLabel.textColor = Self.textPrimary
+        reservedLine.font = secondaryLabel.font
+        reservedLine.text = " "
+        reservedLine.isHidden = true
         factsLabel.font = Self.factsFont
         factsLabel.textColor = Self.textSecondary
         factsLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -145,7 +161,7 @@ final class MediaHeroTextView: UIView {
         stack.spacing = Self.spacing
         stack.translatesAutoresizingMaskIntoConstraints = false
         progressBar.isHidden = true
-        for view in [titleBox, secondaryLabel, metaRow, summary, progressBar] {
+        for view in [titleBox, secondaryLabel, metaRow, summary, progressBar, reservedLine] {
             stack.addArrangedSubview(view)
         }
         addSubview(stack)
@@ -295,14 +311,13 @@ final class MediaHeroTextView: UIView {
         applyTitle(content)
 
         let showsSecondary = media.secondaryLabel != nil && media.type != .movie && media.type != .series
-        secondaryLabel.text = if !showsSecondary {
-            " "
-        } else if media.type == .episode {
+        secondaryLabel.text = if media.type == .episode {
             media.spoilerSafeTitle(at: content.spoilerProtection)
         } else {
             media.secondaryLabel
         }
-        secondaryLabel.isHidden = !showsSecondary && !content.reservesLines
+        secondaryLabel.isHidden = !showsSecondary
+        reservedLine.isHidden = showsSecondary || !content.reservesLines
 
         applyFacts(content)
 
@@ -325,6 +340,7 @@ final class MediaHeroTextView: UIView {
     private func fitSummary() {
         let hasSummary = hasSummary && !hidesSummary
         var lines = HeroSummaryControl.maxLines
+        summaryGap = keepsFocusRoom ? Self.summarySpacing : Self.spacing
         if let maxHeight, hasSummary {
             summary.isHidden = true
             let others = stack.systemLayoutSizeFitting(
@@ -332,8 +348,16 @@ final class MediaHeroTextView: UIView {
                 withHorizontalFittingPriority: .required,
                 verticalFittingPriority: .fittingSizeLevel,
             ).height
-            let room = maxHeight - others - Self.spacing
-            lines = min(lines, max(0, Int(room / HeroSummaryControl.lineHeight)))
+            let fitting = { (gap: CGFloat) in
+                min(
+                    HeroSummaryControl.maxLines,
+                    max(0, Int((maxHeight - others - gap) / HeroSummaryControl.lineHeight)),
+                )
+            }
+            lines = fitting(Self.spacing)
+            if fitting(summaryGap) < lines {
+                summaryGap = Self.spacing
+            }
         }
         summary.lineLimit = max(lines, 1)
         summary.isHidden = !hasSummary || lines == 0
@@ -348,9 +372,8 @@ final class MediaHeroTextView: UIView {
         if view === titleBox {
             return Self.titleSpacing
         }
-        // The platter of a focused summary reaches past its text and would cover the line above.
-        if view === metaRow, summary.allowsExpansion {
-            return Self.spacing + HeroSummaryControl.platterInsets.height
+        if view === metaRow {
+            return summaryGap
         }
         return Self.spacing
     }
@@ -566,8 +589,27 @@ final class HeroSummaryControl: UIControl {
     private static let textColor = UIColor(white: 1, alpha: 0.65)
     static let platterInsets = CGSize(width: 16, height: 12)
 
+    private static let hintSpacing: CGFloat = 16
+    private static let hint = NSAttributedString(
+        string: String(localized: "media.detail.summary.more").uppercased(),
+        attributes: [
+            .font: UIFont.systemFont(ofSize: 18, weight: .semibold),
+            .kern: 1.2,
+            .foregroundColor: UIColor.white,
+        ],
+    )
+
+    static let hintRoom = ceil(hint.size().width) + hintSpacing
+
     static var lineHeight: CGFloat {
         font.lineHeight
+    }
+
+    var keepsHintRoom = true {
+        didSet {
+            guard keepsHintRoom != oldValue else { return }
+            updateHintRoom()
+        }
     }
 
     var allowsExpansion = false {
@@ -589,8 +631,11 @@ final class HeroSummaryControl: UIControl {
     private lazy var minHeight = heightAnchor.constraint(
         greaterThanOrEqualToConstant: ceil(Self.font.lineHeight * CGFloat(Self.maxLines)),
     )
-    // The hint keeps its room when hidden, so the text wraps the same whether or not it is cut off.
-    private lazy var hintRoom = moreLabel.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 16)
+    /// The hint keeps its room when hidden, so the text wraps the same whether or not it is cut off.
+    private lazy var hintRoom = moreLabel.leadingAnchor.constraint(
+        equalTo: label.trailingAnchor,
+        constant: Self.hintSpacing,
+    )
     private lazy var fullWidth = label.trailingAnchor.constraint(equalTo: trailingAnchor)
 
     private let label = UILabel()
@@ -612,14 +657,7 @@ final class HeroSummaryControl: UIControl {
         label.textColor = Self.textColor
         label.numberOfLines = lineLimit
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        moreLabel.attributedText = NSAttributedString(
-            string: String(localized: "media.detail.summary.more").uppercased(),
-            attributes: [
-                .font: UIFont.systemFont(ofSize: 18, weight: .semibold),
-                .kern: 1.2,
-                .foregroundColor: UIColor.white,
-            ],
-        )
+        moreLabel.attributedText = Self.hint
         moreLabel.alpha = 0
         moreLabel.setContentHuggingPriority(.required, for: .horizontal)
         moreLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -648,7 +686,7 @@ final class HeroSummaryControl: UIControl {
         moreLabel.isHidden = !allowsExpansion
         hintRoom.isActive = false
         fullWidth.isActive = false
-        (allowsExpansion ? hintRoom : fullWidth).isActive = true
+        (allowsExpansion || keepsHintRoom ? hintRoom : fullWidth).isActive = true
         setNeedsLayout()
     }
 

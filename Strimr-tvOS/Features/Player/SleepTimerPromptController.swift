@@ -50,6 +50,7 @@ final class SleepTimerPromptController: UIViewController, PlayerPromptScreen {
         )
         pauseButton.addAction(UIAction { [weak self] _ in self?.sleepTimer.pauseNow() }, for: .primaryActionTriggered)
 
+        textView.keepsFocusRoom = false
         textView.widthAnchor.constraint(equalToConstant: 1200).isActive = true
         let column = PlayerPromptStyle.column(text: textView, buttons: [continueButton, pauseButton])
         column.translatesAutoresizingMaskIntoConstraints = false
